@@ -1,0 +1,13 @@
+.venv/
+.pytest_cache/
+.pytest-recovery/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.coverage
+htmlcov/
+.screenshots/
+.env
+.env.*
+!.env.example
+*.log

@@ -1,0 +1,1 @@
+"""Authoritative file-storage adapters."""

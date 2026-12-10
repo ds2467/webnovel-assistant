@@ -1,0 +1,114 @@
+"""Atomic file replacement with optimistic hash checks and fsync."""
+
+import os
+from pathlib import Path
+import tempfile
+from typing import Callable
+
+from app.domain.text import file_hash, hash_bytes, normalize_text
+from app.models import ConflictError, FileState
+
+
+FaultPoint = Callable[[str], None]
+
+
+class AtomicFileWriter:
+    """Write complete files while the caller holds the transaction locks."""
+
+    def __init__(self, fault_point: FaultPoint | None = None):
+        self._fault_point = fault_point or (lambda point: None)
+
+    def write_text(
+        self,
+        path: Path,
+        content: str,
+        before_state: FileState,
+        before_hash: str | None,
+    ) -> str:
+        """Write normalized UTF-8/LF text and return its complete file hash."""
+
+        data = normalize_text(content).encode("utf-8")
+        return self.write_bytes(path, data, before_state, before_hash)
+
+    def write_bytes(
+        self,
+        path: Path,
+        data: bytes,
+        before_state: FileState,
+        before_hash: str | None,
+    ) -> str:
+        """Atomically replace one file after checking its state twice."""
+
+        self._assert_before(path, before_state, before_hash)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._write_temporary(path, data)
+        try:
+            self._fault_point("temp_fsynced")
+            self._assert_before(path, before_state, before_hash)
+            self._fault_point("before_replace")
+            os.replace(temporary, path)
+            _fsync_directory(path.parent)
+            self._fault_point("after_replace")
+            self._verify_after(path, data)
+            self._fault_point("after_verify")
+            return hash_bytes(data)
+        finally:
+            if temporary.exists():
+                temporary.unlink(missing_ok=True)
+
+    def delete(self, path: Path, expected_hash: str) -> None:
+        """Delete only the expected file version and flush its directory."""
+
+        self._assert_before(path, FileState.PRESENT, expected_hash)
+        self._fault_point("before_delete")
+        path.unlink()
+        _fsync_directory(path.parent)
+        self._fault_point("after_delete")
+        if path.exists():
+            raise ConflictError("Deleted file is still present")
+
+    def _assert_before(
+        self,
+        path: Path,
+        expected_state: FileState,
+        expected_hash: str | None,
+    ) -> None:
+        exists = path.is_file()
+        if expected_state == FileState.ABSENT:
+            if exists:
+                raise ConflictError("Target unexpectedly exists")
+            return
+        if not exists or file_hash(path) != expected_hash:
+            raise ConflictError("Target hash does not match the expected before-state")
+
+    def _write_temporary(self, path: Path, data: bytes) -> Path:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            dir=path.parent,
+            delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        return temporary
+
+    def _verify_after(self, path: Path, data: bytes) -> None:
+        if not path.is_file() or file_hash(path) != hash_bytes(data):
+            raise ConflictError("Written file failed its after-hash verification")
+
+
+def _fsync_directory(directory: Path) -> None:
+    """Best-effort directory metadata flush; file fsync remains mandatory."""
+
+    try:
+        descriptor = os.open(str(directory), os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError:
+        if os.name != "nt":
+            raise

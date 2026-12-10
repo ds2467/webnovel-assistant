@@ -1,0 +1,269 @@
+"""Application workflows for authorized exports, backups, and restores."""
+
+import hashlib
+import json
+from pathlib import Path
+import threading
+from uuid import UUID
+
+from app.domain.text import count_words, file_hash, normalize_text
+from app.models import (
+    BackupResult,
+    BusinessRuleError,
+    ChapterRecord,
+    ConflictError,
+    ExportResult,
+    FileState,
+    GrantKind,
+    NotFoundError,
+    ProjectContext,
+    RestoreResult,
+    WriteGrant,
+)
+from app.storage.atomic import AtomicFileWriter
+from app.storage.backup import BackupStore
+from app.storage.locks import LockManager
+from app.storage.paths import PathGuard
+from app.storage.repositories import ChapterRepository
+from app.use_cases.projects import ProjectService
+
+
+OVERWRITE_CONFIRMATION = "确认覆盖"
+
+
+class TransferService:
+    """Export saved chapter bodies without modifying authoritative project files."""
+
+    def __init__(self, project_service: ProjectService):
+        self._projects = project_service
+        self._chapters = ChapterRepository()
+        self._backups = BackupStore()
+        self._idempotency: dict[
+            tuple[UUID, str],
+            tuple[str, ExportResult | BackupResult | RestoreResult],
+        ] = {}
+        self._lock = threading.RLock()
+
+    def export_markdown(
+        self,
+        context: ProjectContext,
+        chapter_ids: list[str],
+        destination: str,
+        one_time_grant: str,
+        overwrite_confirmation: str | None = None,
+        idempotency_key: str = "",
+    ) -> ExportResult:
+        """Render, atomically write, and consume one destination-bound grant."""
+
+        fingerprint = _export_fingerprint(
+            chapter_ids, destination, one_time_grant, overwrite_confirmation
+        )
+        cached = self._cached_result(context.project_id, idempotency_key, fingerprint)
+        if cached:
+            return cached
+        target = self._authorized_target(context, destination, one_time_grant)
+        grant = self._projects.one_time_grant_for(
+            context, one_time_grant, GrantKind.EXPORT
+        )
+        with LockManager(context.root).transaction([target]):
+            target = PathGuard.resolve(target.parent, target.name, grant)
+            chapters = self._select_chapters(context.root, chapter_ids)
+            content = _render_markdown(chapters)
+            word_count = sum(count_words(chapter.body) for chapter in chapters)
+            result_hash = self._write_target(
+                target, content, grant, overwrite_confirmation
+            )
+            self._projects.consume_one_time_grant(
+                context, one_time_grant, GrantKind.EXPORT
+            )
+        result = ExportResult(
+            path=str(target),
+            file_hash=result_hash,
+            word_count=word_count,
+            chapter_ids=[chapter.metadata.id for chapter in chapters],
+        )
+        self._remember_result(context.project_id, idempotency_key, fingerprint, result)
+        return result
+
+    def create_backup(
+        self,
+        context: ProjectContext,
+        target: str,
+        one_time_grant: str,
+        kind: str,
+        base_backup_id: str | None,
+        idempotency_key: str = "",
+    ) -> BackupResult:
+        """Create an immutable backup and consume its grant only after registration."""
+
+        fingerprint = _request_fingerprint(
+            {
+                "operation": "backup",
+                "target": target,
+                "oneTimeGrant": one_time_grant,
+                "kind": kind,
+                "baseBackupId": base_backup_id,
+            }
+        )
+        cached = self._cached_result(context.project_id, idempotency_key, fingerprint)
+        if cached:
+            return cached
+        grant = self._projects.one_time_grant_for(
+            context, one_time_grant, GrantKind.BACKUP
+        )
+        result = self._backups.create(
+            context.root,
+            context.project_id,
+            Path(target),
+            kind,
+            base_backup_id,
+            grant,
+        )
+        self._projects.consume_one_time_grant(
+            context, one_time_grant, GrantKind.BACKUP
+        )
+        self._remember_result(context.project_id, idempotency_key, fingerprint, result)
+        return result
+
+    def restore_backup(
+        self,
+        context: ProjectContext,
+        backup_target: str,
+        backup_id: str,
+        destination: str,
+        one_time_grant: str,
+        idempotency_key: str = "",
+    ) -> RestoreResult:
+        """Verify a backup chain and restore it without touching the active project."""
+
+        fingerprint = _request_fingerprint(
+            {
+                "operation": "restore",
+                "backupTarget": backup_target,
+                "backupId": backup_id,
+                "destination": destination,
+                "oneTimeGrant": one_time_grant,
+            }
+        )
+        cached = self._cached_result(context.project_id, idempotency_key, fingerprint)
+        if cached:
+            return cached
+        grant = self._projects.one_time_grant_for(
+            context, one_time_grant, GrantKind.RESTORE
+        )
+        result = self._backups.restore(
+            context.root,
+            context.project_id,
+            Path(backup_target),
+            backup_id,
+            Path(destination),
+            grant,
+        )
+        self._projects.consume_one_time_grant(
+            context, one_time_grant, GrantKind.RESTORE
+        )
+        self._remember_result(context.project_id, idempotency_key, fingerprint, result)
+        return result
+
+    def _authorized_target(
+        self, context: ProjectContext, destination: str, token: str
+    ) -> Path:
+        path = _export_destination(destination)
+        grant = self._projects.one_time_grant_for(context, token, GrantKind.EXPORT)
+        return PathGuard.resolve(path.parent, path.name, grant)
+
+    def _select_chapters(
+        self, root: Path, chapter_ids: list[str]
+    ) -> list[ChapterRecord]:
+        if len(chapter_ids) != len(set(chapter_ids)):
+            raise BusinessRuleError("Export chapter IDs must be unique")
+        requested = set(chapter_ids)
+        chapters = [
+            chapter for chapter in self._chapters.list(root)
+            if chapter.metadata.id in requested
+        ]
+        if len(chapters) != len(requested):
+            raise NotFoundError("One or more export chapters were not found")
+        return chapters
+
+    def _write_target(
+        self,
+        target: Path,
+        content: str,
+        grant: WriteGrant,
+        confirmation: str | None,
+    ) -> str:
+        PathGuard.resolve(target.parent, target.name, grant)
+        if target.exists() and not target.is_file():
+            raise ConflictError("Export target is not a regular file")
+        before_state = FileState.PRESENT if target.is_file() else FileState.ABSENT
+        if before_state == FileState.PRESENT and confirmation != OVERWRITE_CONFIRMATION:
+            raise ConflictError("Export overwrite requires explicit confirmation")
+        before_hash = file_hash(target) if before_state == FileState.PRESENT else None
+        return AtomicFileWriter().write_text(target, content, before_state, before_hash)
+
+    def _cached_result(
+        self, project_id: UUID, key: str, fingerprint: str
+    ) -> ExportResult | BackupResult | RestoreResult | None:
+        if not key:
+            return None
+        with self._lock:
+            cached = self._idempotency.get((project_id, key))
+            if not cached:
+                return None
+            if cached[0] != fingerprint:
+                raise ConflictError("Idempotency key was already used for another request")
+            return cached[1]
+
+    def _remember_result(
+        self,
+        project_id: UUID,
+        key: str,
+        fingerprint: str,
+        result: ExportResult | BackupResult | RestoreResult,
+    ) -> None:
+        if key:
+            with self._lock:
+                self._idempotency[(project_id, key)] = (fingerprint, result)
+
+
+def _export_destination(value: str) -> Path:
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        raise BusinessRuleError("Export destination must be an absolute path")
+    if path.suffix.lower() != ".md":
+        raise BusinessRuleError("S0 export destination must be a Markdown file")
+    return path
+
+
+def _render_markdown(chapters: list[ChapterRecord]) -> str:
+    blocks = []
+    current_volume = None
+    for chapter in chapters:
+        if chapter.metadata.volume != current_volume:
+            current_volume = chapter.metadata.volume
+            blocks.append(f"# {current_volume}")
+        blocks.extend((f"## {chapter.metadata.title}", chapter.body))
+    return normalize_text("\n\n".join(blocks) + "\n")
+
+
+def _export_fingerprint(
+    chapter_ids: list[str],
+    destination: str,
+    grant: str,
+    confirmation: str | None,
+) -> str:
+    return _request_fingerprint(
+        {
+            "operation": "export",
+            "chapterIds": chapter_ids,
+            "destination": destination,
+            "oneTimeGrant": grant,
+            "overwriteConfirmation": confirmation,
+        }
+    )
+
+
+def _request_fingerprint(value: dict) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()

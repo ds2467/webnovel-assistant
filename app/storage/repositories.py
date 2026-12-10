@@ -1,0 +1,235 @@
+"""Authoritative Markdown and JSON repositories."""
+
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
+
+from app.domain.text import (
+    body_hash,
+    file_hash,
+    normalize_text,
+    normalized_file_hash,
+    serialize_markdown,
+    split_frontmatter,
+)
+from app.models import (
+    CURRENT_SCHEMA_VERSION,
+    ChapterMetadata,
+    ChapterProvenance,
+    ChapterRecord,
+    ConflictError,
+    FileState,
+    JournalOperation,
+    NotFoundError,
+    Platform,
+    ProjectConfig,
+)
+from app.storage.paths import PathGuard
+
+
+PROJECT_DIRECTORIES = (
+    "05-正文",
+    "06-审稿",
+    "07-收章",
+    "08-素材",
+    "09-伏笔",
+    "10-版本/snapshots",
+    "11-提示词",
+    "12-索引",
+    ".recovery",
+    "export",
+)
+
+
+class ProjectRepository:
+    """Create or reopen a project without changing its immutable UUID."""
+
+    def create_or_load(self, root: Path, name: str, platform: Platform) -> ProjectConfig:
+        root = root.expanduser().resolve(strict=False)
+        project_path = root / "project.json"
+        if project_path.exists():
+            return self.load(root)
+        if root.exists() and not root.is_dir():
+            raise ConflictError("Project root is not a directory")
+
+        root.mkdir(parents=True, exist_ok=True)
+        for directory in PROJECT_DIRECTORIES:
+            (root / directory).mkdir(parents=True, exist_ok=True)
+        config = ProjectConfig(
+            project_id=uuid4(),
+            name=name,
+            platform=platform,
+            created_at=_utc_now(),
+            schema_version=CURRENT_SCHEMA_VERSION,
+            paths={"chapters": "05-正文", "recovery": ".recovery"},
+        )
+        _write_new_json(project_path, config.model_dump(mode="json", by_alias=True))
+        return config
+
+    def load(self, root: Path) -> ProjectConfig:
+        """Load and validate the only authoritative project configuration."""
+
+        project_path = root.expanduser().resolve(strict=False) / "project.json"
+        if project_path.is_symlink():
+            raise ConflictError("Project configuration cannot be a symbolic link")
+        try:
+            config = ProjectConfig.model_validate_json(project_path.read_text("utf-8"))
+        except FileNotFoundError as exc:
+            raise ConflictError("Project configuration is missing") from exc
+        except ValueError as exc:
+            raise ConflictError("Project configuration is invalid") from exc
+        if config.schema_version > CURRENT_SCHEMA_VERSION:
+            raise ConflictError("Project schema requires a newer application")
+        return config
+
+
+def _write_new_json(path: Path, value: dict) -> None:
+    """Create a new JSON file durably without overwriting an existing file."""
+
+    payload = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    with path.open("x", encoding="utf-8", newline="\n") as stream:
+        stream.write(payload)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _utc_now():
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc)
+
+
+class ChapterRepository:
+    """Read chapters and build transaction operations without direct writes."""
+
+    def create_record(self, root: Path, title: str, volume: str) -> ChapterRecord:
+        """Build a stable-ID chapter with the next volume-local order."""
+
+        _validate_volume(volume)
+        chapters = [chapter for chapter in self.list(root) if chapter.metadata.volume == volume]
+        order = max((chapter.metadata.order for chapter in chapters), default=0) + 1
+        chapter_id = f"c-{uuid4().int}"
+        metadata = ChapterMetadata(
+            id=chapter_id,
+            title=title,
+            volume=volume,
+            order=order,
+            content_hash=body_hash(""),
+            updated_at=_utc_now(),
+        )
+        relative_path = f"05-正文/{volume}/第{order:02d}章.md"
+        markdown = serialize_markdown(metadata.model_dump(mode="json", by_alias=True), "")
+        return ChapterRecord(
+            metadata=metadata,
+            body="",
+            relative_path=relative_path,
+            file_hash=normalized_file_hash(markdown),
+        )
+
+    def get(self, root: Path, chapter_id: str) -> ChapterRecord:
+        """Resolve a stable chapter ID by scanning authoritative frontmatter."""
+
+        for chapter in self.list(root):
+            if chapter.metadata.id == chapter_id:
+                return chapter
+        raise NotFoundError("Chapter not found")
+
+    def list(self, root: Path) -> list[ChapterRecord]:
+        """Read all chapter files and reject duplicate stable IDs."""
+
+        chapters = []
+        seen_ids = set()
+        chapter_root = root / "05-正文"
+        if not chapter_root.exists():
+            return []
+        for path in chapter_root.rglob("*.md"):
+            relative = path.relative_to(root).as_posix()
+            PathGuard.resolve_relative(root, relative)
+            chapter = self._read(root, relative)
+            if chapter.metadata.id in seen_ids:
+                raise ConflictError("Duplicate chapter ID detected")
+            seen_ids.add(chapter.metadata.id)
+            chapters.append(chapter)
+        return sorted(chapters, key=lambda item: (item.metadata.volume, item.metadata.order))
+
+    def operation_for(self, root: Path, chapter: ChapterRecord) -> JournalOperation:
+        """Build a create/update operation with complete normalized after content."""
+
+        path = PathGuard.resolve_relative(root, chapter.relative_path)
+        before_state = FileState.PRESENT if path.is_file() else FileState.ABSENT
+        before_hash = file_hash(path) if before_state == FileState.PRESENT else None
+        markdown = serialize_markdown(chapter.metadata.model_dump(mode="json", by_alias=True), chapter.body)
+        return JournalOperation(
+            op="update" if before_state == FileState.PRESENT else "create",
+            path=chapter.relative_path,
+            before_state=before_state,
+            after_state=FileState.PRESENT,
+            before_hash=before_hash,
+            after_content=markdown,
+            after_hash=normalized_file_hash(markdown),
+        )
+
+    def _read(self, root: Path, relative_path: str) -> ChapterRecord:
+        path = PathGuard.resolve_relative(root, relative_path)
+        try:
+            raw = path.read_text("utf-8")
+            document = split_frontmatter(raw)
+            metadata = ChapterMetadata.model_validate(document.metadata)
+        except (OSError, UnicodeError, ValueError) as exc:
+            raise ConflictError("Chapter file is invalid") from exc
+        return ChapterRecord(
+            metadata=metadata,
+            body=normalize_text(document.body),
+            relative_path=relative_path,
+            file_hash=file_hash(path),
+        )
+
+
+class ProvenanceRepository:
+    """Read and prepare the single authoritative AI provenance JSON file."""
+
+    relative_path = "12-索引/ai-provenance.json"
+
+    def get(self, root: Path, chapter_id: str) -> ChapterProvenance:
+        document = self._load(root)
+        if chapter_id not in document["chapters"]:
+            return ChapterProvenance(chapter_id=chapter_id, updated_at=_utc_now())
+        return ChapterProvenance.model_validate(document["chapters"][chapter_id])
+
+    def operation_for(self, root: Path, value: ChapterProvenance) -> JournalOperation:
+        """Build a serialized whole-file update for the changed chapter entry."""
+
+        document = self._load(root)
+        document["chapters"][value.chapter_id] = value.model_dump(mode="json", by_alias=True)
+        after_content = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
+        path = PathGuard.resolve_relative(root, self.relative_path)
+        before_state = FileState.PRESENT if path.is_file() else FileState.ABSENT
+        return JournalOperation(
+            op="update" if before_state == FileState.PRESENT else "create",
+            path=self.relative_path,
+            before_state=before_state,
+            after_state=FileState.PRESENT,
+            before_hash=file_hash(path) if before_state == FileState.PRESENT else None,
+            after_content=after_content,
+            after_hash=normalized_file_hash(after_content),
+        )
+
+    def _load(self, root: Path) -> dict:
+        path = PathGuard.resolve_relative(root, self.relative_path)
+        if not path.exists():
+            return {"chapters": {}}
+        try:
+            document = json.loads(path.read_text("utf-8"))
+            if not isinstance(document, dict) or not isinstance(document.get("chapters"), dict):
+                raise ValueError("Invalid provenance root")
+            for value in document["chapters"].values():
+                ChapterProvenance.model_validate(value)
+            return document
+        except (OSError, ValueError) as exc:
+            raise ConflictError("AI provenance file is invalid") from exc
+
+
+def _validate_volume(volume: str) -> None:
+    if volume in (".", "..") or any(character in volume for character in '\\/:*?"<>|'):
+        raise ValueError("Volume contains invalid path characters")
