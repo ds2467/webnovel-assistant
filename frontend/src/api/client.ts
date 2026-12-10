@@ -1,0 +1,117 @@
+import type {
+  ChapterMetadata,
+  ChapterRecord,
+  EditBatch,
+  Project,
+  RecoveryCandidate,
+  RecoveryReceipt,
+  SaveResult,
+  SessionInfo,
+  ShellBootstrap,
+} from "../types";
+
+interface ApiEnvelope<T> {
+  code: number | string;
+  message: string;
+  data: T;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** Keep credentials in memory and expose only the workbench API operations. */
+export class WorkbenchApi {
+  private session: SessionInfo | null = null;
+
+  constructor(
+    private readonly bootstrap: ShellBootstrap,
+    private readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
+  ) {}
+
+  async createProject(root: string, name: string): Promise<Project> {
+    return this.request("/api/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ root, name, platform: "无" }),
+    }, true);
+  }
+
+  async openSession(projectId: string): Promise<SessionInfo> {
+    const session = await this.request<SessionInfo>(`/api/v1/projects/${projectId}/sessions`, {
+      method: "POST",
+    }, true);
+    this.session = session;
+    return session;
+  }
+
+  listChapters(projectId: string): Promise<ChapterMetadata[]> {
+    return this.request(`/api/v1/projects/${projectId}/chapters`);
+  }
+
+  getChapter(projectId: string, chapterId: string): Promise<ChapterRecord> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}`);
+  }
+
+  createChapter(projectId: string, title: string, volume: string): Promise<ChapterRecord> {
+    return this.request(`/api/v1/projects/${projectId}/chapters`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ title, volume }),
+    }, true);
+  }
+
+  appendEdit(projectId: string, chapterId: string, batch: EditBatch, key: string) {
+    return this.request<RecoveryReceipt>(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/edits`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": key, "If-Match": batch.baseFileHash },
+        body: JSON.stringify(batch),
+      },
+      true,
+    );
+  }
+
+  saveChapter(projectId: string, chapterId: string, fileHash: string): Promise<SaveResult> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/saves`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+      body: "{}",
+    }, true);
+  }
+
+  recoveryCandidates(projectId: string, chapterId: string): Promise<RecoveryCandidate[]> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/recovery-candidates`,
+    );
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}, write = false): Promise<T> {
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", `Bearer ${this.bootstrap.startupToken}`);
+    if (init.body) headers.set("Content-Type", "application/json");
+    if (write) headers.set("X-CSRF-Token", this.session?.csrfToken ?? this.bootstrap.csrfToken);
+    if (this.session) headers.set("X-Page-Token", this.session.pageToken);
+    const response = await this.fetcher(path, { ...init, headers });
+    const envelope = await this.readEnvelope<T>(response);
+    if (!response.ok) {
+      throw new ApiError(envelope.message, String(envelope.code), response.status);
+    }
+    return envelope.data;
+  }
+
+  private async readEnvelope<T>(response: Response): Promise<ApiEnvelope<T>> {
+    try {
+      return await response.json() as ApiEnvelope<T>;
+    } catch {
+      throw new ApiError("本地服务返回了无法识别的响应", "INVALID_RESPONSE", response.status);
+    }
+  }
+}

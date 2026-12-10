@@ -1,0 +1,34 @@
+import type { ReactNode, SVGProps } from "react";
+
+export type IconName =
+  | "book" | "folder" | "plus" | "panel" | "save" | "chevron"
+  | "snapshot" | "recovery" | "export" | "backup" | "check"
+  | "alert" | "retry" | "close" | "shield";
+
+const paths: Record<IconName, ReactNode> = {
+  book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5z"/></>,
+  folder: <path d="M3 7.5V6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>,
+  plus: <path d="M12 5v14M5 12h14"/>,
+  panel: <><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></>,
+  save: <><path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v6h9V3M8 21v-7h8v7"/></>,
+  chevron: <path d="m9 6 6 6-6 6"/>,
+  snapshot: <><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></>,
+  recovery: <><path d="M4 10a8 8 0 1 1 2 7"/><path d="M4 4v6h6"/></>,
+  export: <><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5"/><path d="M12 3H5a2 2 0 0 0-2 2v5M12 7l-4 4 4 4M8 11h10"/></>,
+  backup: <><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></>,
+  check: <path d="m5 12 4 4L19 6"/>,
+  alert: <><path d="M12 3 2.8 20h18.4z"/><path d="M12 9v5M12 17h.01"/></>,
+  retry: <><path d="M20 11a8 8 0 1 0-2 6"/><path d="M20 5v6h-6"/></>,
+  close: <path d="m6 6 12 12M18 6 6 18"/>,
+  shield: <><path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></>,
+};
+
+/** Render one consistent manuscript-line icon without an external UI library. */
+export function Icon({ name, ...props }: { name: IconName } & SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.55"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      {paths[name]}
+    </svg>
+  );
+}

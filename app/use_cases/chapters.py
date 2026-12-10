@@ -82,6 +82,11 @@ class ChapterService:
 
         return self._chapters.get(context.root, chapter_id)
 
+    def list_chapters(self, context: ProjectContext) -> list[ChapterRecord]:
+        """Read the ordered chapter catalog without changing editor state."""
+
+        return self._chapters.list(context.root)
+
     def append_edit(
         self,
         context: ProjectContext,

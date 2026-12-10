@@ -9,6 +9,8 @@ from app.use_cases.chapters import ChapterService
 from app.use_cases.projects import ProjectService
 from app.use_cases.transfers import TransferService
 from app.use_cases.versions import VersionService
+from app.use_cases.workspace import WorkspaceService
+from app.ui import register_ui
 
 
 def create_app(
@@ -24,8 +26,12 @@ def create_app(
     app.state.chapter_service = ChapterService()
     app.state.version_service = VersionService(app.state.chapter_service)
     app.state.transfer_service = TransferService(app.state.project_service)
+    app.state.workspace_service = WorkspaceService(
+        app.state.project_service, app.state.chapter_service
+    )
     register_error_handlers(app)
     register_routes(app)
+    register_ui(app)
     return app
 
 

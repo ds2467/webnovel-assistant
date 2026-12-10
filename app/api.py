@@ -112,7 +112,7 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/api/v1/projects/{project_id}/sessions", status_code=201)
     def open_session(project_id: str, request: Request):
         require_write(request)
-        session = request.app.state.project_service.open_session(
+        session = request.app.state.workspace_service.open_session(
             parse_project_id(project_id),
             request.app.state.csrf_token,
         )
@@ -129,6 +129,13 @@ def register_routes(app: FastAPI) -> None:
             required_header(request, "Idempotency-Key"),
         )
         return success(_chapter_view(record), 201)
+
+    @app.get("/api/v1/projects/{project_id}/chapters")
+    def list_chapters(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        records = request.app.state.chapter_service.list_chapters(context)
+        return success([record.metadata for record in records])
 
     @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}")
     def get_chapter(project_id: str, chapter_id: str, request: Request):

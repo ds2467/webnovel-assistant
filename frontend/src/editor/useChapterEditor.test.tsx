@@ -1,0 +1,134 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
+import type { ChapterMetadata, ChapterRecord } from "../types";
+import { useChapterEditor, type EditorApi } from "./useChapterEditor";
+
+const metadata: ChapterMetadata = {
+  id: "c-1",
+  title: "雨夜",
+  volume: "卷一",
+  order: 1,
+  wordCount: 2,
+  status: "草稿",
+  lastAppliedSeq: 0,
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+
+const record: ChapterRecord = {
+  id: "c-1",
+  title: "雨夜",
+  volume: "卷一",
+  body: "正文",
+  relativePath: "05-正文/卷一/雨夜.md",
+  fileHash: "a".repeat(64),
+  metadata,
+};
+
+function fakeApi(overrides: Partial<EditorApi> = {}): EditorApi {
+  return {
+    getChapter: vi.fn().mockResolvedValue(record),
+    recoveryCandidates: vi.fn().mockResolvedValue([]),
+    appendEdit: vi.fn().mockResolvedValue({
+      seq: 1,
+      requestHash: "request",
+      resultSeq: 1,
+      checksum: "checksum",
+      editorRevision: 1,
+    }),
+    saveChapter: vi.fn().mockResolvedValue({
+      fileHash: "b".repeat(64),
+      contentHash: "c".repeat(64),
+      lastAppliedSeq: 1,
+    }),
+    ...overrides,
+  };
+}
+
+function renderEditor(api: EditorApi) {
+  return renderHook(() => useChapterEditor({ api, projectId: "project-1", chapter: metadata }));
+}
+
+describe("useChapterEditor", () => {
+  it("test_IME组词_结束之前不发送编辑", async () => {
+    const api = fakeApi();
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+
+    act(() => {
+      result.current.startComposition();
+      result.current.changeBody("正文拼");
+      result.current.changeBody("正文拼音");
+    });
+    expect(api.appendEdit).not.toHaveBeenCalled();
+    act(() => result.current.endComposition("正文拼音"));
+
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalledTimes(1));
+  });
+
+  it("test_手动保存_先排空编辑再更新后端字数", async () => {
+    const saved = { ...record, fileHash: "b".repeat(64), metadata: { ...metadata, wordCount: 4 } };
+    const api = fakeApi({
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(saved),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("正文新增"));
+
+    let savedSuccessfully = false;
+    await act(async () => { savedSuccessfully = await result.current.save(); });
+
+    expect(savedSuccessfully).toBe(true);
+    const editOrder = vi.mocked(api.appendEdit).mock.invocationCallOrder[0];
+    const saveOrder = vi.mocked(api.saveChapter).mock.invocationCallOrder[0];
+    expect(editOrder).toBeLessThan(saveOrder);
+    expect(result.current.wordCount).toBe(4);
+  });
+
+  it("test_失焦与切换同时保存_共享同一次请求", async () => {
+    const api = fakeApi({
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(record),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("正文新增"));
+
+    await act(async () => {
+      const first = result.current.save();
+      const second = result.current.save();
+      expect(second).toBe(first);
+      expect(await first).toBe(true);
+    });
+    expect(api.saveChapter).toHaveBeenCalledTimes(1);
+  });
+
+  it("test_空闲三十秒_自动排空日志并保存", async () => {
+    const api = fakeApi({
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(record),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    vi.useFakeTimers();
+    try {
+      act(() => result.current.changeBody("正文自动保存"));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(api.saveChapter).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("test_磁盘冲突_保留草稿并停止写入", async () => {
+    const api = fakeApi({
+      appendEdit: vi.fn().mockRejectedValue(new ApiError("stale", "STALE_FILE", 409)),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("我的冲突草稿"));
+
+    await waitFor(() => expect(result.current.status).toBe("conflict"));
+    expect(result.current.body).toBe("我的冲突草稿");
+    expect(result.current.readOnly).toBe(true);
+    expect(api.saveChapter).not.toHaveBeenCalled();
+  });
+});
