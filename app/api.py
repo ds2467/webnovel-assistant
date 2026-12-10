@@ -8,6 +8,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
+from starlette import status
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.models import (
     AuthenticationError,
@@ -271,21 +273,36 @@ def _chapter_view(record: ChapterRecord) -> dict:
     }
 
 
+def error_response(code: str, message: str, status_code: int) -> JSONResponse:
+    """Build a sanitized error response using the shared API envelope."""
+
+    return JSONResponse(
+        status_code=status_code,
+        content={"code": code, "message": message, "data": None},
+    )
+
+
 def register_error_handlers(app: FastAPI) -> None:
     """Map internal failures to stable, sanitized API errors."""
 
     @app.exception_handler(WorkbenchError)
     def handle_workbench_error(request: Request, exc: WorkbenchError):
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"code": exc.code, "message": str(exc), "data": None},
-        )
+        return error_response(exc.code, str(exc), exc.status_code)
 
     @app.exception_handler(RequestValidationError)
     def handle_validation_error(request: Request, exc: RequestValidationError):
-        return JSONResponse(
-            status_code=400,
-            content={"code": "VALIDATION_FAILED", "message": "Invalid request", "data": None},
+        return error_response("VALIDATION_FAILED", "Invalid request", 400)
+
+    @app.exception_handler(StarletteHTTPException)
+    def handle_http_error(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            return error_response("RESOURCE_NOT_FOUND", "Resource not found", exc.status_code)
+        return error_response("HTTP_ERROR", "Request failed", exc.status_code)
+
+    @app.exception_handler(Exception)
+    def handle_unexpected_error(request: Request, exc: Exception):
+        return error_response(
+            "INTERNAL_ERROR", "Internal server error", status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
 
