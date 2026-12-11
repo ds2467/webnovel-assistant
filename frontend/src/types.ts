@@ -121,3 +121,55 @@ export interface RestoreResult {
   totalBytes: number;
   verified: boolean;
 }
+
+// S1: bible single-source setting domain
+export type SettingEntryType =
+  | "worldview"
+  | "storyline"
+  | "ending"
+  | "character"
+  | "relationship"
+  | "timeline"
+  | "rule";
+
+export interface SettingEntry {
+  id: string;
+  type: SettingEntryType;
+  name: string;
+  aliases: string[];
+  fields: Record<string, string>;
+  refs: string[];
+  body: string;
+}
+
+export interface BibleDocumentResponse {
+  entries: SettingEntry[];
+  sourceHash: string;
+}
+
+export interface DerivativeInfo {
+  path: string;
+  kind: string;
+  sourceHash: string;
+  stale: boolean;
+}
+
+export interface HealthIssue {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  entryId: string | null;
+}
+
+export interface HealthReport {
+  issues: HealthIssue[];
+}
+
+export interface SettingEntryInput {
+  type: SettingEntryType;
+  name: string;
+  aliases?: string[];
+  fields?: Record<string, string>;
+  refs?: string[];
+  body?: string;
+}

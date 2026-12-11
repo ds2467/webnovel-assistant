@@ -131,6 +131,35 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .modal-feedback { @apply mt-3 rounded-md border bg-paper/60 px-3 py-2 text-[11px] leading-5; }
   .modal-feedback.is-error { @apply border-accent/50 text-accent; }
   .modal-feedback.is-success { @apply border-[#6e8973]/50 text-[#6e8973]; }
+
+  .bible-panel { @apply max-w-lg; }
+  .bible-health { @apply mt-3 space-y-1 rounded-md border border-line bg-paper/60 px-3 py-2 text-[11px] leading-5; }
+  .bible-health li { @apply flex gap-1; }
+  .health-error { @apply text-accent; }
+  .health-warning { @apply text-[#a67c00]; }
+  .bible-create { @apply mt-4 flex items-center gap-2; }
+  .bible-create select { @apply h-9 rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
+  .bible-create input { @apply h-9 flex-1 rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
+  .bible-body-input { @apply mt-2 h-16 w-full resize-none rounded border border-line bg-white/60 px-2 py-1 text-xs text-ink outline-none focus:border-accent; }
+  .bible-error { @apply mt-2 text-[11px] text-accent; }
+  .bible-groups { @apply mt-4 max-h-56 space-y-3 overflow-y-auto pr-1; }
+  .bible-group h4 { @apply text-[11px] font-semibold tracking-wide text-muted; }
+  .bible-group ul { @apply mt-1 space-y-1; }
+  .bible-entry { @apply rounded border border-line/70 bg-white/40 px-2 py-2; }
+  .bible-entry-head { @apply flex items-center justify-between gap-2; }
+  .bible-aliases { @apply mt-0.5 text-[10px] text-muted; }
+  .bible-entry-body { @apply mt-1 text-[11px] leading-5 text-ink/80; }
+  .bible-delete-confirm { @apply flex items-center gap-2; }
+  .bible-empty { @apply py-6 text-center text-xs text-muted; }
+  .bible-derivatives { @apply mt-4 border-t border-line pt-3; }
+  .bible-derivatives h4 { @apply flex items-center gap-2 text-[11px] font-semibold tracking-wide text-muted; }
+  .bible-derivatives ul { @apply mt-2 space-y-1; }
+  .bible-derivatives li { @apply flex items-center justify-between text-[10px]; }
+  .derivative-stale { @apply text-accent; }
+  .derivative-fresh { @apply text-[#6e8973]; }
+  .bible-stale-badge { @apply rounded-full bg-accent/15 px-2 py-0.5 text-[10px] text-accent; }
+  .link-button { @apply text-[10px] text-muted underline hover:text-ink; }
+  .danger-button { @apply rounded border border-accent/50 bg-accent/10 px-2 py-1 text-[10px] text-accent hover:bg-accent/20; }
 }
 
 @media (max-width: 1100px) {

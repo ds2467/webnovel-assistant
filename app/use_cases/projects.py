@@ -37,6 +37,8 @@ class ProjectService:
         """Register a user-selected root or reopen its existing project."""
 
         config = self._repository.create_or_load(Path(root), name, platform)
+        # Ensure S1 (and later) directories exist for projects created before them.
+        self._repository.ensure_layout(Path(root))
         with self._lock:
             existing_root = self._roots.get(config.project_id)
             if existing_root and existing_root != Path(root).resolve(strict=False):

@@ -399,3 +399,103 @@ class RestoreResult(ContractModel):
 class BackupLookupRequest(ContractModel):
     target: str = Field(min_length=1)
     one_time_grant: str = Field(min_length=1)
+
+
+# ---------------------------------------------------------------------------
+# S1: Bible single-source setting domain contracts (#3, #4, #6)
+# ---------------------------------------------------------------------------
+
+
+class SettingEntryType(str, Enum):
+    """Stable setting entry categories mirrored into read-only derivatives."""
+
+    WORLDVIEW = "worldview"
+    STORYLINE = "storyline"
+    ENDING = "ending"
+    CHARACTER = "character"
+    RELATIONSHIP = "relationship"
+    TIMELINE = "timeline"
+    RULE = "rule"
+
+
+class SettingEntry(ContractModel):
+    """One authoritative setting block stored inside 圣经.md.
+
+    Field set matches data contract #3; version/valid_from/valid_to are reserved
+    for v1.x and intentionally not validated in v1.0.
+    """
+
+    id: str = Field(pattern=r"^s-[0-9a-zA-Z_-]+$")
+    type: SettingEntryType
+    name: str = Field(min_length=1, max_length=200)
+    aliases: list[str] = Field(default_factory=list)
+    fields: dict[str, str] = Field(default_factory=dict)
+    refs: list[str] = Field(default_factory=list)
+    body: str = ""
+    version: int | None = None
+    # Populated only during parsing to cross-check the heading line; never serialized.
+    heading_id: str | None = Field(default=None, exclude=True)
+    heading_name: str | None = Field(default=None, exclude=True)
+    valid_from: str | None = None
+    valid_to: str | None = None
+
+
+class BibleDocument(ContractModel):
+    """The parsed authoritative bible: an ordered list of setting entries."""
+
+    entries: list[SettingEntry] = Field(default_factory=list)
+
+
+class BibleDocumentResponse(ContractModel):
+    """Bible read/write response carrying entries and the normalized source hash."""
+
+    entries: list[SettingEntry] = Field(default_factory=list)
+    source_hash: str
+
+
+class HealthIssue(ContractModel):
+    """A single unambiguous health-check finding for one project."""
+
+    severity: Literal["error", "warning"]
+    code: str
+    message: str
+    entry_id: str | None = None
+
+
+class HealthReport(ContractModel):
+    issues: list[HealthIssue] = Field(default_factory=list)
+
+    @property
+    def has_errors(self) -> bool:
+        return any(issue.severity == "error" for issue in self.issues)
+
+
+class DerivativeInfo(ContractModel):
+    """Read-only derivative metadata with staleness against the bible source."""
+
+    path: str
+    kind: str
+    source_hash: str
+    stale: bool
+
+
+class SettingEntryCreateRequest(ContractModel):
+    type: SettingEntryType
+    name: str = Field(min_length=1, max_length=200)
+    aliases: list[str] = Field(default_factory=list)
+    fields: dict[str, str] = Field(default_factory=dict)
+    refs: list[str] = Field(default_factory=list)
+    body: str = ""
+
+
+class SettingEntryUpdateRequest(ContractModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    aliases: list[str] | None = None
+    fields: dict[str, str] | None = None
+    refs: list[str] | None = None
+    body: str | None = None
+    type: SettingEntryType | None = None
+
+
+class SettingEntryDeleteRequest(ContractModel):
+    confirmation: str = Field(min_length=1)

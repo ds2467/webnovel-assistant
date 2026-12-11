@@ -20,6 +20,7 @@ interface StatusSidebarProps {
   onRollbackSnapshot: (snapshotId: string) => void;
   onOpenExport: () => void;
   onOpenBackup?: () => void;
+  onOpenBible?: () => void;
 }
 
 const statusText: Record<SaveStatus, string> = {
@@ -52,6 +53,9 @@ export function StatusSidebar(props: StatusSidebarProps) {
         <section className="border-t border-line px-5 py-5">
           <p className="section-kicker">版本与书库</p>
           <div className="mt-2 space-y-2">
+            {props.onOpenBible && (
+              <ActiveAction icon="book" label="作品设定" detail="圣经单源" onClick={props.onOpenBible} />
+            )}
             <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
               error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
               onCreate={props.onCreateSnapshot} onRollback={props.onRollbackSnapshot} />

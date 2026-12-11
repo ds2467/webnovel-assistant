@@ -1,16 +1,20 @@
 import type {
   BackupResult,
+  BibleDocumentResponse,
   ChapterMetadata,
   ChapterRecord,
+  DerivativeInfo,
   EditBatch,
   ExportResult,
   GrantToken,
+  HealthReport,
   Project,
   RecoveryCandidate,
   RecoveryReceipt,
   RestoreResult,
   SaveResult,
   SessionInfo,
+  SettingEntryInput,
   ShellBootstrap,
   Snapshot,
 } from "../types";
@@ -198,6 +202,66 @@ export class WorkbenchApi {
       },
       true,
     );
+  }
+
+  // S1: bible single-source setting domain
+  getBible(projectId: string): Promise<BibleDocumentResponse> {
+    return this.request(`/api/v1/projects/${projectId}/bible`);
+  }
+
+  createBibleEntry(projectId: string, payload: SettingEntryInput): Promise<BibleDocumentResponse> {
+    return this.request(
+      `/api/v1/projects/${projectId}/bible/entries`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
+  }
+
+  updateBibleEntry(projectId: string, entryId: string, payload: Partial<SettingEntryInput>): Promise<BibleDocumentResponse> {
+    return this.request(
+      `/api/v1/projects/${projectId}/bible/entries/${entryId}`,
+      {
+        method: "PATCH",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
+  }
+
+  deleteBibleEntry(projectId: string, entryId: string, confirmation: string): Promise<BibleDocumentResponse> {
+    return this.request(
+      `/api/v1/projects/${projectId}/bible/entries/${entryId}`,
+      {
+        method: "DELETE",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ confirmation }),
+      },
+      true,
+    );
+  }
+
+  getDerivatives(projectId: string): Promise<DerivativeInfo[]> {
+    return this.request(`/api/v1/projects/${projectId}/settings/derivatives`);
+  }
+
+  regenerateDerivatives(projectId: string): Promise<DerivativeInfo[]> {
+    return this.request(
+      `/api/v1/projects/${projectId}/settings/regenerate`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+      },
+      true,
+    );
+  }
+
+  getHealth(projectId: string): Promise<HealthReport> {
+    return this.request(`/api/v1/projects/${projectId}/health`);
   }
 
   private async request<T>(path: string, init: RequestInit = {}, write = false): Promise<T> {

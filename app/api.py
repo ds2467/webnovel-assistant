@@ -27,6 +27,9 @@ from app.models import (
     GrantToken,
     ProjectCreateRequest,
     RollbackRequest,
+    SettingEntryCreateRequest,
+    SettingEntryDeleteRequest,
+    SettingEntryUpdateRequest,
     SnapshotRequest,
     WorkbenchError,
 )
@@ -300,6 +303,68 @@ def register_routes(app: FastAPI) -> None:
             payload.one_time_grant,
         )
         return success(result)
+
+    # --- S1: bible single-source setting domain (#3, #4, #6) ---
+
+    @app.get("/api/v1/projects/{project_id}/bible")
+    def get_bible(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.setting_service.get_bible(context))
+
+    @app.post("/api/v1/projects/{project_id}/bible/entries", status_code=201)
+    def create_bible_entry(
+        project_id: str, payload: SettingEntryCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.setting_service.create_entry(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.patch("/api/v1/projects/{project_id}/bible/entries/{entry_id}")
+    def update_bible_entry(
+        project_id: str, entry_id: str, payload: SettingEntryUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.setting_service.update_entry(
+            context, entry_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.delete("/api/v1/projects/{project_id}/bible/entries/{entry_id}")
+    def delete_bible_entry(
+        project_id: str, entry_id: str, payload: SettingEntryDeleteRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.setting_service.delete_entry(
+            context, entry_id, payload.confirmation, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/settings/derivatives")
+    def get_derivatives(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.setting_service.get_derivatives(context))
+
+    @app.post("/api/v1/projects/{project_id}/settings/regenerate")
+    def regenerate_derivatives(project_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.setting_service.regenerate_derivatives(
+            context, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/health")
+    def get_health(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.setting_service.health_check(context))
 
 
 def _chapter_view(record: ChapterRecord) -> dict:
