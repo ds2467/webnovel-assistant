@@ -1,8 +1,15 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import type { ChapterMetadata, ChapterRecord } from "../types";
+import type { ChapterMetadata, ChapterRecord, RecoveryCandidate } from "../types";
 import { useChapterEditor, type EditorApi } from "./useChapterEditor";
+
+const candidate: RecoveryCandidate = {
+  chapterId: "c-1",
+  body: "候选正文",
+  lastAppliedSeq: 2,
+  baseFileHash: "a".repeat(64),
+};
 
 const metadata: ChapterMetadata = {
   id: "c-1",
@@ -40,6 +47,11 @@ function fakeApi(overrides: Partial<EditorApi> = {}): EditorApi {
       fileHash: "b".repeat(64),
       contentHash: "c".repeat(64),
       lastAppliedSeq: 1,
+    }),
+    adoptRecovery: vi.fn().mockResolvedValue({
+      fileHash: "a".repeat(64),
+      contentHash: "d".repeat(64),
+      lastAppliedSeq: 2,
     }),
     ...overrides,
   };
@@ -130,5 +142,51 @@ describe("useChapterEditor", () => {
     expect(result.current.body).toBe("我的冲突草稿");
     expect(result.current.readOnly).toBe(true);
     expect(api.saveChapter).not.toHaveBeenCalled();
+  });
+
+  it("test_恢复候选_锁定正文并展示候选内容", async () => {
+    const api = fakeApi({ recoveryCandidates: vi.fn().mockResolvedValue([candidate]) });
+    const { result } = renderEditor(api);
+
+    await waitFor(() => expect(result.current.status).toBe("recovery"));
+    expect(result.current.recoveryCount).toBe(1);
+    expect(result.current.recoveryBody).toBe("候选正文");
+    expect(result.current.readOnly).toBe(true);
+  });
+
+  it("test_恢复接管_写入书库并解除只读", async () => {
+    const adopted = { ...record, body: "候选正文", metadata: { ...metadata, wordCount: 4, lastAppliedSeq: 2 } };
+    const api = fakeApi({
+      recoveryCandidates: vi.fn()
+        .mockResolvedValueOnce([candidate])
+        .mockResolvedValueOnce([]),
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(adopted),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.status).toBe("recovery"));
+
+    let adoptedSuccessfully = false;
+    await act(async () => { adoptedSuccessfully = await result.current.adoptRecovery(); });
+
+    expect(adoptedSuccessfully).toBe(true);
+    expect(api.adoptRecovery).toHaveBeenCalledWith("project-1", "c-1", "a".repeat(64));
+    expect(result.current.body).toBe("候选正文");
+    expect(result.current.recoveryCount).toBe(0);
+    expect(result.current.readOnly).toBe(false);
+    expect(result.current.wordCount).toBe(4);
+  });
+
+  it("test_恢复接管失败_保持只读并提示错误", async () => {
+    const api = fakeApi({
+      recoveryCandidates: vi.fn().mockResolvedValue([candidate]),
+      adoptRecovery: vi.fn().mockRejectedValue(new ApiError("server", "INTERNAL", 500)),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.status).toBe("recovery"));
+
+    await act(async () => { await result.current.adoptRecovery(); });
+
+    expect(result.current.status).toBe("error");
+    expect(result.current.readOnly).toBe(true);
   });
 });

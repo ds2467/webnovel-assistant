@@ -75,3 +75,49 @@ export interface ShellBootstrap {
   startupToken: string;
   csrfToken: string;
 }
+
+export interface Snapshot {
+  snapshotId: string;
+  chapterId: string;
+  reason: string;
+  timestamp: string;
+  wordCount: number;
+  spanCount: number;
+  contentHash: string;
+  fileHash: string;
+  snapshotFile: string;
+}
+
+export interface GrantToken {
+  token: string;
+}
+
+export interface ExportResult {
+  path: string;
+  fileHash: string;
+  wordCount: number;
+  chapterIds: string[];
+}
+
+export interface BackupResult {
+  backupId: string;
+  baseBackupId: string | null;
+  projectId: string;
+  kind: "full" | "incremental";
+  timestamp: string;
+  target: string;
+  manifestPath: string;
+  fileCount: number;
+  faultDomain: string;
+  independentFaultDomain: boolean;
+  rpoVerified: boolean;
+}
+
+export interface RestoreResult {
+  projectId: string;
+  backupId: string;
+  destination: string;
+  fileCount: number;
+  totalBytes: number;
+  verified: boolean;
+}

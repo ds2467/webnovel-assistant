@@ -1,13 +1,18 @@
 import type {
+  BackupResult,
   ChapterMetadata,
   ChapterRecord,
   EditBatch,
+  ExportResult,
+  GrantToken,
   Project,
   RecoveryCandidate,
   RecoveryReceipt,
+  RestoreResult,
   SaveResult,
   SessionInfo,
   ShellBootstrap,
+  Snapshot,
 } from "../types";
 
 interface ApiEnvelope<T> {
@@ -90,6 +95,108 @@ export class WorkbenchApi {
   recoveryCandidates(projectId: string, chapterId: string): Promise<RecoveryCandidate[]> {
     return this.request(
       `/api/v1/projects/${projectId}/chapters/${chapterId}/recovery-candidates`,
+    );
+  }
+
+  adoptRecovery(projectId: string, chapterId: string, fileHash: string): Promise<SaveResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/recovery-adoptions`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+        body: JSON.stringify({ confirmation: "确认恢复" }),
+      },
+      true,
+    );
+  }
+
+  listSnapshots(projectId: string, chapterId: string): Promise<Snapshot[]> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/snapshots`,
+    );
+  }
+
+  createSnapshot(projectId: string, chapterId: string, reason: string): Promise<Snapshot> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/snapshots`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ reason }),
+      },
+      true,
+    );
+  }
+
+  rollbackSnapshot(projectId: string, snapshotId: string, fileHash: string): Promise<SaveResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/snapshot-rollbacks`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+        body: JSON.stringify({ snapshotId, confirmation: "确认回滚" }),
+      },
+      true,
+    );
+  }
+
+  issueGrant(projectId: string, kind: "export" | "backup" | "restore", root: string): Promise<GrantToken> {
+    return this.request(
+      `/api/v1/projects/${projectId}/grants`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ kind, root }),
+      },
+      true,
+    );
+  }
+
+  exportMarkdown(projectId: string, chapterIds: string[], destination: string, oneTimeGrant: string, overwriteConfirmation?: string): Promise<ExportResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/exports`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ chapterIds, destination, oneTimeGrant, overwriteConfirmation }),
+      },
+      true,
+    );
+  }
+
+  createBackup(projectId: string, target: string, oneTimeGrant: string): Promise<BackupResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/backups`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ target, oneTimeGrant, kind: "full" }),
+      },
+      true,
+    );
+  }
+
+  listBackups(projectId: string, target: string, oneTimeGrant: string): Promise<BackupResult[]> {
+    return this.request(
+      `/api/v1/projects/${projectId}/backup-lookups`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ target, oneTimeGrant }),
+      },
+      true,
+    );
+  }
+
+  restoreBackup(projectId: string, backupTarget: string, backupId: string, destination: string, oneTimeGrant: string): Promise<RestoreResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/backup-restores`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ backupTarget, backupId, destination, oneTimeGrant }),
+      },
+      true,
     );
   }
 

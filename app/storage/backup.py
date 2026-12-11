@@ -165,6 +165,33 @@ class BackupStore:
         except OSError as exc:
             raise ConflictError("Restore storage operation failed") from exc
 
+    def list_backups(self, target: Path, project_id: UUID) -> list[BackupResult]:
+        """List checksum-validated backups for one project under a target root."""
+
+        target = _absolute_directory(target, "Backup target")
+        results: list[BackupResult] = []
+        if not target.is_dir():
+            return results
+        for entry in target.iterdir():
+            if not entry.is_dir() or not entry.name.startswith("backup-"):
+                continue
+            try:
+                manifest = _read_manifest(target, entry.name, project_id)
+            except (ConflictError, AuthorizationError):
+                continue
+            results.append(
+                BackupResult(
+                    **manifest.model_dump(exclude={"entries"}),
+                    target=str(target),
+                    manifest_path=str(entry / MANIFEST_NAME),
+                    fault_domain="unverified",
+                    independent_fault_domain=False,
+                    rpo_verified=False,
+                )
+            )
+        results.sort(key=lambda item: item.timestamp, reverse=True)
+        return results
+
     def _create_package(
         self,
         project_root: Path,

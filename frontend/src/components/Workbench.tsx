@@ -1,24 +1,79 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
-import type { Project } from "../types";
+import type { Project, Snapshot } from "../types";
+import { BackupDialog } from "./BackupDialog";
 import { ChapterSidebar } from "./ChapterSidebar";
 import { EditorNotice } from "./EditorNotice";
+import { ExportDialog } from "./ExportDialog";
 import { Icon } from "./Icon";
 import { StatusSidebar } from "./StatusSidebar";
 
-interface WorkbenchProps { api: WorkbenchApi; project: Project }
+interface WorkbenchProps {
+  api: WorkbenchApi;
+  project: Project;
+  onSelectDirectory: () => Promise<string | null>;
+}
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
-export function Workbench({ api, project }: WorkbenchProps) {
+export function Workbench({ api, project, onSelectDirectory }: WorkbenchProps) {
   const [chapters, setChapters] = useState<Awaited<ReturnType<WorkbenchApi["listChapters"]>>>([]);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rightOpen, setRightOpen] = useState(true);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
+  const [snapshotError, setSnapshotError] = useState("");
+  const [reloadNonce, setReloadNonce] = useState(0);
   const selected = useMemo(() => chapters.find((item) => item.id === selectedId) ?? null, [chapters, selectedId]);
-  const editor = useChapterEditor({ api, projectId: project.projectId, chapter: selected });
+  const editor = useChapterEditor({ api, projectId: project.projectId, chapter: selected, reloadNonce });
+
+  const refreshSnapshots = useCallback(async (chapterId: string) => {
+    setSnapshotLoading(true);
+    try {
+      setSnapshots(await api.listSnapshots(project.projectId, chapterId));
+      setSnapshotError("");
+    } catch {
+      setSnapshotError("快照列表读取失败。");
+    } finally {
+      setSnapshotLoading(false);
+    }
+  }, [api, project.projectId]);
+
+  useEffect(() => {
+    if (!selectedId) { setSnapshots([]); return; }
+    void refreshSnapshots(selectedId);
+  }, [refreshSnapshots, selectedId]);
+
+  const createSnapshot = async (reason: string) => {
+    if (!selected) return;
+    setSnapshotLoading(true);
+    try {
+      await api.createSnapshot(project.projectId, selected.id, reason);
+      await refreshSnapshots(selected.id);
+    } catch {
+      setSnapshotError("快照创建失败，请先保存当前正文。");
+      setSnapshotLoading(false);
+    }
+  };
+
+  const rollbackSnapshot = async (snapshotId: string) => {
+    if (!selected || !editor.fileHash) return;
+    setSnapshotLoading(true);
+    try {
+      await api.rollbackSnapshot(project.projectId, snapshotId, editor.fileHash);
+      setReloadNonce((value) => value + 1);
+      await refreshSnapshots(selected.id);
+    } catch {
+      setSnapshotError("回滚失败，当前版本可能已变化。");
+      setSnapshotLoading(false);
+    }
+  };
+  const rollbackDisabled = !["clean", "saved"].includes(editor.status) || !editor.fileHash;
 
   const refresh = useCallback(async () => {
     try {
@@ -89,7 +144,8 @@ export function Workbench({ api, project }: WorkbenchProps) {
         {selected ? <>
           <div className="editor-heading"><p className="eyebrow">{selected.volume} · 第 {selected.order} 章</p>
             <h1>{selected.title}</h1><span className="title-rule" /></div>
-          <EditorNotice status={editor.status} message={editor.message} onRetry={editor.retry} />
+          <EditorNotice status={editor.status} message={editor.message} onRetry={editor.retry}
+            onAdoptRecovery={() => void editor.adoptRecovery()} />
           <div className="editor-scroll"><textarea aria-label="章节正文" value={editor.body}
             readOnly={editor.readOnly} onChange={(event) => editor.changeBody(event.target.value)}
             onCompositionStart={editor.startComposition}
@@ -102,8 +158,17 @@ export function Workbench({ api, project }: WorkbenchProps) {
         </> : <EmptyCatalog loading={catalogLoading} />}
       </main>
       <div id="chapter-status"><StatusSidebar status={editor.status} recoveryCount={editor.recoveryCount}
-        message={editor.message} onClose={() => setRightOpen(false)} onRetry={editor.retry} /></div>
+        recoveryBody={editor.recoveryBody} message={editor.message} snapshots={snapshots}
+        snapshotLoading={snapshotLoading} snapshotError={snapshotError} rollbackDisabled={rollbackDisabled}
+        onClose={() => setRightOpen(false)} onRetry={editor.retry}
+        onAdoptRecovery={() => void editor.adoptRecovery()} onCreateSnapshot={createSnapshot}
+        onRollbackSnapshot={(id) => void rollbackSnapshot(id)} onOpenExport={() => setExportOpen(true)}
+        onOpenBackup={() => setBackupOpen(true)} /></div>
     </div>
+    <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} project={project} chapters={chapters}
+      defaultChapterId={selectedId} api={api} selectDirectory={onSelectDirectory} />
+    <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} project={project} api={api}
+      selectDirectory={onSelectDirectory} />
   </div>;
 }
 

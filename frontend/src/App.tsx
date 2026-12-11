@@ -50,5 +50,5 @@ export default function App() {
   if (!shell || !api) return <main className="fatal-screen"><div className="loading-mark" />
     <p>正在铺开纸面，连接本地书库…</p></main>;
   if (!project) return <OpenProject shell={shell} busy={busy} error={error} onOpen={openProject} />;
-  return <Workbench api={api} project={project} />;
+  return <Workbench api={api} project={project} onSelectDirectory={() => shell.selectDirectory()} />;
 }

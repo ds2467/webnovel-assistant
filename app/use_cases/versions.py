@@ -51,6 +51,15 @@ class VersionService:
             self._idempotency[idempotency_key] = snapshot
         return snapshot
 
+    def list_snapshots(self, context: ProjectContext, chapter_id: str) -> list[Snapshot]:
+        """List one chapter's snapshots newest first without loading snapshot bodies."""
+
+        snapshots = (
+            item for item in self._snapshots.list(context.root)
+            if item.chapter_id == chapter_id
+        )
+        return sorted(snapshots, key=lambda item: item.timestamp, reverse=True)
+
     def rollback(
         self,
         context: ProjectContext,

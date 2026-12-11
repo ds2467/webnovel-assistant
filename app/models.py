@@ -324,6 +324,15 @@ class RollbackRequest(ContractModel):
     confirmation: str
 
 
+class GrantIssueRequest(ContractModel):
+    kind: Literal["export", "backup", "restore"]
+    root: str = Field(min_length=1)
+
+
+class GrantToken(ContractModel):
+    token: str
+
+
 class ExportRequest(ContractModel):
     chapter_ids: list[str] = Field(min_length=1)
     destination: str = Field(min_length=1)
@@ -385,3 +394,8 @@ class RestoreResult(ContractModel):
     file_count: int = Field(ge=0)
     total_bytes: int = Field(ge=0)
     verified: bool
+
+
+class BackupLookupRequest(ContractModel):
+    target: str = Field(min_length=1)
+    one_time_grant: str = Field(min_length=1)

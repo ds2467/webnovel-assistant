@@ -136,3 +136,58 @@ def test_snapshot_rollback_unsaved_candidate_returns_409(
 
     assert response.status_code == 409
     assert "未保存" not in (tmp_path / "作品" / chapter["relativePath"]).read_text("utf-8")
+
+
+def test_list_snapshots_filters_by_chapter_and_orders_newest_first(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    other = create_chapter(client, headers, project["projectId"], "create-other")
+    create_snapshot(client, headers, project["projectId"], chapter["id"])
+    client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{other['id']}/snapshots",
+        headers={**headers, "Idempotency-Key": "snapshot-other"},
+        json={"reason": "other"},
+    )
+    client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers={**headers, "Idempotency-Key": "snapshot-second"},
+        json={"reason": "second"},
+    )
+
+    listed = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers=headers,
+    )
+
+    assert listed.status_code == 200, listed.text
+    data = listed.json()["data"]
+    assert len(data) == 2
+    assert {item["chapterId"] for item in data} == {chapter["id"]}
+    timestamps = [item["timestamp"] for item in data]
+    assert timestamps == sorted(timestamps, reverse=True)
+    other_listed = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{other['id']}/snapshots",
+        headers=headers,
+    ).json()["data"]
+    assert len(other_listed) == 1
+
+
+def test_list_snapshots_returns_empty_when_none_exist(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+
+    listed = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers=headers,
+    )
+
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["data"] == []

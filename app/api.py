@@ -1,6 +1,7 @@
 """Minimal S0 HTTP API with local authentication and safe error responses."""
 
 import hmac
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI, Request
@@ -13,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.models import (
     AuthenticationError,
+    BackupLookupRequest,
     BackupRequest,
     BackupRestoreRequest,
     ChapterCreateRequest,
@@ -20,6 +22,9 @@ from app.models import (
     ConfirmationRequest,
     EditBatch,
     ExportRequest,
+    GrantIssueRequest,
+    GrantKind,
+    GrantToken,
     ProjectCreateRequest,
     RollbackRequest,
     SnapshotRequest,
@@ -118,6 +123,17 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(session, 201)
 
+    @app.post("/api/v1/projects/{project_id}/grants", status_code=201)
+    def issue_grant(project_id: str, payload: GrantIssueRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id)
+        token = request.app.state.project_service.issue_one_time_grant(
+            context,
+            GrantKind(payload.kind),
+            Path(payload.root),
+        )
+        return success(GrantToken(token=token), 201)
+
     @app.post("/api/v1/projects/{project_id}/chapters", status_code=201)
     def create_chapter(project_id: str, payload: ChapterCreateRequest, request: Request):
         require_write(request)
@@ -195,6 +211,13 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(result)
 
+    @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}/snapshots")
+    def list_snapshots(project_id: str, chapter_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        snapshots = request.app.state.version_service.list_snapshots(context, chapter_id)
+        return success(snapshots)
+
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/snapshots", status_code=201)
     def create_snapshot(
         project_id: str,
@@ -266,6 +289,17 @@ def register_routes(app: FastAPI) -> None:
             required_header(request, "Idempotency-Key"),
         )
         return success(result, 201)
+
+    @app.post("/api/v1/projects/{project_id}/backup-lookups")
+    def list_backups(project_id: str, payload: BackupLookupRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.transfer_service.list_backups(
+            context,
+            payload.target,
+            payload.one_time_grant,
+        )
+        return success(result)
 
 
 def _chapter_view(record: ChapterRecord) -> dict:

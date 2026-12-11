@@ -82,6 +82,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .future-action > span { @apply flex-1; }
   .future-action small { @apply ml-2 text-[9px] text-accent; }
   .future-action em { @apply text-[9px] not-italic text-muted/60; }
+  .future-action.is-active { @apply cursor-pointer border border-accent/40 bg-accent/5 text-ink; }
+  .future-action.is-active em { @apply text-accent; }
+  .recovery-confirm { @apply rounded-md border border-accent/40 bg-accent/5 p-3 text-[11px] leading-6 text-ink; }
+  .recovery-preview { @apply mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded bg-paper/70 p-2 font-sans text-[10px] text-muted; }
+  .recovery-confirm .primary-button { @apply h-9 text-xs; }
+  .recovery-confirm .secondary-button { @apply h-9; }
+  .snapshot-panel { @apply rounded-md border border-line bg-paper/60 p-3; }
+  .snapshot-input { @apply h-9 rounded border border-line bg-white/60 px-2 text-[11px] text-ink outline-none transition focus:border-accent; }
+  .snapshot-item { @apply flex items-center gap-2 rounded border border-line/70 bg-white/40 px-2 py-2; }
   .shortcut-note { @apply rounded-md border border-line/70 bg-paper/50 px-3 py-3 text-[9px] leading-5 text-muted; }
   .shortcut-note p:first-child { @apply mb-1 flex items-center gap-1; }
   .shortcut-note kbd { @apply rounded border border-line bg-paper px-1 py-0.5 font-sans text-[8px]; }
@@ -106,6 +115,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .fatal-screen h1 { @apply font-manuscript text-2xl; }
   .fatal-screen p { @apply max-w-md text-xs leading-6 text-muted; }
   .loading-mark { @apply h-8 w-8 animate-spin rounded-full border border-line border-t-accent; }
+
+  .modal-overlay { @apply fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-6; }
+  .modal-panel { @apply relative w-full max-w-md rounded-lg border border-line bg-paper p-5 shadow-xl; }
+  .modal-title { @apply font-manuscript text-lg text-ink; }
+  .modal-subtitle { @apply mt-1 text-[11px] leading-5 text-muted; }
+  .modal-close { @apply absolute right-3 top-3 text-muted hover:text-ink; }
+  .form-label { @apply mt-4 block text-[11px] text-muted; }
+  .form-input { @apply mt-1 h-9 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none transition focus:border-accent; }
+  .chapter-pick { @apply flex items-center gap-2 rounded border border-line/70 bg-white/40 px-2 py-2 text-xs text-ink; }
+  .chapter-pick input { @apply h-3.5 w-3.5 accent-accent; }
+  .modal-actions { @apply mt-5 flex items-center justify-end gap-2; }
+  .modal-actions .primary-button { @apply h-9 text-xs; }
+  .modal-actions .secondary-button { @apply h-9 text-xs; }
+  .modal-feedback { @apply mt-3 rounded-md border bg-paper/60 px-3 py-2 text-[11px] leading-5; }
+  .modal-feedback.is-error { @apply border-accent/50 text-accent; }
+  .modal-feedback.is-success { @apply border-[#6e8973]/50 text-[#6e8973]; }
 }
 
 @media (max-width: 1100px) {

@@ -6,7 +6,7 @@ import { EditQueue } from "./EditQueue";
 
 export type EditorApi = Pick<
   WorkbenchApi,
-  "getChapter" | "recoveryCandidates" | "appendEdit" | "saveChapter"
+  "getChapter" | "recoveryCandidates" | "appendEdit" | "saveChapter" | "adoptRecovery"
 >;
 
 export type SaveStatus =
@@ -17,6 +17,7 @@ interface EditorOptions {
   api: EditorApi;
   projectId: string;
   chapter: ChapterMetadata | null;
+  reloadNonce?: number;
 }
 
 interface EditorState {
@@ -25,6 +26,8 @@ interface EditorState {
   wordCount: number;
   lastSavedAt: Date | null;
   recoveryCount: number;
+  recoveryBody: string;
+  fileHash: string;
   message: string;
   editVersion: number;
 }
@@ -44,7 +47,7 @@ interface Runtime {
 const AUTO_SAVE_DELAY_MS = 30_000;
 const initialState: EditorState = {
   body: "", status: "loading", wordCount: 0, lastSavedAt: null,
-  recoveryCount: 0, message: "", editVersion: 0,
+  recoveryCount: 0, recoveryBody: "", fileHash: "", message: "", editVersion: 0,
 };
 
 function failureStatus(error: unknown): SaveStatus {
@@ -60,7 +63,7 @@ function failureMessage(status: SaveStatus): string {
 }
 
 /** Coordinate chapter loading, durable edit batching, and explicit saves. */
-export function useChapterEditor({ api, projectId, chapter }: EditorOptions) {
+export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: EditorOptions) {
   const [state, setState] = useState<EditorState>(initialState);
   const runtime = useRef<Runtime>({
     body: "", queuedBody: "", fileHash: "", nextRevision: 0,
@@ -103,7 +106,8 @@ export function useChapterEditor({ api, projectId, chapter }: EditorOptions) {
         setState({
           body: record.body, status: candidates.length ? "recovery" : "clean",
           wordCount: record.metadata.wordCount, lastSavedAt: new Date(record.metadata.updatedAt),
-          recoveryCount: candidates.length, message: "", editVersion: 0,
+          recoveryCount: candidates.length, recoveryBody: candidates[0]?.body ?? "",
+          fileHash: record.fileHash, message: "", editVersion: 0,
         });
       } catch (error) {
         if (active) showFailure(error);
@@ -111,7 +115,7 @@ export function useChapterEditor({ api, projectId, chapter }: EditorOptions) {
     };
     void load();
     return () => { active = false; runtime.current.queue?.dispose(); };
-  }, [api, chapter?.id, projectId, showFailure]);
+  }, [api, chapter?.id, projectId, reloadNonce, showFailure]);
 
   const changeBody = useCallback((value: string) => {
     const current = runtime.current;
@@ -150,7 +154,7 @@ export function useChapterEditor({ api, projectId, chapter }: EditorOptions) {
         current.fileHash = result.fileHash;
         setState((previous) => ({
           ...previous, status: "saved", wordCount: saved.metadata.wordCount,
-          lastSavedAt: new Date(), message: "",
+          fileHash: result.fileHash, lastSavedAt: new Date(), message: "",
         }));
         return true;
       } catch (error) {
@@ -172,6 +176,39 @@ export function useChapterEditor({ api, projectId, chapter }: EditorOptions) {
     runtime.current.queue?.retry();
   }, []);
 
+  const adoptRecovery = useCallback(async (): Promise<boolean> => {
+    const current = runtime.current;
+    const chapterId = chapter?.id;
+    if (!chapterId || current.failure !== "recovery") return false;
+    setState((previous) => ({ ...previous, status: "saving", message: "正在接管待恢复版本…" }));
+    try {
+      await api.adoptRecovery(projectId, chapterId, current.fileHash);
+      const [record, candidates] = await Promise.all([
+        api.getChapter(projectId, chapterId),
+        api.recoveryCandidates(projectId, chapterId),
+      ]);
+      current.body = current.queuedBody = record.body;
+      current.fileHash = record.fileHash;
+      current.nextRevision = record.metadata.lastAppliedSeq;
+      current.failure = candidates.length ? "recovery" : null;
+      setState({
+        body: record.body,
+        status: candidates.length ? "recovery" : "saved",
+        wordCount: record.metadata.wordCount,
+        lastSavedAt: new Date(),
+        recoveryCount: candidates.length,
+        recoveryBody: candidates[0]?.body ?? "",
+        fileHash: record.fileHash,
+        message: candidates.length ? "仍有未处理的待恢复版本。" : "待恢复版本已接管并写入书库。",
+        editVersion: 0,
+      });
+      return true;
+    } catch (error) {
+      showFailure(error);
+      return false;
+    }
+  }, [api, chapter?.id, projectId, showFailure]);
+
   useEffect(() => {
     if (!["pending", "dirty"].includes(state.status) || runtime.current.composing) return;
     const timer = window.setTimeout(() => void save(), AUTO_SAVE_DELAY_MS);
@@ -190,7 +227,7 @@ export function useChapterEditor({ api, projectId, chapter }: EditorOptions) {
   }, [save]);
 
   return {
-    ...state, save, retry, changeBody,
+    ...state, save, retry, adoptRecovery, changeBody,
     startComposition: () => { runtime.current.composing = true; },
     endComposition: (value: string) => { runtime.current.composing = false; changeBody(value); },
     readOnly: ["loading", "saving", "conflict", "recovery", "error"].includes(state.status),

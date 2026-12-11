@@ -1,12 +1,25 @@
+import { useState } from "react";
 import type { SaveStatus } from "../editor/useChapterEditor";
+import type { Snapshot } from "../types";
 import { Icon, type IconName } from "./Icon";
+import { SnapshotPanel } from "./SnapshotPanel";
 
 interface StatusSidebarProps {
   status: SaveStatus;
   recoveryCount: number;
+  recoveryBody: string;
   message: string;
+  snapshots: Snapshot[];
+  snapshotLoading: boolean;
+  snapshotError?: string;
+  rollbackDisabled: boolean;
   onClose: () => void;
   onRetry: () => void;
+  onAdoptRecovery: () => void;
+  onCreateSnapshot: (reason: string) => void;
+  onRollbackSnapshot: (snapshotId: string) => void;
+  onOpenExport: () => void;
+  onOpenBackup?: () => void;
 }
 
 const statusText: Record<SaveStatus, string> = {
@@ -38,11 +51,17 @@ export function StatusSidebar(props: StatusSidebarProps) {
         </section>
         <section className="border-t border-line px-5 py-5">
           <p className="section-kicker">版本与书库</p>
-          <div className="mt-2 space-y-1">
-            <FutureAction icon="snapshot" label="版本快照" />
-            <FutureAction icon="recovery" label="恢复接管" detail={props.recoveryCount ? `${props.recoveryCount} 个候选` : undefined} />
-            <FutureAction icon="export" label="导出 Markdown" />
-            <FutureAction icon="backup" label="备份与恢复" />
+          <div className="mt-2 space-y-2">
+            <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
+              error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
+              onCreate={props.onCreateSnapshot} onRollback={props.onRollbackSnapshot} />
+            <RecoveryAction enabled={props.status === "recovery"}
+              detail={props.recoveryCount ? `${props.recoveryCount} 个候选` : undefined}
+              recoveryBody={props.recoveryBody} onAdopt={props.onAdoptRecovery} />
+            <ActiveAction icon="export" label="导出 Markdown" detail="合并章节" onClick={props.onOpenExport} />
+            {props.onOpenBackup
+              ? <ActiveAction icon="backup" label="备份与恢复" detail="全量备份" onClick={props.onOpenBackup} />
+              : <FutureAction icon="backup" label="备份与恢复" />}
           </div>
         </section>
         <div className="mt-auto px-5 pb-6">
@@ -57,6 +76,37 @@ export function StatusSidebar(props: StatusSidebarProps) {
 function FutureAction({ icon, label, detail }: { icon: IconName; label: string; detail?: string }) {
   return <button type="button" disabled className="future-action" title="下一阶段开放">
     <Icon name={icon} /><span>{label}{detail && <small>{detail}</small>}</span><em>下一阶段开放</em></button>;
+}
+
+/** An enabled future-style action that opens a workflow dialog. */
+function ActiveAction({ icon, label, detail, onClick }: {
+  icon: IconName; label: string; detail?: string; onClick: () => void;
+}) {
+  return <button type="button" className="future-action is-active" onClick={onClick}>
+    <Icon name={icon} /><span>{label}{detail && <small>{detail}</small>}</span><em>点击操作</em></button>;
+}
+
+/** Offer recovery adoption only when a candidate exists, with explicit confirmation. */
+function RecoveryAction({
+  enabled, detail, recoveryBody, onAdopt,
+}: { enabled: boolean; detail?: string; recoveryBody: string; onAdopt: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  if (!enabled) {
+    return <button type="button" disabled className="future-action" title="存在待恢复版本时可用">
+      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span><em>暂无待恢复</em></button>;
+  }
+  if (!confirming) {
+    return <button type="button" className="future-action is-active" onClick={() => setConfirming(true)}>
+      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span><em>点击查看</em></button>;
+  }
+  return <div className="recovery-confirm">
+    <p>将用待恢复版本覆盖当前正文，此操作写入书库后不可撤销。</p>
+    {recoveryBody && <pre className="recovery-preview">{recoveryBody.slice(0, 160)}{recoveryBody.length > 160 ? "…" : ""}</pre>}
+    <div className="flex gap-2">
+      <button type="button" className="primary-button flex-1" onClick={onAdopt}>确认接管</button>
+      <button type="button" className="secondary-button" onClick={() => setConfirming(false)}>取消</button>
+    </div>
+  </div>;
 }
 
 function stateDescription(status: SaveStatus): string {
