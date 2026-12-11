@@ -499,3 +499,74 @@ class SettingEntryUpdateRequest(ContractModel):
 
 class SettingEntryDeleteRequest(ContractModel):
     confirmation: str = Field(min_length=1)
+
+
+# ---------------------------------------------------------------------------
+# S1: Outline & chapter-card domain contracts (#5)
+# ---------------------------------------------------------------------------
+
+
+class OutlineChapter(ContractModel):
+    """One chapter outline entry nested under a volume in 08-大纲/outline.md."""
+
+    title: str = Field(min_length=1, max_length=300)
+    summary: str = ""
+
+
+class OutlineVolume(ContractModel):
+    """A volume grouping chapter outlines; the heading text is the volume title."""
+
+    title: str = Field(min_length=1, max_length=300)
+    summary: str = ""
+    chapters: list[OutlineChapter] = Field(default_factory=list)
+
+
+class OutlineDocument(ContractModel):
+    """The parsed authoritative outline: ordered volumes with chapter outlines."""
+
+    volumes: list[OutlineVolume] = Field(default_factory=list)
+
+
+class OutlineUpdateRequest(ContractModel):
+    """Whole-document outline replace (outline is one authoritative document)."""
+
+    volumes: list[OutlineVolume] = Field(default_factory=list)
+
+
+class ChapterCardStatus(str, Enum):
+    PLANNING = "规划中"
+    WRITING = "写作中"
+    DONE = "已完成"
+
+
+class ChapterCard(ContractModel):
+    """Per-chapter writing card stored at 08-大纲/cards/{chapterId}.md.
+
+    characters/location hold bible setting refs; summary is the free-text body.
+    """
+
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    goal: str = ""
+    pov: str = ""
+    characters: list[str] = Field(default_factory=list)
+    location: list[str] = Field(default_factory=list)
+    date_in_story: str = ""
+    foreshadow_ids: list[str] = Field(default_factory=list)
+    emotion: str = ""
+    conflict: str = ""
+    status: ChapterCardStatus = ChapterCardStatus.PLANNING
+    updated_at: datetime | None = None
+    summary: str = ""
+
+
+class ChapterCardUpsertRequest(ContractModel):
+    goal: str = ""
+    pov: str = ""
+    characters: list[str] = Field(default_factory=list)
+    location: list[str] = Field(default_factory=list)
+    date_in_story: str = ""
+    foreshadow_ids: list[str] = Field(default_factory=list)
+    emotion: str = ""
+    conflict: str = ""
+    status: ChapterCardStatus = ChapterCardStatus.PLANNING
+    summary: str = ""

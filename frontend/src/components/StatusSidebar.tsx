@@ -21,6 +21,7 @@ interface StatusSidebarProps {
   onOpenExport: () => void;
   onOpenBackup?: () => void;
   onOpenBible?: () => void;
+  onOpenOutline?: () => void;
 }
 
 const statusText: Record<SaveStatus, string> = {
@@ -55,6 +56,9 @@ export function StatusSidebar(props: StatusSidebarProps) {
           <div className="mt-2 space-y-2">
             {props.onOpenBible && (
               <ActiveAction icon="book" label="作品设定" detail="圣经单源" onClick={props.onOpenBible} />
+            )}
+            {props.onOpenOutline && (
+              <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={props.onOpenOutline} />
             )}
             <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
               error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}

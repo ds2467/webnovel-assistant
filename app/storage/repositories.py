@@ -41,6 +41,11 @@ TIMELINE_PATH = "03-时间线/01-时间线.md"
 RULES_PATH = "04-铁律.md"
 NAME_DICT_PATH = "12-索引/name-dict.json"
 
+# S1 outline & chapter-card paths (#5). outline.md is the single authoritative
+# outline document; each chapter card lives at cards/{chapterId}.md.
+OUTLINE_PATH = "08-大纲/outline.md"
+OUTLINE_CARDS_DIR = "08-大纲/cards"
+
 DERIVATIVE_PATHS = {
     "worldview": WORLDVIEW_PATH,
     "storyline": STORYLINE_PATH,
@@ -60,6 +65,8 @@ PROJECT_DIRECTORIES = (
     "05-正文",
     "06-审稿",
     "07-收章",
+    "08-大纲",
+    "08-大纲/cards",
     "08-素材",
     "09-伏笔",
     "10-版本/snapshots",

@@ -17,6 +17,7 @@ from app.models import (
     BackupLookupRequest,
     BackupRequest,
     BackupRestoreRequest,
+    ChapterCardUpsertRequest,
     ChapterCreateRequest,
     ChapterRecord,
     ConfirmationRequest,
@@ -25,6 +26,8 @@ from app.models import (
     GrantIssueRequest,
     GrantKind,
     GrantToken,
+    HealthReport,
+    OutlineUpdateRequest,
     ProjectCreateRequest,
     RollbackRequest,
     SettingEntryCreateRequest,
@@ -364,7 +367,60 @@ def register_routes(app: FastAPI) -> None:
     def get_health(project_id: str, request: Request):
         require_startup_token(request)
         context = project_context(request, project_id)
-        return success(request.app.state.setting_service.health_check(context))
+        report = request.app.state.setting_service.health_check(context)
+        extra = request.app.state.outline_service.health_issues(context)
+        return success(HealthReport(issues=[*report.issues, *extra]))
+
+    # --- S1: outline & chapter-card domain (#5) ---
+
+    @app.get("/api/v1/projects/{project_id}/outline")
+    def get_outline(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.outline_service.get_outline(context))
+
+    @app.put("/api/v1/projects/{project_id}/outline")
+    def update_outline(project_id: str, payload: OutlineUpdateRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.outline_service.update_outline(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/cards")
+    def list_cards(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.outline_service.list_cards(context))
+
+    @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}/card")
+    def get_card(project_id: str, chapter_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.outline_service.get_card(context, chapter_id))
+
+    @app.put("/api/v1/projects/{project_id}/chapters/{chapter_id}/card")
+    def upsert_card(
+        project_id: str, chapter_id: str, payload: ChapterCardUpsertRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.outline_service.upsert_card(
+            context, chapter_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.delete("/api/v1/projects/{project_id}/chapters/{chapter_id}/card")
+    def delete_card(
+        project_id: str, chapter_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.outline_service.delete_card(
+            context, chapter_id, payload.confirmation, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
 
 
 def _chapter_view(record: ChapterRecord) -> dict:

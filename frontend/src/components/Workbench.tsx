@@ -8,6 +8,7 @@ import { ChapterSidebar } from "./ChapterSidebar";
 import { EditorNotice } from "./EditorNotice";
 import { ExportDialog } from "./ExportDialog";
 import { Icon } from "./Icon";
+import { OutlinePanel } from "./OutlinePanel";
 import { StatusSidebar } from "./StatusSidebar";
 
 interface WorkbenchProps {
@@ -22,6 +23,7 @@ export function Workbench({ api, project, onSelectDirectory }: WorkbenchProps) {
   const [exportOpen, setExportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [bibleOpen, setBibleOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rightOpen, setRightOpen] = useState(true);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -166,13 +168,16 @@ export function Workbench({ api, project, onSelectDirectory }: WorkbenchProps) {
         onAdoptRecovery={() => void editor.adoptRecovery()} onCreateSnapshot={createSnapshot}
         onRollbackSnapshot={(id) => void rollbackSnapshot(id)} onOpenExport={() => setExportOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
-        onOpenBible={() => setBibleOpen(true)} /></div>
+        onOpenBible={() => setBibleOpen(true)}
+        onOpenOutline={() => setOutlineOpen(true)} /></div>
     </div>
     <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} project={project} chapters={chapters}
       defaultChapterId={selectedId} api={api} selectDirectory={onSelectDirectory} />
     <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} project={project} api={api}
       selectDirectory={onSelectDirectory} />
     <BiblePanel open={bibleOpen} onClose={() => setBibleOpen(false)} project={project} api={api} />
+    <OutlinePanel open={outlineOpen} onClose={() => setOutlineOpen(false)} project={project} api={api}
+      chapters={chapters} />
   </div>;
 }
 

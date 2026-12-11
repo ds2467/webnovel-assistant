@@ -1,6 +1,8 @@
 import type {
   BackupResult,
   BibleDocumentResponse,
+  ChapterCard,
+  ChapterCardInput,
   ChapterMetadata,
   ChapterRecord,
   DerivativeInfo,
@@ -8,6 +10,7 @@ import type {
   ExportResult,
   GrantToken,
   HealthReport,
+  OutlineDocument,
   Project,
   RecoveryCandidate,
   RecoveryReceipt,
@@ -262,6 +265,55 @@ export class WorkbenchApi {
 
   getHealth(projectId: string): Promise<HealthReport> {
     return this.request(`/api/v1/projects/${projectId}/health`);
+  }
+
+  // S1: outline & chapter-card domain
+  getOutline(projectId: string): Promise<OutlineDocument> {
+    return this.request(`/api/v1/projects/${projectId}/outline`);
+  }
+
+  updateOutline(projectId: string, payload: OutlineDocument): Promise<OutlineDocument> {
+    return this.request(
+      `/api/v1/projects/${projectId}/outline`,
+      {
+        method: "PUT",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
+  }
+
+  listCards(projectId: string): Promise<ChapterCard[]> {
+    return this.request(`/api/v1/projects/${projectId}/cards`);
+  }
+
+  getCard(projectId: string, chapterId: string): Promise<ChapterCard> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/card`);
+  }
+
+  upsertCard(projectId: string, chapterId: string, payload: ChapterCardInput): Promise<ChapterCard> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/card`,
+      {
+        method: "PUT",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
+  }
+
+  deleteCard(projectId: string, chapterId: string, confirmation: string): Promise<ChapterCard[]> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/card`,
+      {
+        method: "DELETE",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ confirmation }),
+      },
+      true,
+    );
   }
 
   private async request<T>(path: string, init: RequestInit = {}, write = false): Promise<T> {

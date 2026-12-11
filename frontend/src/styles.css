@@ -160,6 +160,27 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .bible-stale-badge { @apply rounded-full bg-accent/15 px-2 py-0.5 text-[10px] text-accent; }
   .link-button { @apply text-[10px] text-muted underline hover:text-ink; }
   .danger-button { @apply rounded border border-accent/50 bg-accent/10 px-2 py-1 text-[10px] text-accent hover:bg-accent/20; }
+
+  .outline-panel { @apply max-w-xl; }
+  .outline-tabs { @apply mt-3 flex gap-1 border-b border-line; }
+  .outline-tabs button { @apply px-3 py-1.5 text-xs text-muted; }
+  .outline-tabs button.is-active { @apply border-b-2 border-accent text-ink; }
+  .outline-editor { @apply mt-3 max-h-96 space-y-3 overflow-y-auto pr-1; }
+  .outline-volume { @apply space-y-2 rounded border border-line/70 bg-white/40 p-2; }
+  .outline-volume-head { @apply flex items-center gap-2; }
+  .outline-volume-head input { @apply h-8 flex-1 rounded border border-line bg-white/60 px-2 text-xs font-semibold text-ink outline-none focus:border-accent; }
+  .outline-chapter { @apply ml-3 space-y-1 rounded border border-line/50 bg-white/30 p-2; }
+  .outline-chapter input { @apply h-8 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
+  .outline-summary { @apply h-12 w-full resize-none rounded border border-line bg-white/60 px-2 py-1 text-[11px] text-ink outline-none focus:border-accent; }
+  .outline-actions { @apply mt-3 flex items-center gap-2; }
+  .card-editor { @apply mt-3 max-h-96 overflow-y-auto pr-1; }
+  .card-editor > select { @apply h-9 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
+  .card-form { @apply mt-3 space-y-2; }
+  .card-field { @apply block; }
+  .card-field span { @apply mb-0.5 block text-[10px] text-muted; }
+  .card-field input { @apply h-8 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
+  .card-field select { @apply h-8 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
+  .card-field textarea { @apply h-16 w-full resize-none rounded border border-line bg-white/60 px-2 py-1 text-xs text-ink outline-none focus:border-accent; }
 }
 
 @media (max-width: 1100px) {

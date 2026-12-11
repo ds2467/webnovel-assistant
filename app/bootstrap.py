@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from app.api import register_error_handlers, register_routes
 from app.use_cases.chapters import ChapterService
+from app.use_cases.outlines import OutlineService
 from app.use_cases.projects import ProjectService
 from app.use_cases.settings import SettingService
 from app.use_cases.transfers import TransferService
@@ -26,6 +27,7 @@ def create_app(
     app.state.project_service = ProjectService()
     app.state.chapter_service = ChapterService()
     app.state.setting_service = SettingService()
+    app.state.outline_service = OutlineService()
     app.state.version_service = VersionService(app.state.chapter_service)
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.workspace_service = WorkspaceService(

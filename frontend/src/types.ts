@@ -173,3 +173,49 @@ export interface SettingEntryInput {
   refs?: string[];
   body?: string;
 }
+
+// S1: outline & chapter-card domain
+export interface OutlineChapter {
+  title: string;
+  summary: string;
+}
+
+export interface OutlineVolume {
+  title: string;
+  summary: string;
+  chapters: OutlineChapter[];
+}
+
+export interface OutlineDocument {
+  volumes: OutlineVolume[];
+}
+
+export type ChapterCardStatus = "规划中" | "写作中" | "已完成";
+
+export interface ChapterCard {
+  chapterId: string;
+  goal: string;
+  pov: string;
+  characters: string[];
+  location: string[];
+  dateInStory: string;
+  foreshadowIds: string[];
+  emotion: string;
+  conflict: string;
+  status: ChapterCardStatus;
+  updatedAt: string | null;
+  summary: string;
+}
+
+export interface ChapterCardInput {
+  goal?: string;
+  pov?: string;
+  characters?: string[];
+  location?: string[];
+  dateInStory?: string;
+  foreshadowIds?: string[];
+  emotion?: string;
+  conflict?: string;
+  status?: ChapterCardStatus;
+  summary?: string;
+}
