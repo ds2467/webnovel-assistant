@@ -7,13 +7,14 @@ interface SnapshotPanelProps {
   loading: boolean;
   error?: string;
   rollbackDisabled: boolean;
+  readOnly?: boolean;
   onCreate: (reason: string) => void;
   onRollback: (snapshotId: string) => void;
 }
 
 /** Collapsible snapshot manager: create, list, and roll back with confirmation. */
 export function SnapshotPanel({
-  snapshots, loading, error, rollbackDisabled, onCreate, onRollback,
+  snapshots, loading, error, rollbackDisabled, readOnly = false, onCreate, onRollback,
 }: SnapshotPanelProps) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -21,7 +22,7 @@ export function SnapshotPanel({
 
   const submit = () => {
     const trimmed = reason.trim();
-    if (!trimmed || loading) return;
+    if (!trimmed || loading || readOnly) return;
     onCreate(trimmed);
     setReason("");
   };
@@ -40,7 +41,7 @@ export function SnapshotPanel({
       <input className="snapshot-input flex-1" placeholder="快照说明（如：第三章定稿）"
         value={reason} onChange={(event) => setReason(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter") submit(); }} />
-      <button type="button" className="primary-button h-9 px-3 text-xs" disabled={loading || !reason.trim()}
+      <button type="button" className="primary-button h-9 px-3 text-xs" disabled={loading || readOnly || !reason.trim()}
         onClick={submit}>{loading ? "处理中" : "创建"}</button>
     </div>
     {error && <p className="mt-2 text-[10px] text-accent">{error}</p>}

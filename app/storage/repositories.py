@@ -25,6 +25,7 @@ from app.models import (
     Platform,
     ProjectConfig,
 )
+from app.storage.atomic import AtomicFileWriter
 from app.storage.paths import PathGuard
 
 
@@ -75,6 +76,37 @@ PROJECT_DIRECTORIES = (
     ".recovery",
     "export",
 )
+
+
+class ProjectRegistry:
+    """Persist only user-selected roots; project.json remains authoritative."""
+
+    def __init__(self, path: Path):
+        self._path = path
+
+    def load_roots(self) -> list[Path]:
+        """Read known roots from the rebuildable discovery cache."""
+
+        try:
+            payload = json.loads(self._path.read_text("utf-8"))
+            roots = payload["roots"]
+            if not isinstance(roots, list):
+                return []
+            return [Path(value) for value in roots if isinstance(value, str) and Path(value).is_absolute()]
+        except (FileNotFoundError, OSError, ValueError, KeyError, TypeError):
+            return []
+
+    def remember(self, root: Path) -> None:
+        """Atomically add one canonical root to the discovery cache."""
+
+        roots = self.load_roots()
+        canonical = root.expanduser().resolve(strict=False)
+        if canonical not in roots:
+            roots.append(canonical)
+        content = json.dumps({"roots": [str(item) for item in roots]}, ensure_ascii=False, indent=2) + "\n"
+        before_state = FileState.PRESENT if self._path.is_file() else FileState.ABSENT
+        before_hash = file_hash(self._path) if before_state == FileState.PRESENT else None
+        AtomicFileWriter().write_text(self._path, content, before_state, before_hash)
 
 
 class ProjectRepository:
@@ -244,6 +276,18 @@ class ProvenanceRepository:
 
         document = self._load(root)
         document["chapters"][value.chapter_id] = value.model_dump(mode="json", by_alias=True)
+        return self._operation_for_document(root, document)
+
+    def delete_operation_for(self, root: Path, chapter_id: str) -> JournalOperation | None:
+        """Remove one chapter entry, or return None when nothing is indexed."""
+
+        document = self._load(root)
+        if chapter_id not in document["chapters"]:
+            return None
+        del document["chapters"][chapter_id]
+        return self._operation_for_document(root, document)
+
+    def _operation_for_document(self, root: Path, document: dict) -> JournalOperation:
         after_content = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
         path = PathGuard.resolve_relative(root, self.relative_path)
         before_state = FileState.PRESENT if path.is_file() else FileState.ABSENT

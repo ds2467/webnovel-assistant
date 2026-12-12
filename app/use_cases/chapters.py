@@ -10,6 +10,7 @@ from uuid import uuid4
 from app.domain.provenance import apply_edit, unknown_spans, validate_spans
 from app.domain.text import body_hash, count_words, file_hash, normalize_text, serialize_markdown
 from app.models import (
+    BusinessRuleError,
     ChapterMetadata,
     ChapterProvenance,
     ChapterRecord,
@@ -22,14 +23,17 @@ from app.models import (
     SaveResult,
 )
 from app.storage.atomic import AtomicFileWriter
+from app.storage.file_operations import delete_operation
 from app.storage.journal import JournalStore
 from app.storage.locks import LockManager
+from app.storage.outline_repository import ChapterCardRepository, card_relative_path
 from app.storage.paths import PathGuard
 from app.storage.recovery import RecoveryStore, request_fingerprint
 from app.storage.repositories import ChapterRepository, ProvenanceRepository
 
 
 RECOVERY_CONFIRMATION = "确认恢复"
+DELETE_CONFIRMATION = "确认删除"
 
 
 @dataclass
@@ -48,7 +52,7 @@ class ChapterService:
         self._chapters = ChapterRepository()
         self._provenance = ProvenanceRepository()
         self._buffers: dict[tuple[str, str], EditorBuffer] = {}
-        self._idempotency: dict[str, tuple[str, object]] = {}
+        self._idempotency: dict[tuple[str, str], tuple[str, object]] = {}
         self._lock = threading.RLock()
 
     def create_chapter(
@@ -61,31 +65,136 @@ class ChapterService:
         """Create an empty chapter and its provenance entry in one transaction."""
 
         fingerprint = _fingerprint("create", context.project_id, title, volume)
-        cached = self._cached(idempotency_key, fingerprint)
-        if cached:
-            return cached
-        record = self._chapters.create_record(context.root, title, volume)
-        provenance = ChapterProvenance(
-            chapter_id=record.metadata.id,
-            updated_at=datetime.now(timezone.utc),
-        )
-        operations = [
-            self._chapters.operation_for(context.root, record),
-            self._provenance.operation_for(context.root, provenance),
-        ]
-        self._journal(context, record.metadata.id).execute(operations)
-        self._remember(idempotency_key, fingerprint, record)
-        return record
+        with self._lock:
+            cached = self._cached(context, idempotency_key, fingerprint)
+            if cached:
+                return cached
+            record = self._chapters.create_record(context.root, title, volume)
+            provenance = ChapterProvenance(
+                chapter_id=record.metadata.id,
+                updated_at=datetime.now(timezone.utc),
+            )
+            operations = [
+                self._chapters.operation_for(context.root, record),
+                self._provenance.operation_for(context.root, provenance),
+            ]
+            self._journal(context, record.metadata.id).execute(operations)
+            self._remember(context, idempotency_key, fingerprint, record)
+            return record
 
     def get_chapter(self, context: ProjectContext, chapter_id: str) -> ChapterRecord:
         """Read the current authoritative chapter from disk."""
 
         return self._chapters.get(context.root, chapter_id)
 
+    def rename_chapter(
+        self,
+        context: ProjectContext,
+        chapter_id: str,
+        title: str,
+        expected_file_hash: str,
+        idempotency_key: str = "",
+    ) -> ChapterRecord:
+        """Rename a chapter while preserving its body and file location."""
+
+        title = title.strip()
+        if not title:
+            raise BusinessRuleError("Chapter title cannot be blank")
+        fingerprint = _fingerprint(
+            "rename", context.project_id, chapter_id, title, expected_file_hash
+        )
+        with self._lock:
+            cached = self._cached(context, idempotency_key, fingerprint)
+            if cached:
+                return cached
+            record = self._chapters.get(context.root, chapter_id)
+            if record.file_hash != expected_file_hash:
+                raise ConflictError("Chapter has changed on disk")
+            metadata = record.metadata.model_copy(
+                update={"title": title, "updated_at": datetime.now(timezone.utc)}
+            )
+            updated = record.model_copy(update={"metadata": metadata})
+            transaction = self._journal(context, chapter_id).execute(
+                [self._chapters.operation_for(context.root, updated)]
+            )
+            new_hash = transaction.after_hashes[record.relative_path] or ""
+            buffer = self._buffers.get((str(context.project_id), chapter_id))
+            if buffer:
+                buffer.base_file_hash = new_hash
+            result = updated.model_copy(update={"file_hash": new_hash})
+            self._remember(context, idempotency_key, fingerprint, result)
+            return result
+
+    def delete_chapter(
+        self,
+        context: ProjectContext,
+        chapter_id: str,
+        expected_file_hash: str,
+        confirmation: str,
+        idempotency_key: str = "",
+    ) -> None:
+        """Delete a chapter file and every chapter-scoped index artifact."""
+
+        if confirmation != DELETE_CONFIRMATION:
+            raise BusinessRuleError("Deleting a chapter requires explicit confirmation")
+        fingerprint = _fingerprint(
+            "delete", context.project_id, chapter_id, expected_file_hash
+        )
+        with self._lock:
+            if self._cached(context, idempotency_key, fingerprint):
+                return
+            record = self._chapters.get(context.root, chapter_id)
+            if record.file_hash != expected_file_hash:
+                raise ConflictError("Chapter has changed on disk")
+            recovery = RecoveryStore(context.root)
+            pending = [
+                entry
+                for entry in recovery.read_entries(chapter_id)
+                if entry.seq > record.metadata.last_applied_seq
+            ]
+            if pending:
+                raise BusinessRuleError(
+                    "Adopt or discard pending recovery content before deleting"
+                )
+            operations = [delete_operation(context.root, record.relative_path)]
+            provenance = self._provenance.delete_operation_for(context.root, chapter_id)
+            if provenance:
+                operations.append(provenance)
+            card_path = PathGuard.resolve_relative(context.root, card_relative_path(chapter_id))
+            if card_path.is_file():
+                operations.append(
+                    ChapterCardRepository().delete_operation_for(context.root, chapter_id)
+                )
+            operations.extend(recovery.delete_operations(chapter_id))
+            self._journal(context, chapter_id).execute(operations)
+            self._buffers.pop((str(context.project_id), chapter_id), None)
+            self._remember(context, idempotency_key, fingerprint, True)
+
     def list_chapters(self, context: ProjectContext) -> list[ChapterRecord]:
         """Read the ordered chapter catalog without changing editor state."""
 
         return self._chapters.list(context.root)
+
+    def chapters_with_recovery(
+        self, context: ProjectContext, records: list[ChapterRecord]
+    ) -> set[str]:
+        """Flag chapters whose recovery log holds entries beyond the saved version."""
+
+        recovery = RecoveryStore(context.root)
+        flagged: set[str] = set()
+        for record in records:
+            chapter_id = record.metadata.id
+            try:
+                if not recovery.has_entries(chapter_id):
+                    continue
+                entries = recovery.read_entries(chapter_id)
+            except (ConflictError, OSError):
+                # A damaged log must stay visible so the author can resolve it.
+                flagged.add(chapter_id)
+                continue
+            if any(entry.seq > record.metadata.last_applied_seq for entry in entries):
+                flagged.add(chapter_id)
+        return flagged
 
     def append_edit(
         self,
@@ -136,15 +245,15 @@ class ChapterService:
         """Save the current buffer and provenance under one journal transaction."""
 
         fingerprint = _fingerprint("save", context.project_id, chapter_id, expected_file_hash)
-        cached = self._cached(idempotency_key, fingerprint)
-        if cached:
-            return cached
         with self._lock:
+            cached = self._cached(context, idempotency_key, fingerprint)
+            if cached:
+                return cached
             record = self._chapters.get(context.root, chapter_id)
             buffer = self._buffer_for(context, record)
             self._assert_current_disk(context, record, buffer, expected_file_hash)
             result = self._save_buffer(context, record, buffer)
-            self._remember(idempotency_key, fingerprint, result)
+            self._remember(context, idempotency_key, fingerprint, result)
             return result
 
     def recovery_candidate(
@@ -199,10 +308,31 @@ class ChapterService:
 
         JournalStore(context.root).recover_all()
 
+    def pending_recovery_count(self, context: ProjectContext) -> int:
+        """Detect pending recovery on the server before enabling project writes."""
+
+        recovery = RecoveryStore(context.root)
+        count = 0
+        for record in self._chapters.list(context.root):
+            if not recovery.has_entries(record.metadata.id):
+                continue
+            if self.recovery_candidate(context, record.metadata.id):
+                count += 1
+        return count
+
     def invalidate_buffer(self, context: ProjectContext, chapter_id: str) -> None:
         """Discard a stale in-memory buffer after an explicit rollback."""
 
-        self._buffers.pop((str(context.project_id), chapter_id), None)
+        with self._lock:
+            self._buffers.pop((str(context.project_id), chapter_id), None)
+
+    def invalidate_project_buffers(self, project_id) -> None:
+        """Prevent buffers from a previous project session from being revived."""
+
+        prefix = str(project_id)
+        with self._lock:
+            for key in [key for key in self._buffers if key[0] == prefix]:
+                self._buffers.pop(key, None)
 
     def _buffer_for(self, context: ProjectContext, record: ChapterRecord) -> EditorBuffer:
         key = (str(context.project_id), record.metadata.id)
@@ -280,17 +410,20 @@ class ChapterService:
     def _journal(self, context: ProjectContext, chapter_id: str) -> JournalStore:
         return JournalStore(context.root, f"chapter-{chapter_id}")
 
-    def _cached(self, key: str, fingerprint: str):
-        if not key or key not in self._idempotency:
+    def _cached(self, context: ProjectContext, key: str, fingerprint: str):
+        scoped_key = (str(context.project_id), key)
+        if not key or scoped_key not in self._idempotency:
             return None
-        stored_fingerprint, result = self._idempotency[key]
+        stored_fingerprint, result = self._idempotency[scoped_key]
         if stored_fingerprint != fingerprint:
             raise ConflictError("Idempotency key was already used for another request")
         return result
 
-    def _remember(self, key: str, fingerprint: str, result) -> None:
+    def _remember(
+        self, context: ProjectContext, key: str, fingerprint: str, result
+    ) -> None:
         if key:
-            self._idempotency[key] = (fingerprint, result)
+            self._idempotency[(str(context.project_id), key)] = (fingerprint, result)
 
 
 def _fingerprint(kind: str, *parts) -> str:

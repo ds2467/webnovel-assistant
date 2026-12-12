@@ -1,9 +1,12 @@
 """HTTP coverage for issuing one-time write grants before target operations."""
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
+from app.models import GrantKind
 from tests.integration.test_chapters_api import create_chapter, open_project
 from tests.integration.test_versions_api import edit_and_save
 
@@ -97,3 +100,58 @@ def test_grant_file_root_is_rejected(
     response = issue_grant(client, headers, project["projectId"], "export", file_root)
 
     assert response.status_code == 403
+
+
+def test_revoked_grant_returns_204_then_cannot_authorize_export(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    destination = tmp_path / "导出"
+    token = issue_grant(
+        client, headers, project["projectId"], "export", destination
+    ).json()["data"]["token"]
+
+    revoked = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project['projectId']}/grants",
+        headers={**headers, "Idempotency-Key": "revoke-grant"},
+        json={"token": token},
+    )
+    repeated_revoke = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project['projectId']}/grants",
+        headers={**headers, "Idempotency-Key": "revoke-grant"},
+        json={"token": token},
+    )
+    exported = client.post(
+        f"/api/v1/projects/{project['projectId']}/exports",
+        headers={**headers, "Idempotency-Key": "export-after-revoke"},
+        json={
+            "chapterIds": ["c-revoked-grant-check"],
+            "destination": str(destination / "作品.md"),
+            "oneTimeGrant": token,
+        },
+    )
+
+    assert revoked.status_code == 204
+    assert revoked.content == b""
+    assert repeated_revoke.status_code == 204
+    assert exported.status_code == 403
+    assert token not in client.app.state.project_service._one_time_grants
+
+
+def test_expired_grant_is_purged_at_the_next_authorization_boundary(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    token = issue_grant(
+        client, headers, project["projectId"], "export", tmp_path / "旧授权"
+    ).json()["data"]["token"]
+    service = client.app.state.project_service
+    context = service.context_for(UUID(project["projectId"]), headers["X-Page-Token"])
+    grant = service.one_time_grant_for(context, token, GrantKind.EXPORT)
+    grant.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+    issue_grant(client, headers, project["projectId"], "export", tmp_path / "新授权")
+
+    assert token not in service._one_time_grants

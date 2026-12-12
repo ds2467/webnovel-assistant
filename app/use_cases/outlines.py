@@ -1,9 +1,11 @@
 """Application workflows for the S1 outline & chapter-card domain (#5)."""
 
+import json
 import threading
 from datetime import datetime, timezone
 
 from app.domain.outline import validate_card_refs
+from app.domain.text import hash_bytes
 from app.models import (
     BusinessRuleError,
     ChapterCard,
@@ -35,7 +37,7 @@ class OutlineService:
         self._cards = card_repository or ChapterCardRepository()
         self._bible = bible_repository or BibleRepository()
         self._chapters = chapter_repository or ChapterRepository()
-        self._idempotency: dict[str, object] = {}
+        self._idempotency: dict[tuple[str, str], tuple[str, object]] = {}
         self._lock = threading.RLock()
 
     def get_outline(self, context: ProjectContext) -> OutlineDocument:
@@ -47,9 +49,13 @@ class OutlineService:
         payload: OutlineUpdateRequest,
         idempotency_key: str,
     ) -> OutlineDocument:
-        document = OutlineDocument(volumes=list(payload.volumes))
-        operation = self._outline.operation_for(context.root, document)
-        return self._execute(context, [operation], idempotency_key, document)
+        fingerprint = _fingerprint("outline", payload.model_dump(mode="json"))
+        def apply():
+            document = OutlineDocument(volumes=list(payload.volumes))
+            operation = self._outline.operation_for(context.root, document)
+            return self._execute_write(context, [operation], document)
+
+        return self._execute(context, idempotency_key, fingerprint, apply)
 
     def get_card(self, context: ProjectContext, chapter_id: str) -> ChapterCard:
         return self._cards.get(context.root, chapter_id)
@@ -64,11 +70,16 @@ class OutlineService:
         payload: ChapterCardUpsertRequest,
         idempotency_key: str,
     ) -> ChapterCard:
-        # A card attaches to an existing chapter; missing chapters raise NotFoundError.
-        self._chapters.get(context.root, chapter_id)
-        card = _build_card(chapter_id, payload)
-        operation = self._cards.operation_for(context.root, card)
-        return self._execute(context, [operation], idempotency_key, card)
+        fingerprint = _fingerprint(
+            "card-upsert", {"chapterId": chapter_id, "payload": payload.model_dump(mode="json")}
+        )
+        def apply():
+            self._chapters.get(context.root, chapter_id)
+            card = _build_card(chapter_id, payload)
+            operation = self._cards.operation_for(context.root, card)
+            return self._execute_write(context, [operation], card)
+
+        return self._execute(context, idempotency_key, fingerprint, apply)
 
     def delete_card(
         self,
@@ -77,12 +88,18 @@ class OutlineService:
         confirmation: str,
         idempotency_key: str,
     ) -> list[ChapterCard]:
-        if confirmation != DELETE_CONFIRMATION:
-            raise BusinessRuleError("Deleting a chapter card requires explicit confirmation")
-        operation = self._cards.delete_operation_for(context.root, chapter_id)
-        return self._execute(
-            context, [operation], idempotency_key, lambda: self._cards.list(context.root)
+        fingerprint = _fingerprint(
+            "card-delete", {"chapterId": chapter_id, "confirmation": confirmation}
         )
+        def apply():
+            if confirmation != DELETE_CONFIRMATION:
+                raise BusinessRuleError("Deleting a chapter card requires explicit confirmation")
+            operation = self._cards.delete_operation_for(context.root, chapter_id)
+            return self._execute_write(
+                context, [operation], lambda: self._cards.list(context.root)
+            )
+
+        return self._execute(context, idempotency_key, fingerprint, apply)
 
     def health_issues(self, context: ProjectContext) -> list[HealthIssue]:
         """Check card refs against the bible and flag cards with no chapter."""
@@ -112,16 +129,22 @@ class OutlineService:
                 )
         return issues
 
-    def _execute(self, context, operations, idempotency_key: str, result):
-        cache_key = f"{context.project_id}:{idempotency_key}"
+    def _execute(self, context, idempotency_key: str, fingerprint: str, operation):
+        cache_key = (str(context.project_id), idempotency_key)
         with self._lock:
             if idempotency_key and cache_key in self._idempotency:
-                return self._idempotency[cache_key]
-            JournalStore(context.root, f"outline-{context.page_session_id}").execute(operations)
-            value = result() if callable(result) else result
+                stored_fingerprint, value = self._idempotency[cache_key]
+                if stored_fingerprint != fingerprint:
+                    raise ConflictError("Idempotency key was already used for another request")
+                return value
+            value = operation()
             if idempotency_key:
-                self._idempotency[cache_key] = value
+                self._idempotency[cache_key] = (fingerprint, value)
             return value
+
+    def _execute_write(self, context, operations, result):
+        JournalStore(context.root, f"outline-{context.page_session_id}").execute(operations)
+        return result() if callable(result) else result
 
     def _safe_known_refs(self, context: ProjectContext) -> set[str] | None:
         try:
@@ -134,6 +157,17 @@ class OutlineService:
             return {chapter.metadata.id for chapter in self._chapters.list(context.root)}
         except ConflictError:
             return None
+
+
+def _fingerprint(operation: str, payload: dict) -> str:
+    """Bind a process-local idempotency result to its complete request."""
+
+    serialized = json.dumps(
+        {"operation": operation, "payload": payload},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hash_bytes(serialized.encode("utf-8"))
 
 
 def _build_card(chapter_id: str, payload: ChapterCardUpsertRequest) -> ChapterCard:

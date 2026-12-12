@@ -29,10 +29,11 @@ interface BiblePanelProps {
   onClose: () => void;
   project: Project;
   api: WorkbenchApi;
+  readOnly?: boolean;
 }
 
 /** Modal exposing the bible single-source setting domain (minimal editor for S1). */
-export function BiblePanel({ open, onClose, project, api }: BiblePanelProps) {
+export function BiblePanel({ open, onClose, project, api, readOnly = false }: BiblePanelProps) {
   const [bible, setBible] = useState<BibleDocumentResponse | null>(null);
   const [derivatives, setDerivatives] = useState<DerivativeInfo[]>([]);
   const [health, setHealth] = useState<HealthReport | null>(null);
@@ -68,6 +69,7 @@ export function BiblePanel({ open, onClose, project, api }: BiblePanelProps) {
   }, [open, reload]);
 
   const createEntry = async () => {
+    if (readOnly) return;
     const name = formName.trim();
     if (!name) { setError("请填写条目名称。"); return; }
     setBusy(true);
@@ -87,6 +89,7 @@ export function BiblePanel({ open, onClose, project, api }: BiblePanelProps) {
   };
 
   const deleteEntry = async (entryId: string) => {
+    if (readOnly) return;
     setBusy(true);
     setError("");
     try {
@@ -101,6 +104,7 @@ export function BiblePanel({ open, onClose, project, api }: BiblePanelProps) {
   };
 
   const regenerate = async () => {
+    if (readOnly) return;
     setBusy(true);
     setError("");
     try {
@@ -142,7 +146,7 @@ export function BiblePanel({ open, onClose, project, api }: BiblePanelProps) {
           </select>
           <input aria-label="条目名称" placeholder="条目名称" value={formName}
             onChange={(event) => setFormName(event.target.value)} />
-          <button type="button" className="primary-button" disabled={busy || loading} onClick={() => void createEntry()}>
+          <button type="button" className="primary-button" disabled={busy || loading || readOnly} onClick={() => void createEntry()}>
             新增条目
           </button>
         </div>
@@ -165,12 +169,12 @@ export function BiblePanel({ open, onClose, project, api }: BiblePanelProps) {
                         <strong>{entry.name}</strong>
                         {confirmDeleteId === entry.id ? (
                           <span className="bible-delete-confirm">
-                            <button type="button" className="danger-button" disabled={busy}
+                            <button type="button" className="danger-button" disabled={busy || readOnly}
                               onClick={() => void deleteEntry(entry.id)}>确认删除</button>
                             <button type="button" onClick={() => setConfirmDeleteId(null)}>取消</button>
                           </span>
                         ) : (
-                          <button type="button" className="link-button" onClick={() => setConfirmDeleteId(entry.id)}>删除</button>
+                          <button type="button" className="link-button" disabled={readOnly} onClick={() => setConfirmDeleteId(entry.id)}>删除</button>
                         )}
                       </div>
                       {entry.aliases.length > 0 && <p className="bible-aliases">别名：{entry.aliases.join("、")}</p>}
@@ -195,7 +199,7 @@ export function BiblePanel({ open, onClose, project, api }: BiblePanelProps) {
             ))}
           </ul>
           {staleCount > 0 && (
-            <button type="button" className="primary-button" disabled={busy} onClick={() => void regenerate()}>
+            <button type="button" className="primary-button" disabled={busy || readOnly} onClick={() => void regenerate()}>
               重新生成派生物
             </button>
           )}

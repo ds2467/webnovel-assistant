@@ -126,6 +126,14 @@ def test_删除条目_需确认且派生物同步移除(client, auth_headers, tm
     )
     assert deleted.status_code == 200, deleted.text
     assert deleted.json()["data"]["entries"] == []
+    retried = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project['projectId']}/bible/entries/{entry_id}",
+        headers={**headers, "Idempotency-Key": "d2"},
+        json={"confirmation": "确认删除"},
+    )
+    assert retried.status_code == 200
+    assert retried.json()["data"] == deleted.json()["data"]
     derivative = (root / WORLDVIEW_PATH).read_text("utf-8")
     assert "雾都" not in derivative
 
@@ -141,6 +149,25 @@ def test_同幂等键重试_返回首次结果(client, auth_headers, tmp_path):
     ).json()["data"]
     assert first["sourceHash"] == second["sourceHash"]
     assert len(second["entries"]) == 1
+
+
+def test_同幂等键不同请求_返回409且不写入(client, auth_headers, tmp_path):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    create_entry(
+        client, headers, project["projectId"], {"type": "worldview", "name": "首次"}, "shared"
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{project['projectId']}/bible/entries",
+        headers={**headers, "Idempotency-Key": "shared"},
+        json={"type": "worldview", "name": "不同请求"},
+    )
+
+    assert response.status_code == 409
+    bible = client.get(
+        f"/api/v1/projects/{project['projectId']}/bible", headers=headers
+    ).json()["data"]
+    assert [entry["name"] for entry in bible["entries"]] == ["首次"]
 
 
 def test_派生物外部篡改_体检标过期_重建后恢复(client, auth_headers, tmp_path):

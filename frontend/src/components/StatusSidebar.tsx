@@ -7,12 +7,17 @@ import { SnapshotPanel } from "./SnapshotPanel";
 interface StatusSidebarProps {
   status: SaveStatus;
   recoveryCount: number;
+  /** Chapters across the project that still hold recovery candidates. */
+  recoveryChapters: number;
   recoveryBody: string;
   message: string;
   snapshots: Snapshot[];
   snapshotLoading: boolean;
   snapshotError?: string;
   rollbackDisabled: boolean;
+  readOnly?: boolean;
+  /** Render extended entries (settings, outline, tools, snapshots, backup). */
+  extended: boolean;
   onClose: () => void;
   onRetry: () => void;
   onAdoptRecovery: () => void;
@@ -22,6 +27,7 @@ interface StatusSidebarProps {
   onOpenBackup?: () => void;
   onOpenBible?: () => void;
   onOpenOutline?: () => void;
+  onOpenTools?: () => void;
 }
 
 const statusText: Record<SaveStatus, string> = {
@@ -54,22 +60,28 @@ export function StatusSidebar(props: StatusSidebarProps) {
         <section className="border-t border-line px-5 py-5">
           <p className="section-kicker">版本与书库</p>
           <div className="mt-2 space-y-2">
-            {props.onOpenBible && (
+            {props.extended && props.onOpenBible && (
               <ActiveAction icon="book" label="作品设定" detail="圣经单源" onClick={props.onOpenBible} />
             )}
-            {props.onOpenOutline && (
+            {props.extended && props.onOpenOutline && (
               <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={props.onOpenOutline} />
             )}
-            <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
-              error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
-              onCreate={props.onCreateSnapshot} onRollback={props.onRollbackSnapshot} />
+            {props.extended && props.onOpenTools && (
+              <ActiveAction icon="backup" label="数据与回看" detail="素材 · 摘要 · 伏笔 · 对比" onClick={props.onOpenTools} />
+            )}
+            {props.extended && (
+              <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
+                error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
+                readOnly={props.readOnly} onCreate={props.onCreateSnapshot} onRollback={props.onRollbackSnapshot} />
+            )}
             <RecoveryAction enabled={props.status === "recovery"}
               detail={props.recoveryCount ? `${props.recoveryCount} 个候选` : undefined}
+              elsewhere={Math.max(0, props.recoveryChapters - (props.status === "recovery" ? 1 : 0))}
               recoveryBody={props.recoveryBody} onAdopt={props.onAdoptRecovery} />
             <ActiveAction icon="export" label="导出 Markdown" detail="合并章节" onClick={props.onOpenExport} />
-            {props.onOpenBackup
+            {props.extended && (props.onOpenBackup
               ? <ActiveAction icon="backup" label="备份与恢复" detail="全量备份" onClick={props.onOpenBackup} />
-              : <FutureAction icon="backup" label="备份与恢复" />}
+              : <FutureAction icon="backup" label="备份与恢复" />)}
           </div>
         </section>
         <div className="mt-auto px-5 pb-6">
@@ -96,12 +108,16 @@ function ActiveAction({ icon, label, detail, onClick }: {
 
 /** Offer recovery adoption only when a candidate exists, with explicit confirmation. */
 function RecoveryAction({
-  enabled, detail, recoveryBody, onAdopt,
-}: { enabled: boolean; detail?: string; recoveryBody: string; onAdopt: () => void }) {
+  enabled, detail, elsewhere, recoveryBody, onAdopt,
+}: {
+  enabled: boolean; detail?: string; elsewhere: number; recoveryBody: string; onAdopt: () => void;
+}) {
   const [confirming, setConfirming] = useState(false);
   if (!enabled) {
-    return <button type="button" disabled className="future-action" title="存在待恢复版本时可用">
-      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span><em>暂无待恢复</em></button>;
+    return <button type="button" disabled className="future-action"
+      title={elsewhere ? "候选位于其他章节，请选择左侧标有「待恢复」的章节" : "存在待恢复版本时可用"}>
+      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span>
+      <em>{elsewhere ? `其他章节 ${elsewhere} 个待恢复` : "暂无待恢复"}</em></button>;
   }
   if (!confirming) {
     return <button type="button" className="future-action is-active" onClick={() => setConfirming(true)}>

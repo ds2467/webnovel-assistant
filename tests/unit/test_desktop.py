@@ -1,6 +1,23 @@
 import pytest
 
-from app.desktop import ShellBridge
+from app.desktop import ShellBridge, SingleInstanceGuard
+
+
+class FakeKernel32:
+    """Emulate the named-mutex API without opening a real desktop process."""
+
+    def __init__(self, already_exists: bool):
+        self.already_exists = already_exists
+        self.closed = []
+
+    def CreateMutexW(self, _security, _initial_owner, _name):
+        return 7
+
+    def GetLastError(self):
+        return 183 if self.already_exists else 0
+
+    def CloseHandle(self, handle):
+        self.closed.append(handle)
 
 
 class FakeWindow:
@@ -13,6 +30,24 @@ class FakeWindow:
     def create_file_dialog(self, kind):
         self.dialog_kind = kind
         return self.selected
+
+
+def test_single_instance_guard_releases_acquired_mutex():
+    kernel = FakeKernel32(already_exists=False)
+    guard = SingleInstanceGuard(kernel)
+
+    assert guard.acquire() is True
+    guard.release()
+    guard.release()
+    assert kernel.closed == [7]
+
+
+def test_single_instance_guard_rejects_second_process():
+    kernel = FakeKernel32(already_exists=True)
+    guard = SingleInstanceGuard(kernel)
+
+    assert guard.acquire() is False
+    assert kernel.closed == [7]
 
 
 def test_shell_bootstrap_returns_credentials_without_url_transport():

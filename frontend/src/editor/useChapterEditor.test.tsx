@@ -151,6 +151,8 @@ describe("useChapterEditor", () => {
     await waitFor(() => expect(result.current.status).toBe("recovery"));
     expect(result.current.recoveryCount).toBe(1);
     expect(result.current.recoveryBody).toBe("候选正文");
+    expect(result.current.body).toBe("候选正文");
+    expect(result.current.wordCount).toBe(4);
     expect(result.current.readOnly).toBe(true);
   });
 
@@ -188,5 +190,21 @@ describe("useChapterEditor", () => {
 
     expect(result.current.status).toBe("error");
     expect(result.current.readOnly).toBe(true);
+  });
+
+  it("test_项目只读门禁_禁止正文变更与写入", async () => {
+    const api = fakeApi();
+    const { result } = renderHook(() => useChapterEditor({
+      api, projectId: "project-1", chapter: metadata, projectReadOnly: true,
+    }));
+    await waitFor(() => expect(result.current.status).toBe("clean"));
+
+    act(() => result.current.changeBody("不应进入缓冲区"));
+    await act(async () => { await result.current.save(); });
+
+    expect(result.current.body).toBe("正文");
+    expect(result.current.readOnly).toBe(true);
+    expect(api.appendEdit).not.toHaveBeenCalled();
+    expect(api.saveChapter).not.toHaveBeenCalled();
   });
 });

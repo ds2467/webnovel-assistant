@@ -1,5 +1,7 @@
 """Secure local desktop entry point for the writing workbench."""
 
+import ctypes
+import os
 import secrets
 import socket
 import threading
@@ -9,7 +11,7 @@ from typing import Any
 import uvicorn
 import webview
 
-from app.bootstrap import create_app
+from app.bootstrap import create_app, default_project_registry_path
 
 WINDOW_WIDTH = 1440
 WINDOW_HEIGHT = 960
@@ -17,6 +19,41 @@ MIN_WINDOW_WIDTH = 1024
 MIN_WINDOW_HEIGHT = 700
 SERVER_START_TIMEOUT_SECONDS = 10
 SERVER_STOP_TIMEOUT_SECONDS = 5
+APP_MUTEX_NAME = r"Local\ShimoWritingWorkbench"
+ERROR_ALREADY_EXISTS = 183
+
+
+class SingleInstanceGuard:
+    """Hold one Windows named mutex for the writable desktop process."""
+
+    def __init__(self, kernel32: Any | None = None):
+        self._kernel32 = kernel32
+        self._handle: int | None = None
+
+    def acquire(self) -> bool:
+        """Acquire the application mutex or report an existing instance."""
+
+        if os.name != "nt" and self._kernel32 is None:
+            return True
+        if self._kernel32 is None:
+            self._kernel32 = ctypes.windll.kernel32
+            self._kernel32.CreateMutexW.restype = ctypes.c_void_p
+            self._kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        handle = self._kernel32.CreateMutexW(None, False, APP_MUTEX_NAME)
+        if not handle:
+            raise RuntimeError("Unable to create the application instance mutex")
+        if self._kernel32.GetLastError() == ERROR_ALREADY_EXISTS:
+            self._kernel32.CloseHandle(handle)
+            return False
+        self._handle = handle
+        return True
+
+    def release(self) -> None:
+        """Release the mutex only when this process acquired it."""
+
+        if self._handle is not None and self._kernel32 is not None:
+            self._kernel32.CloseHandle(self._handle)
+            self._handle = None
 
 
 class ShellBridge:
@@ -87,14 +124,20 @@ class LocalServer:
 
 
 def main() -> None:
-    """Start the local API, create the trusted window, and clean up on exit."""
+    """Start one writable desktop instance and clean up all process resources."""
 
-    startup_token = secrets.token_urlsafe(32)
-    csrf_token = secrets.token_urlsafe(32)
-    server = LocalServer(create_app(startup_token, csrf_token))
-    server.start()
-    bridge = ShellBridge(startup_token, csrf_token)
+    guard = SingleInstanceGuard()
+    if not guard.acquire():
+        raise SystemExit("已有拾墨工作台在运行，请使用现有窗口。")
+    server: LocalServer | None = None
     try:
+        startup_token = secrets.token_urlsafe(32)
+        csrf_token = secrets.token_urlsafe(32)
+        server = LocalServer(
+            create_app(startup_token, csrf_token, default_project_registry_path())
+        )
+        server.start()
+        bridge = ShellBridge(startup_token, csrf_token)
         window = webview.create_window(
             "拾墨 · 创作工作台",
             f"{server.url}/workbench.html",
@@ -106,7 +149,9 @@ def main() -> None:
         bridge.attach(window)
         webview.start(debug=False)
     finally:
-        server.stop()
+        if server is not None:
+            server.stop()
+        guard.release()
 
 
 if __name__ == "__main__":

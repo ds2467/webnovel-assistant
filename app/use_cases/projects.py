@@ -8,15 +8,18 @@ from uuid import UUID, uuid4
 
 from app.models import (
     AuthorizationError,
+    ConflictError,
     GrantKind,
     NotFoundError,
     Platform,
     ProjectConfig,
     ProjectContext,
+    ProjectSummary,
     SessionInfo,
+    WorkbenchError,
     WriteGrant,
 )
-from app.storage.repositories import ProjectRepository
+from app.storage.repositories import ProjectRegistry, ProjectRepository
 
 
 ONE_TIME_GRANT_TTL = timedelta(minutes=10)
@@ -25,13 +28,19 @@ ONE_TIME_GRANT_TTL = timedelta(minutes=10)
 class ProjectService:
     """Keep every project and page token explicitly scoped by project ID."""
 
-    def __init__(self, repository: ProjectRepository | None = None):
+    def __init__(
+        self,
+        repository: ProjectRepository | None = None,
+        registry_path: Path | None = None,
+    ):
         self._repository = repository or ProjectRepository()
         self._roots: dict[UUID, Path] = {}
         self._configs: dict[UUID, ProjectConfig] = {}
         self._sessions: dict[str, ProjectContext] = {}
         self._one_time_grants: dict[str, tuple[UUID, UUID, WriteGrant]] = {}
         self._lock = threading.RLock()
+        self._registry = ProjectRegistry(registry_path) if registry_path else None
+        self._restore_registered_projects()
 
     def create_or_open(self, root: str, name: str, platform: Platform) -> ProjectConfig:
         """Register a user-selected root or reopen its existing project."""
@@ -45,7 +54,29 @@ class ProjectService:
                 raise AuthorizationError("Project ID is already bound to another root")
             self._roots[config.project_id] = Path(root).resolve(strict=False)
             self._configs[config.project_id] = config
+        if self._registry:
+            try:
+                self._registry.remember(Path(root))
+            except (OSError, ConflictError):
+                # Discovery is a rebuildable cache; failure must not block writing.
+                pass
         return config
+
+    def list_projects(self) -> list[ProjectSummary]:
+        """Return valid user-registered projects and their canonical roots."""
+
+        with self._lock:
+            projects = [
+                ProjectSummary(
+                    project_id=project_id,
+                    name=config.name,
+                    root=str(self._roots[project_id]),
+                    platform=config.platform,
+                    schema_version=config.schema_version,
+                )
+                for project_id, config in self._configs.items()
+            ]
+        return sorted(projects, key=lambda item: (item.name, str(item.project_id)))
 
     def open_session(self, project_id: UUID, csrf_token: str) -> SessionInfo:
         """Revoke old page tokens and issue one project-bound page token."""
@@ -78,15 +109,32 @@ class ProjectService:
                 csrf_token=csrf_token,
             )
 
-    def context_for(self, project_id: UUID, page_token: str) -> ProjectContext:
-        """Resolve a context only when token, project, and grant all match."""
+    def context_for(
+        self, project_id: UUID, page_token: str, write: bool = False
+    ) -> ProjectContext:
+        """Resolve a project-bound context and optionally enforce write access."""
 
         with self._lock:
             context = self._sessions.get(page_token)
             if not context or context.project_id != project_id:
                 raise AuthorizationError("Page token does not match the requested project")
             context.grant.assert_valid()
+            if write and context.read_only:
+                raise WorkbenchError(
+                    "PROJECT_READ_ONLY",
+                    "项目存在待处理冲突或健康错误，仅开放查看与恢复处置",
+                    409,
+                )
             return context
+
+    def set_read_only(
+        self, context: ProjectContext, reasons: list[str]
+    ) -> None:
+        """Update server-side write access without revoking read or recovery access."""
+
+        with self._lock:
+            context.read_only = bool(reasons)
+            context.read_only_reasons = list(dict.fromkeys(reasons))
 
     def issue_one_time_grant(
         self, context: ProjectContext, kind: GrantKind, root: Path
@@ -108,6 +156,7 @@ class ProjectService:
             one_time=True,
         )
         with self._lock:
+            self._purge_inactive_grants()
             self._one_time_grants[grant.token] = (
                 context.project_id,
                 context.page_session_id,
@@ -121,6 +170,7 @@ class ProjectService:
         """Resolve a grant only for its original project, session, and operation."""
 
         with self._lock:
+            self._purge_inactive_grants()
             scoped = self._one_time_grants.get(token)
             if not scoped:
                 raise AuthorizationError("Write grant is unknown or no longer active")
@@ -142,6 +192,21 @@ class ProjectService:
 
         with self._lock:
             self.one_time_grant_for(context, token, kind).consume()
+            self._one_time_grants.pop(token, None)
+
+    def revoke_one_time_grant(self, context: ProjectContext, token: str) -> None:
+        """Revoke both future use and in-flight writes at their next safety check."""
+
+        with self._lock:
+            self._purge_inactive_grants()
+            scoped = self._one_time_grants.get(token)
+            if not scoped:
+                return
+            project_id, page_session_id, grant = scoped
+            if project_id != context.project_id or page_session_id != context.page_session_id:
+                raise AuthorizationError("Write grant does not match this project session")
+            grant.revoked = True
+            self._one_time_grants.pop(token, None)
 
     def config_for(self, project_id: UUID) -> ProjectConfig:
         """Return a registered immutable project configuration."""
@@ -150,3 +215,28 @@ class ProjectService:
             return self._configs[project_id]
         except KeyError as exc:
             raise NotFoundError("Project is not registered") from exc
+
+    def _purge_inactive_grants(self) -> None:
+        """Drop consumed, revoked, and expired grants at operation boundaries."""
+
+        now = datetime.now(timezone.utc)
+        for token, (_, _, grant) in list(self._one_time_grants.items()):
+            expired = grant.expires_at is not None and now >= grant.expires_at
+            if grant.used or grant.revoked or expired:
+                self._one_time_grants.pop(token, None)
+
+    def _restore_registered_projects(self) -> None:
+        """Rebuild project discovery from known roots without scanning the disk."""
+
+        if not self._registry:
+            return
+        for root in self._registry.load_roots():
+            try:
+                config = self._repository.load(root)
+            except (OSError, ConflictError):
+                continue
+            canonical = root.resolve(strict=False)
+            existing = self._roots.get(config.project_id)
+            if existing is None or existing == canonical:
+                self._roots[config.project_id] = canonical
+                self._configs[config.project_id] = config

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { ShellBridge } from "../shell";
+import type { ProjectSummary } from "../types";
 import { Icon } from "./Icon";
 
 interface OpenProjectProps {
@@ -7,10 +8,11 @@ interface OpenProjectProps {
   busy: boolean;
   error: string;
   onOpen: (root: string, name: string) => Promise<void>;
+  projects?: ProjectSummary[];
 }
 
-/** Select one authorized project directory before creating a writable session. */
-export function OpenProject({ shell, busy, error, onOpen }: OpenProjectProps) {
+/** Select a registered project or authorize another local project directory. */
+export function OpenProject({ shell, busy, error, onOpen, projects = [] }: OpenProjectProps) {
   const [name, setName] = useState("未命名作品");
   const [root, setRoot] = useState("");
   const [pickError, setPickError] = useState("");
@@ -46,6 +48,24 @@ export function OpenProject({ shell, busy, error, onOpen }: OpenProjectProps) {
           <h2>打开一个作品书库</h2>
           <p>选择已有书库，或在空目录中创建新作品。</p>
         </div>
+        {projects.length > 0 && (
+          <div className="mb-6" aria-label="已有作品">
+            <p className="field-label">已有作品</p>
+            <div className="space-y-2">
+              {projects.map((item) => (
+                <button key={item.projectId} type="button" className="directory-field"
+                  disabled={busy} onClick={() => void onOpen(item.root, item.name)}>
+                  <Icon name="book" className="h-5 w-5 shrink-0" />
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block truncate text-ink">{item.name}</span>
+                    <small className="block truncate text-muted">{item.root}</small>
+                  </span>
+                  <span className="directory-action">打开</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <form onSubmit={submit} className="space-y-6">
           <label className="field-label">作品名称
             <input value={name} onChange={(event) => setName(event.target.value)}

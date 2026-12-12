@@ -18,6 +18,7 @@ interface EditorOptions {
   projectId: string;
   chapter: ChapterMetadata | null;
   reloadNonce?: number;
+  projectReadOnly?: boolean;
 }
 
 interface EditorState {
@@ -45,10 +46,17 @@ interface Runtime {
 }
 
 const AUTO_SAVE_DELAY_MS = 30_000;
+const CHINESE_CHAR = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
+const ENGLISH_WORD = /[A-Za-z]+(?:['-][A-Za-z]+)*/g;
 const initialState: EditorState = {
   body: "", status: "loading", wordCount: 0, lastSavedAt: null,
   recoveryCount: 0, recoveryBody: "", fileHash: "", message: "", editVersion: 0,
 };
+
+/** Mirror the backend word count so recovery previews show the same total. */
+function countWords(value: string): number {
+  return (value.match(CHINESE_CHAR)?.length ?? 0) + (value.match(ENGLISH_WORD)?.length ?? 0);
+}
 
 function failureStatus(error: unknown): SaveStatus {
   if (error instanceof ApiError && error.status === 409) return "conflict";
@@ -63,7 +71,9 @@ function failureMessage(status: SaveStatus): string {
 }
 
 /** Coordinate chapter loading, durable edit batching, and explicit saves. */
-export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: EditorOptions) {
+export function useChapterEditor({
+  api, projectId, chapter, reloadNonce = 0, projectReadOnly = false,
+}: EditorOptions) {
   const [state, setState] = useState<EditorState>(initialState);
   const runtime = useRef<Runtime>({
     body: "", queuedBody: "", fileHash: "", nextRevision: 0,
@@ -103,11 +113,17 @@ export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: E
           onAck: () => setState((value) => value.status === "pending" ? { ...value, status: "dirty" } : value),
           onError: showFailure,
         });
+        const candidate = candidates[0];
         setState({
-          body: record.body, status: candidates.length ? "recovery" : "clean",
-          wordCount: record.metadata.wordCount, lastSavedAt: new Date(record.metadata.updatedAt),
-          recoveryCount: candidates.length, recoveryBody: candidates[0]?.body ?? "",
-          fileHash: record.fileHash, message: "", editVersion: 0,
+          body: candidate?.body ?? record.body,
+          status: candidate ? "recovery" : "clean",
+          wordCount: candidate ? countWords(candidate.body) : record.metadata.wordCount,
+          lastSavedAt: new Date(record.metadata.updatedAt),
+          recoveryCount: candidates.length,
+          recoveryBody: candidate?.body ?? "",
+          fileHash: record.fileHash,
+          message: candidate ? "下方展示待恢复正文预览，点击「恢复接管」后才会写入书库。" : "",
+          editVersion: 0,
         });
       } catch (error) {
         if (active) showFailure(error);
@@ -119,7 +135,7 @@ export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: E
 
   const changeBody = useCallback((value: string) => {
     const current = runtime.current;
-    if (current.saving || current.failure === "conflict" || current.failure === "recovery") return;
+    if (projectReadOnly || current.saving || current.failure === "conflict" || current.failure === "recovery") return;
     const next = normalizeText(value);
     current.body = next;
     setState((previous) => ({ ...previous, body: next }));
@@ -135,7 +151,7 @@ export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: E
     setState((previous) => ({
       ...previous, status: current.failure ?? "pending", editVersion: previous.editVersion + 1,
     }));
-  }, []);
+  }, [projectReadOnly]);
 
   const save = useCallback((): Promise<boolean> => {
     const current = runtime.current;
@@ -143,6 +159,7 @@ export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: E
     if (current.savePromise) return current.savePromise;
     if (!chapterId || current.composing) return Promise.resolve(false);
     if (["clean", "saved"].includes(state.status)) return Promise.resolve(true);
+    if (projectReadOnly) return Promise.resolve(false);
     if (["loading", "recovery", "conflict", "error"].includes(state.status)) return Promise.resolve(false);
     current.saving = true;
     setState((previous) => ({ ...previous, status: "saving", message: "" }));
@@ -167,7 +184,7 @@ export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: E
     })();
     current.savePromise = operation;
     return operation;
-  }, [api, chapter?.id, projectId, showFailure, state.status]);
+  }, [api, chapter?.id, projectId, projectReadOnly, showFailure, state.status]);
 
   const retry = useCallback(() => {
     if (runtime.current.failure !== "offline") return;
@@ -191,13 +208,14 @@ export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: E
       current.fileHash = record.fileHash;
       current.nextRevision = record.metadata.lastAppliedSeq;
       current.failure = candidates.length ? "recovery" : null;
+      const candidate = candidates[0];
       setState({
-        body: record.body,
+        body: candidate?.body ?? record.body,
         status: candidates.length ? "recovery" : "saved",
-        wordCount: record.metadata.wordCount,
+        wordCount: candidate ? countWords(candidate.body) : record.metadata.wordCount,
         lastSavedAt: new Date(),
         recoveryCount: candidates.length,
-        recoveryBody: candidates[0]?.body ?? "",
+        recoveryBody: candidate?.body ?? "",
         fileHash: record.fileHash,
         message: candidates.length ? "仍有未处理的待恢复版本。" : "待恢复版本已接管并写入书库。",
         editVersion: 0,
@@ -230,6 +248,6 @@ export function useChapterEditor({ api, projectId, chapter, reloadNonce = 0 }: E
     ...state, save, retry, adoptRecovery, changeBody,
     startComposition: () => { runtime.current.composing = true; },
     endComposition: (value: string) => { runtime.current.composing = false; changeBody(value); },
-    readOnly: ["loading", "saving", "conflict", "recovery", "error"].includes(state.status),
+    readOnly: projectReadOnly || ["loading", "saving", "conflict", "recovery", "error"].includes(state.status),
   };
 }

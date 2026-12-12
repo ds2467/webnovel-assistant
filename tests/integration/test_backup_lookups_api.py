@@ -41,6 +41,11 @@ def test_backup_lookup_lists_valid_backups_newest_first(
     assert response.status_code == 200, response.text
     ids = [item["backupId"] for item in response.json()["data"]]
     assert ids == [state["incremental"]["backupId"], state["full"]["backupId"]]
+    repeated = post_lookup(
+        client, state["headers"], state["project"]["projectId"], state["target"], grant
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["data"] == response.json()["data"]
 
 
 def test_backup_lookup_skips_tampered_manifest(

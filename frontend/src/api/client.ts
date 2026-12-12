@@ -12,6 +12,7 @@ import type {
   HealthReport,
   OutlineDocument,
   Project,
+  ProjectSummary,
   RecoveryCandidate,
   RecoveryReceipt,
   RestoreResult,
@@ -20,6 +21,21 @@ import type {
   SettingEntryInput,
   ShellBootstrap,
   Snapshot,
+  MaterialDeleteResult,
+  MaterialInput,
+  MaterialRecord,
+  MaterialView,
+  MaterialWriteResult,
+  NameMatch,
+  SearchIndexStatus,
+  SearchResult,
+  SummaryGenerateOptions,
+  SummaryView,
+  SummaryWriteResult,
+  ForeshadowInput,
+  ForeshadowView,
+  ConsistencyReport,
+  VersionComparison,
 } from "../types";
 
 interface ApiEnvelope<T> {
@@ -47,6 +63,10 @@ export class WorkbenchApi {
     private readonly bootstrap: ShellBootstrap,
     private readonly fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
   ) {}
+
+  listProjects(): Promise<ProjectSummary[]> {
+    return this.request("/api/v1/projects");
+  }
 
   async createProject(root: string, name: string): Promise<Project> {
     return this.request("/api/v1/projects", {
@@ -76,6 +96,22 @@ export class WorkbenchApi {
       method: "POST",
       headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({ title, volume }),
+    }, true);
+  }
+
+  renameChapter(projectId: string, chapterId: string, title: string, fileHash: string): Promise<ChapterRecord> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}`, {
+      method: "PATCH",
+      headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+      body: JSON.stringify({ title }),
+    }, true);
+  }
+
+  deleteChapter(projectId: string, chapterId: string, fileHash: string): Promise<void> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}`, {
+      method: "DELETE",
+      headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+      body: JSON.stringify({ confirmation: "确认删除" }),
     }, true);
   }
 
@@ -276,7 +312,7 @@ export class WorkbenchApi {
     return this.request(
       `/api/v1/projects/${projectId}/outline`,
       {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify(payload),
       },
@@ -296,7 +332,7 @@ export class WorkbenchApi {
     return this.request(
       `/api/v1/projects/${projectId}/chapters/${chapterId}/card`,
       {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify(payload),
       },
@@ -316,6 +352,135 @@ export class WorkbenchApi {
     );
   }
 
+  // S1: materials, search, and name dictionary
+  listMaterials(projectId: string): Promise<MaterialRecord[]> {
+    return this.request(`/api/v1/projects/${projectId}/materials`);
+  }
+
+  getMaterial(projectId: string, materialId: string): Promise<MaterialView> {
+    return this.request(`/api/v1/projects/${projectId}/materials/${materialId}`);
+  }
+
+  createMaterial(projectId: string, payload: MaterialInput): Promise<MaterialWriteResult> {
+    return this.request(`/api/v1/projects/${projectId}/materials`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  updateMaterial(projectId: string, materialId: string, payload: Partial<MaterialInput>, fileHash: string): Promise<MaterialWriteResult> {
+    return this.request(`/api/v1/projects/${projectId}/materials/${materialId}`, {
+      method: "PATCH", headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deleteMaterial(projectId: string, materialId: string, fileHash: string): Promise<MaterialDeleteResult> {
+    return this.request(`/api/v1/projects/${projectId}/materials/${materialId}`, {
+      method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+      body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
+  search(projectId: string, query: string, kind?: "chapter" | "material" | "setting", volume?: string): Promise<SearchResult[]> {
+    const params = new URLSearchParams({ query });
+    if (kind) params.set("kind", kind);
+    if (volume) params.set("volume", volume);
+    return this.request(`/api/v1/projects/${projectId}/search?${params}`);
+  }
+
+  rebuildSearchIndex(projectId: string): Promise<SearchIndexStatus> {
+    return this.request(`/api/v1/projects/${projectId}/search/index-rebuilds`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+    }, true);
+  }
+
+  matchNames(projectId: string, text: string): Promise<NameMatch[]> {
+    return this.request(`/api/v1/projects/${projectId}/name-matches`, {
+      method: "POST", body: JSON.stringify({ text }),
+    });
+  }
+
+  // S1: summaries and review
+  listSummaries(projectId: string): Promise<SummaryView[]> {
+    return this.request(`/api/v1/projects/${projectId}/summaries`);
+  }
+
+  generateChapterSummary(projectId: string, chapterId: string, options: SummaryGenerateOptions = {}): Promise<SummaryWriteResult> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/summary-generations`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(options),
+    }, true);
+  }
+
+  generateVolumeSummary(projectId: string, volume: string, options: SummaryGenerateOptions = {}): Promise<SummaryWriteResult> {
+    return this.request(`/api/v1/projects/${projectId}/volumes/${encodeURIComponent(volume)}/summary-generations`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(options),
+    }, true);
+  }
+
+  generateBookSummary(projectId: string, options: SummaryGenerateOptions = {}): Promise<SummaryWriteResult> {
+    return this.request(`/api/v1/projects/${projectId}/book/summary-generations`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(options),
+    }, true);
+  }
+
+  updateManualSummary(projectId: string, summaryId: string, text: string): Promise<SummaryWriteResult> {
+    return this.request(`/api/v1/projects/${projectId}/summaries/${summaryId}`, {
+      method: "PATCH", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify({ text }),
+    }, true);
+  }
+
+  adoptSummaryCandidate(projectId: string, candidateId: string): Promise<SummaryWriteResult> {
+    return this.request(`/api/v1/projects/${projectId}/summary-candidates/${candidateId}/adoptions`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ confirmation: "确认采纳" }),
+    }, true);
+  }
+
+  // S1: foreshadow ledger
+  listForeshadows(projectId: string, currentChapterId?: string): Promise<ForeshadowView[]> {
+    const params = currentChapterId ? `?${new URLSearchParams({ currentChapterId })}` : "";
+    return this.request(`/api/v1/projects/${projectId}/foreshadows${params}`);
+  }
+
+  createForeshadow(projectId: string, payload: ForeshadowInput): Promise<ForeshadowView> {
+    return this.request(`/api/v1/projects/${projectId}/foreshadows`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(payload),
+    }, true);
+  }
+
+  updateForeshadow(projectId: string, foreshadowId: string, payload: Partial<ForeshadowInput>): Promise<ForeshadowView> {
+    return this.request(`/api/v1/projects/${projectId}/foreshadows/${foreshadowId}`, {
+      method: "PATCH", headers: { "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(payload),
+    }, true);
+  }
+
+  resolveForeshadow(projectId: string, foreshadowId: string, chapterId: string): Promise<ForeshadowView> {
+    return this.request(`/api/v1/projects/${projectId}/foreshadows/${foreshadowId}/resolution`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ resolvedChapterId: chapterId, confirmation: "确认回收" }),
+    }, true);
+  }
+
+  deleteForeshadow(projectId: string, foreshadowId: string): Promise<ForeshadowView[]> {
+    return this.request(`/api/v1/projects/${projectId}/foreshadows/${foreshadowId}`, {
+      method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
+  checkConsistency(projectId: string, chapterId?: string): Promise<ConsistencyReport> {
+    return this.request(`/api/v1/projects/${projectId}/consistency-checks`, {
+      method: "POST", body: JSON.stringify({ chapterId: chapterId ?? null }),
+    });
+  }
+
+  compareVersions(projectId: string, chapterId: string, leftSnapshotId: string, rightSnapshotId?: string): Promise<VersionComparison> {
+    const params = new URLSearchParams({ leftSnapshotId });
+    if (rightSnapshotId) params.set("rightSnapshotId", rightSnapshotId);
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/comparisons?${params}`);
+  }
+
   private async request<T>(path: string, init: RequestInit = {}, write = false): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${this.bootstrap.startupToken}`);
@@ -323,6 +488,7 @@ export class WorkbenchApi {
     if (write) headers.set("X-CSRF-Token", this.session?.csrfToken ?? this.bootstrap.csrfToken);
     if (this.session) headers.set("X-Page-Token", this.session.pageToken);
     const response = await this.fetcher(path, { ...init, headers });
+    if (response.status === 204) return undefined as T;
     const envelope = await this.readEnvelope<T>(response);
     if (!response.ok) {
       throw new ApiError(envelope.message, String(envelope.code), response.status);

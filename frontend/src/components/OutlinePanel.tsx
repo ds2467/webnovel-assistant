@@ -18,6 +18,7 @@ interface OutlinePanelProps {
   project: Project;
   api: WorkbenchApi;
   chapters: ChapterMetadata[];
+  readOnly?: boolean;
 }
 
 /** Split comma/whitespace separated ref text into clean bible entry ids. */
@@ -26,7 +27,9 @@ export function parseRefs(text: string): string[] {
 }
 
 /** Modal for the S1 outline & chapter-card domain (minimal editor for S1). */
-export function OutlinePanel({ open, onClose, project, api, chapters }: OutlinePanelProps) {
+export function OutlinePanel({
+  open, onClose, project, api, chapters, readOnly = false,
+}: OutlinePanelProps) {
   const [tab, setTab] = useState<"outline" | "cards">("outline");
   const [outline, setOutline] = useState<OutlineDocument>({ volumes: [] });
   const [cards, setCards] = useState<ChapterCard[]>([]);
@@ -54,6 +57,7 @@ export function OutlinePanel({ open, onClose, project, api, chapters }: OutlineP
   useEffect(() => { if (open) void reload(); }, [open, reload]);
 
   const saveOutline = async () => {
+    if (readOnly) return;
     setBusy(true);
     setError("");
     try {
@@ -85,9 +89,10 @@ export function OutlinePanel({ open, onClose, project, api, chapters }: OutlineP
         {error && <p className="bible-error" role="alert">{error}</p>}
         {tab === "outline" ? (
           <OutlineEditor outline={outline} onChange={setOutline} onSave={() => void saveOutline()}
-            busy={busy || loading} />
+            busy={busy || loading} readOnly={readOnly} />
         ) : (
-          <CardEditor project={project} api={api} chapters={chapters} cards={cards} onChanged={reload} />
+          <CardEditor project={project} api={api} chapters={chapters} cards={cards}
+            onChanged={reload} readOnly={readOnly} />
         )}
       </div>
     </div>
@@ -99,9 +104,10 @@ interface OutlineEditorProps {
   onChange: (next: OutlineDocument) => void;
   onSave: () => void;
   busy: boolean;
+  readOnly: boolean;
 }
 
-function OutlineEditor({ outline, onChange, onSave, busy }: OutlineEditorProps) {
+function OutlineEditor({ outline, onChange, onSave, busy, readOnly }: OutlineEditorProps) {
   return (
     <div className="outline-editor">
       {outline.volumes.map((volume, vi) => (
@@ -152,7 +158,7 @@ function OutlineEditor({ outline, onChange, onSave, busy }: OutlineEditorProps) 
         <button type="button" className="secondary-button" onClick={() => onChange({
           volumes: [...outline.volumes, { title: `卷${outline.volumes.length + 1}`, summary: "", chapters: [] }],
         })}>添加卷</button>
-        <button type="button" className="primary-button" disabled={busy} onClick={onSave}>保存大纲</button>
+        <button type="button" className="primary-button" disabled={busy || readOnly} onClick={onSave}>保存大纲</button>
       </div>
     </div>
   );
@@ -164,9 +170,10 @@ interface CardEditorProps {
   chapters: ChapterMetadata[];
   cards: ChapterCard[];
   onChanged: () => Promise<void>;
+  readOnly: boolean;
 }
 
-function CardEditor({ project, api, chapters, cards, onChanged }: CardEditorProps) {
+function CardEditor({ project, api, chapters, cards, onChanged, readOnly }: CardEditorProps) {
   const [chapterId, setChapterId] = useState("");
   const [form, setForm] = useState<ChapterCardInput>({});
   const [busy, setBusy] = useState(false);
@@ -188,7 +195,7 @@ function CardEditor({ project, api, chapters, cards, onChanged }: CardEditorProp
   const patch = (value: Partial<ChapterCardInput>) => setForm((current) => ({ ...current, ...value }));
 
   const save = async () => {
-    if (!chapterId) return;
+    if (!chapterId || readOnly) return;
     setBusy(true);
     setError("");
     try {
@@ -202,6 +209,7 @@ function CardEditor({ project, api, chapters, cards, onChanged }: CardEditorProp
   };
 
   const remove = async () => {
+    if (readOnly) return;
     setBusy(true);
     setError("");
     try {
@@ -246,14 +254,14 @@ function CardEditor({ project, api, chapters, cards, onChanged }: CardEditorProp
           <CardField label="情节要点" value={form.summary ?? ""} textarea
             onChange={(v) => patch({ summary: v })} />
           <div className="outline-actions">
-            <button type="button" className="primary-button" disabled={busy} onClick={() => void save()}>保存章卡</button>
+            <button type="button" className="primary-button" disabled={busy || readOnly} onClick={() => void save()}>保存章卡</button>
             {existing && (confirmDelete ? (
               <>
-                <button type="button" className="danger-button" disabled={busy} onClick={() => void remove()}>确认删除</button>
+                <button type="button" className="danger-button" disabled={busy || readOnly} onClick={() => void remove()}>确认删除</button>
                 <button type="button" className="link-button" onClick={() => setConfirmDelete(false)}>取消</button>
               </>
             ) : (
-              <button type="button" className="link-button" onClick={() => setConfirmDelete(true)}>删除章卡</button>
+              <button type="button" className="link-button" disabled={readOnly} onClick={() => setConfirmDelete(true)}>删除章卡</button>
             ))}
           </div>
         </div>

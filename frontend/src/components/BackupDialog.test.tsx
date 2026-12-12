@@ -11,7 +11,7 @@ const backup: BackupResult = {
   baseBackupId: null, projectId: "project-1", kind: "full",
   timestamp: "2026-01-01T00:00:00Z", target: "/bk",
   manifestPath: "/bk/backup-x/backup-manifest.json", fileCount: 3,
-  faultDomain: "unverified", independentFaultDomain: false, rpoVerified: false,
+  faultDomain: "same-volume", independentFaultDomain: false, rpoVerified: false,
 };
 
 function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
@@ -51,6 +51,8 @@ it("test_创建备份_签发授权后成功写入目标目录", async () => {
   await waitFor(() => expect(api.createBackup).toHaveBeenCalledWith("project-1", "/bk", "grant-token"));
   expect(screen.getByText(/已创建备份/)).toBeInTheDocument();
   expect(screen.getByText(backup.backupId)).toBeInTheDocument();
+  expect(screen.getByText(/仅同盘快照，不能抵御整盘故障/)).toBeInTheDocument();
+  expect(screen.getByText(/磁盘故障 RPO 未达标/)).toBeInTheDocument();
 });
 
 it("test_恢复备份_列出备份后恢复到新目录成功", async () => {

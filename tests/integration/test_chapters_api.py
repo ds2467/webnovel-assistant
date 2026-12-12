@@ -150,3 +150,204 @@ def test_recovery_candidate_requires_manual_adoption_before_disk_write(
 
     assert adopted.status_code == 200, adopted.text
     assert "待恢复" in chapter_path.read_text("utf-8")
+
+
+def chapter_url(project: dict, chapter_id: str) -> str:
+    return f"/api/v1/projects/{project['projectId']}/chapters/{chapter_id}"
+
+
+def save_chapter_with_body(
+    client: TestClient,
+    headers: dict[str, str],
+    project: dict,
+    chapter: dict,
+    text: str,
+) -> dict:
+    """Append one edit and save it, returning the fresh chapter view."""
+
+    url = chapter_url(project, chapter["id"])
+    client.post(
+        f"{url}/edits",
+        headers={**headers, "Idempotency-Key": "edit-1", "If-Match": chapter["fileHash"]},
+        json=edit_payload(chapter["fileHash"], text),
+    )
+    saved = client.post(
+        f"{url}/saves",
+        headers={**headers, "Idempotency-Key": "save-1", "If-Match": chapter["fileHash"]},
+        json={},
+    )
+    assert saved.status_code == 200, saved.text
+    return client.get(url, headers=headers).json()["data"]
+
+
+def test_chapter_rename_updates_title_and_preserves_body(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    current = save_chapter_with_body(client, headers, project, chapter, "你好")
+
+    renamed = client.patch(
+        chapter_url(project, chapter["id"]),
+        headers={
+            **headers,
+            "Idempotency-Key": "rename-1",
+            "If-Match": current["fileHash"],
+        },
+        json={"title": "  雨夜归人  "},
+    )
+
+    assert renamed.status_code == 200, renamed.text
+    data = renamed.json()["data"]
+    assert data["title"] == "雨夜归人"
+    assert data["body"] == "你好"
+    assert data["relativePath"] == chapter["relativePath"]
+    assert data["fileHash"] != current["fileHash"]
+    catalog = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters", headers=headers
+    ).json()["data"]
+    assert catalog[0]["title"] == "雨夜归人"
+
+
+def test_chapter_rename_stale_hash_returns_409(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+
+    renamed = client.patch(
+        chapter_url(project, chapter["id"]),
+        headers={
+            **headers,
+            "Idempotency-Key": "rename-stale",
+            "If-Match": "0" * 64,
+        },
+        json={"title": "新标题"},
+    )
+
+    assert renamed.status_code == 409
+    chapter_path = tmp_path / "作品" / chapter["relativePath"]
+    assert "第一章" in chapter_path.read_text("utf-8")
+
+
+def test_chapter_delete_removes_file_provenance_and_recovery_artifacts(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    current = save_chapter_with_body(client, headers, project, chapter, "待删除正文")
+    root = tmp_path / "作品"
+    chapter_path = root / chapter["relativePath"]
+    recovery_log = root / ".recovery" / f"{chapter['id']}.log"
+    checkpoint = root / ".recovery" / f"{chapter['id']}.checkpoint.json"
+    assert chapter_path.is_file() and recovery_log.is_file() and checkpoint.is_file()
+
+    deleted = client.request(
+        "DELETE",
+        chapter_url(project, chapter["id"]),
+        headers={
+            **headers,
+            "Idempotency-Key": "delete-1",
+            "If-Match": current["fileHash"],
+        },
+        json={"confirmation": "确认删除"},
+    )
+
+    assert deleted.status_code == 204, deleted.text
+    assert not chapter_path.exists()
+    assert not recovery_log.exists()
+    assert not checkpoint.exists()
+    provenance = json.loads((root / "12-索引" / "ai-provenance.json").read_text("utf-8"))
+    assert chapter["id"] not in provenance["chapters"]
+    assert client.get(chapter_url(project, chapter["id"]), headers=headers).status_code == 404
+    assert client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters", headers=headers
+    ).json()["data"] == []
+
+
+def test_chapter_delete_rejects_pending_recovery(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    client.post(
+        f"{chapter_url(project, chapter['id'])}/edits",
+        headers={
+            **headers,
+            "Idempotency-Key": "edit-1",
+            "If-Match": chapter["fileHash"],
+        },
+        json=edit_payload(chapter["fileHash"], "未保存内容"),
+    )
+
+    deleted = client.request(
+        "DELETE",
+        chapter_url(project, chapter["id"]),
+        headers={
+            **headers,
+            "Idempotency-Key": "delete-pending",
+            "If-Match": chapter["fileHash"],
+        },
+        json={"confirmation": "确认删除"},
+    )
+
+    assert deleted.status_code == 422
+    assert (tmp_path / "作品" / chapter["relativePath"]).is_file()
+
+
+def test_chapter_list_reports_recovery_candidate_flag(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    first = create_chapter(client, headers, project["projectId"])
+    second = create_chapter(client, headers, project["projectId"], "create-chapter-2")
+    client.post(
+        f"{chapter_url(project, second['id'])}/edits",
+        headers={
+            **headers,
+            "Idempotency-Key": "edit-flag",
+            "If-Match": second["fileHash"],
+        },
+        json=edit_payload(second["fileHash"], "未保存草稿"),
+    )
+
+    catalog = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters", headers=headers
+    ).json()["data"]
+    flags = {item["id"]: item["hasRecoveryCandidate"] for item in catalog}
+
+    assert flags[first["id"]] is False
+    assert flags[second["id"]] is True
+
+
+def test_chapter_delete_requires_explicit_confirmation(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+
+    deleted = client.request(
+        "DELETE",
+        chapter_url(project, chapter["id"]),
+        headers={
+            **headers,
+            "Idempotency-Key": "delete-unconfirmed",
+            "If-Match": chapter["fileHash"],
+        },
+        json={"confirmation": "删除"},
+    )
+
+    assert deleted.status_code == 422
+    assert (tmp_path / "作品" / chapter["relativePath"]).is_file()

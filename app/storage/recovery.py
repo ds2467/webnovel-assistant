@@ -12,10 +12,12 @@ from app.models import (
     ConflictError,
     ContractModel,
     EditBatch,
+    JournalOperation,
     ProvenanceSpan,
     RecoveryCandidate,
     RecoveryReceipt,
 )
+from app.storage.file_operations import delete_operation
 from app.storage.locks import LockManager
 
 
@@ -118,6 +120,22 @@ class RecoveryStore:
             return None
         self._assert_same_request(existing, request_fingerprint(chapter_id, batch))
         return existing.receipt
+
+    def has_entries(self, chapter_id: str) -> bool:
+        """Skip expensive replay work for chapters without a non-empty log."""
+
+        path = self._log_path(chapter_id)
+        return path.is_file() and path.stat().st_size > 0
+
+    def delete_operations(self, chapter_id: str) -> list[JournalOperation]:
+        """Build delete operations for the recovery artifacts that still exist."""
+
+        operations = []
+        for path in (self._log_path(chapter_id), self._checkpoint_path(chapter_id)):
+            if path.is_file():
+                relative = path.relative_to(self.root).as_posix()
+                operations.append(delete_operation(self.root, relative))
+        return operations
 
     def read_entries(self, chapter_id: str) -> list[RecoveryEntry]:
         """Read and validate the persisted hash chain and sequence numbers."""

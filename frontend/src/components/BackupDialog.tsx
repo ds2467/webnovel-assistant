@@ -94,6 +94,14 @@ function CreateBackupPanel({ project, api, selectDirectory }: {
         <p className="mt-3 text-[11px] leading-5 text-muted">
           备份编号：<span className="text-ink">{result.backupId}</span>
           <br />时间：{formatBackupTime(result.timestamp)}
+          <br />{result.independentFaultDomain
+            ? "独立故障域已验证"
+            : result.faultDomain === "same-volume"
+              ? "仅同盘快照，不能抵御整盘故障"
+              : "备份故障域未验证，不能确认可抵御整盘故障"}
+          <br />{result.rpoVerified
+            ? "独立故障域与磁盘故障 RPO 已验证"
+            : "磁盘故障 RPO 未达标，请配置并验证独立备份目标"}
         </p>
       )}
       {feedback && <p className={`modal-feedback ${feedback.tone === "error" ? "is-error" : "is-success"}`}>{feedback.text}</p>}

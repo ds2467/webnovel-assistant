@@ -1,37 +1,61 @@
 """Application composition root."""
 
+import os
+from pathlib import Path
 import secrets
 
 from fastapi import FastAPI
 
 from app.api import register_error_handlers, register_routes
 from app.use_cases.chapters import ChapterService
+from app.use_cases.consistency import ConsistencyService
+from app.use_cases.foreshadows import ForeshadowService
 from app.use_cases.outlines import OutlineService
 from app.use_cases.projects import ProjectService
+from app.use_cases.search import SearchService
 from app.use_cases.settings import SettingService
+from app.use_cases.summaries import SummaryService
 from app.use_cases.transfers import TransferService
 from app.use_cases.versions import VersionService
 from app.use_cases.workspace import WorkspaceService
 from app.ui import register_ui
 
 
+def default_project_registry_path() -> Path:
+    """Locate the rebuildable project discovery cache in user application data."""
+
+    base = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
+    return base / "ShimoWritingWorkbench" / "projects.json"
+
+
 def create_app(
     startup_token: str | None = None,
     csrf_token: str | None = None,
+    project_registry_path: Path | None = None,
 ) -> FastAPI:
     """Build one local-only application with process-scoped services."""
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.startup_token = startup_token or secrets.token_urlsafe(32)
     app.state.csrf_token = csrf_token or secrets.token_urlsafe(32)
-    app.state.project_service = ProjectService()
+    app.state.project_service = ProjectService(registry_path=project_registry_path)
     app.state.chapter_service = ChapterService()
+    app.state.search_service = SearchService()
     app.state.setting_service = SettingService()
+    app.state.summary_service = SummaryService()
+    app.state.foreshadow_service = ForeshadowService()
+    app.state.consistency_service = ConsistencyService()
     app.state.outline_service = OutlineService()
     app.state.version_service = VersionService(app.state.chapter_service)
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.workspace_service = WorkspaceService(
-        app.state.project_service, app.state.chapter_service
+        app.state.project_service,
+        app.state.chapter_service,
+        app.state.setting_service,
+        app.state.outline_service,
+        app.state.summary_service,
+        app.state.foreshadow_service,
+        app.state.consistency_service,
     )
     register_error_handlers(app)
     register_routes(app)

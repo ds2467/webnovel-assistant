@@ -18,4 +18,19 @@ describe("OpenProject", () => {
 
     expect(onOpen).toHaveBeenCalledWith("C:/Writing/Novel", "雾都余烬");
   });
+
+  it("test_已有作品列表_直接打开登记书库", async () => {
+    const shell = { selectDirectory: vi.fn() } as unknown as ShellBridge;
+    const onOpen = vi.fn().mockResolvedValue(undefined);
+    const projects = [{
+      projectId: "project-1", name: "已有作品", root: "C:/Writing/Existing",
+      platform: "无" as const, schemaVersion: 2,
+    }];
+    render(<OpenProject shell={shell} busy={false} error="" onOpen={onOpen} projects={projects} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /已有作品.*打开/ }));
+
+    expect(onOpen).toHaveBeenCalledWith("C:/Writing/Existing", "已有作品");
+    expect(shell.selectDirectory).not.toHaveBeenCalled();
+  });
 });

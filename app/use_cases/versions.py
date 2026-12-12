@@ -1,16 +1,21 @@
 """Application workflows for chapter snapshots and explicit rollback."""
 
 from datetime import datetime, timezone
+import json
 import threading
 
+from app.domain.diff import build_diff
 from app.domain.provenance import validate_spans
-from app.domain.text import body_hash, count_words
+from app.domain.text import body_hash, count_words, hash_bytes
 from app.models import (
     ChapterProvenance,
+    ComparisonSide,
     ConflictError,
+    NotFoundError,
     ProjectContext,
     SaveResult,
     Snapshot,
+    VersionComparison,
 )
 from app.storage.journal import JournalStore
 from app.storage.recovery import RecoveryStore
@@ -30,7 +35,7 @@ class VersionService:
         self._chapters = ChapterRepository()
         self._provenance = ProvenanceRepository()
         self._snapshots = SnapshotStore()
-        self._idempotency: dict[str, object] = {}
+        self._idempotency: dict[tuple[str, str, str], tuple[str, object]] = {}
         self._lock = threading.RLock()
 
     def create_snapshot(
@@ -42,14 +47,16 @@ class VersionService:
     ) -> Snapshot:
         """Capture the current saved chapter without including unsaved edits."""
 
-        if idempotency_key in self._idempotency:
-            return self._idempotency[idempotency_key]
-        chapter = self._chapters.get(context.root, chapter_id)
-        provenance = self._provenance.get(context.root, chapter_id)
-        snapshot = self._snapshots.create(context.root, chapter, provenance, reason)
-        if idempotency_key:
-            self._idempotency[idempotency_key] = snapshot
-        return snapshot
+        fingerprint = _fingerprint("snapshot", {"chapterId": chapter_id, "reason": reason})
+        with self._lock:
+            cached = self._cached(context, "snapshot", idempotency_key, fingerprint)
+            if cached:
+                return cached
+            chapter = self._chapters.get(context.root, chapter_id)
+            provenance = self._provenance.get(context.root, chapter_id)
+            snapshot = self._snapshots.create(context.root, chapter, provenance, reason)
+            self._remember(context, "snapshot", idempotency_key, fingerprint, snapshot)
+            return snapshot
 
     def list_snapshots(self, context: ProjectContext, chapter_id: str) -> list[Snapshot]:
         """List one chapter's snapshots newest first without loading snapshot bodies."""
@@ -70,11 +77,20 @@ class VersionService:
     ) -> SaveResult:
         """Restore one snapshot only after hash and user-confirmation checks."""
 
-        if idempotency_key in self._idempotency:
-            return self._idempotency[idempotency_key]
-        if confirmation != ROLLBACK_CONFIRMATION:
-            raise ConflictError("Rollback requires explicit confirmation")
+        fingerprint = _fingerprint(
+            "rollback",
+            {
+                "snapshotId": snapshot_id,
+                "expectedFileHash": expected_file_hash,
+                "confirmation": confirmation,
+            },
+        )
         with self._lock:
+            cached = self._cached(context, "rollback", idempotency_key, fingerprint)
+            if cached:
+                return cached
+            if confirmation != ROLLBACK_CONFIRMATION:
+                raise ConflictError("Rollback requires explicit confirmation")
             loaded = self._snapshots.load(context.root, snapshot_id)
             current = self._chapters.get(context.root, loaded.snapshot.chapter_id)
             if current.file_hash != expected_file_hash:
@@ -84,9 +100,65 @@ class VersionService:
             result = self._restore(context, current, loaded)
             self._chapter_service.invalidate_buffer(context, current.metadata.id)
             RecoveryStore(context.root).compact(current.metadata.id, current.metadata.last_applied_seq)
-            if idempotency_key:
-                self._idempotency[idempotency_key] = result
+            self._remember(context, "rollback", idempotency_key, fingerprint, result)
             return result
+
+    def compare(
+        self,
+        context: ProjectContext,
+        chapter_id: str,
+        left_snapshot_id: str,
+        right_snapshot_id: str | None = None,
+    ) -> VersionComparison:
+        """Compare two saved versions without reading or merging unsaved buffers."""
+
+        left = self._snapshots.load(context.root, left_snapshot_id)
+        self._require_snapshot_chapter(left, chapter_id)
+        left_side = _snapshot_side(left)
+        if right_snapshot_id:
+            right = self._snapshots.load(context.root, right_snapshot_id)
+            self._require_snapshot_chapter(right, chapter_id)
+            right_side = _snapshot_side(right)
+            right_body = right.body
+        else:
+            current = self._chapters.get(context.root, chapter_id)
+            right_side = _current_side(current)
+            right_body = current.body
+        operations, stats = build_diff(left.body, right_body)
+        return VersionComparison(
+            chapter_id=chapter_id, left=left_side, right=right_side,
+            operations=operations, stats=stats,
+        )
+
+    def _require_snapshot_chapter(self, loaded, chapter_id: str) -> None:
+        """Reject cross-chapter snapshot IDs even when the snapshot itself is valid."""
+
+        if loaded.snapshot.chapter_id != chapter_id:
+            raise NotFoundError("Snapshot not found for this chapter")
+
+    def _cached(
+        self, context: ProjectContext, operation: str, key: str, fingerprint: str
+    ):
+        if not key:
+            return None
+        cached = self._idempotency.get((str(context.project_id), operation, key))
+        if not cached:
+            return None
+        if cached[0] != fingerprint:
+            raise ConflictError("Idempotency key was already used for another request")
+        return cached[1]
+
+    def _remember(
+        self,
+        context: ProjectContext,
+        operation: str,
+        key: str,
+        fingerprint: str,
+        result: object,
+    ) -> None:
+        if key:
+            cache_key = (str(context.project_id), operation, key)
+            self._idempotency[cache_key] = (fingerprint, result)
 
     def _restore(self, context: ProjectContext, current, loaded) -> SaveResult:
         validate_spans(loaded.body, loaded.provenance.spans)
@@ -115,3 +187,39 @@ class VersionService:
             content_hash=body_hash(loaded.body),
             last_applied_seq=current.metadata.last_applied_seq,
         )
+
+
+def _snapshot_side(loaded) -> ComparisonSide:
+    """Describe an immutable snapshot using the shared hash and word-count rules."""
+
+    return ComparisonSide(
+        source="snapshot",
+        snapshot_id=loaded.snapshot.snapshot_id,
+        label=f"快照：{loaded.snapshot.reason}",
+        content_hash=body_hash(loaded.body),
+        file_hash=loaded.snapshot.file_hash,
+        word_count=count_words(loaded.body),
+    )
+
+
+def _current_side(current) -> ComparisonSide:
+    """Describe only the current saved disk record, never an edit buffer."""
+
+    return ComparisonSide(
+        source="current",
+        label="当前已保存版本",
+        content_hash=body_hash(current.body),
+        file_hash=current.file_hash,
+        word_count=count_words(current.body),
+    )
+
+
+def _fingerprint(operation: str, payload: dict) -> str:
+    """Bind a process-local idempotency result to its complete request."""
+
+    serialized = json.dumps(
+        {"operation": operation, "payload": payload},
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    return hash_bytes(serialized.encode("utf-8"))

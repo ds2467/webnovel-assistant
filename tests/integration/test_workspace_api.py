@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,7 +8,7 @@ from app.domain.text import normalized_file_hash
 from app.models import FileState, JournalOperation
 from app.storage.journal import JournalStore
 from tests.conftest import create_project
-from tests.integration.test_chapters_api import open_project
+from tests.integration.test_chapters_api import create_chapter, edit_payload, open_project
 
 
 class SimulatedCrash(BaseException):
@@ -72,6 +73,83 @@ def test_open_session_recovers_interrupted_journal(
 
     assert response.status_code == 201, response.text
     assert not chapter_path.exists()
+
+
+def test_open_session_health_error_enables_server_read_only_gate(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    """Keep a damaged project readable while rejecting ordinary project writes."""
+
+    root = tmp_path / "作品"
+    project, _ = open_project(client, auth_headers, root)
+    (root / "圣经.md").write_text("不是合法圣经\n## 坏标题\n", encoding="utf-8")
+
+    response = client.post(
+        f"/api/v1/projects/{project['projectId']}/sessions", headers=auth_headers
+    )
+    session = response.json()["data"]
+    headers = {**auth_headers, "X-Page-Token": session["pageToken"]}
+    blocked = client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters",
+        headers={**headers, "Idempotency-Key": "blocked-by-health"},
+        json={"title": "不应创建", "volume": "卷一"},
+    )
+    health = client.get(
+        f"/api/v1/projects/{project['projectId']}/health", headers=headers
+    )
+
+    assert response.status_code == 201, response.text
+    assert session["readOnly"] is True
+    assert "BIBLE_INVALID" in session["readOnlyReasons"]
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == "PROJECT_READ_ONLY"
+    assert health.status_code == 200
+    assert "BIBLE_INVALID" in {
+        issue["code"] for issue in health.json()["data"]["issues"]
+    }
+
+
+def test_open_session_detects_recovery_invalidates_buffers_and_allows_adoption(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    """Allow recovery adoption but no ordinary writes until the candidate is resolved."""
+
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    edited = client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/edits",
+        headers={**headers, "Idempotency-Key": "pending-edit", "If-Match": chapter["fileHash"]},
+        json=edit_payload(chapter["fileHash"], "待恢复正文"),
+    )
+    assert edited.status_code == 201, edited.text
+
+    reopened = client.post(
+        f"/api/v1/projects/{project['projectId']}/sessions", headers=auth_headers
+    )
+    session = reopened.json()["data"]
+    headers = {**auth_headers, "X-Page-Token": session["pageToken"]}
+    assert session["readOnly"] is True
+    assert session["recoveryCandidates"] == 1
+    assert (project["projectId"], chapter["id"]) not in client.app.state.chapter_service._buffers
+
+    blocked = client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters",
+        headers={**headers, "Idempotency-Key": "blocked-by-recovery"},
+        json={"title": "不应创建", "volume": "卷一"},
+    )
+    assert blocked.status_code == 409
+    adopted = client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/recovery-adoptions",
+        headers={**headers, "Idempotency-Key": "adopt-pending", "If-Match": chapter["fileHash"]},
+        json={"confirmation": "确认恢复"},
+    )
+    assert adopted.status_code == 200, adopted.text
+    created = create_chapter(client, headers, project["projectId"], "after-recovery")
+    assert created["title"] == "第一章"
+    context = client.app.state.project_service.context_for(
+        UUID(project["projectId"]), session["pageToken"]
+    )
+    assert context.read_only is False
 
 
 def test_workbench_shell_is_public_without_embedding_credentials(client: TestClient):

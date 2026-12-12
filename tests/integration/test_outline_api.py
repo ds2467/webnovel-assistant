@@ -28,8 +28,8 @@ def create_chapter(client: TestClient, headers: dict, project_id: str, title="�
     return response.json()["data"]
 
 
-def put_card(client, headers, project_id, chapter_id, payload, key):
-    return client.put(
+def patch_card(client, headers, project_id, chapter_id, payload, key):
+    return client.patch(
         f"/api/v1/projects/{project_id}/chapters/{chapter_id}/card",
         headers={**headers, "Idempotency-Key": key},
         json=payload,
@@ -55,7 +55,7 @@ def test_更新大纲_落盘且往返一致(client, auth_headers, tmp_path):
             }
         ]
     }
-    response = client.put(
+    response = client.patch(
         f"/api/v1/projects/{project['projectId']}/outline",
         headers={**headers, "Idempotency-Key": "o1"},
         json=payload,
@@ -74,7 +74,7 @@ def test_章卡upsert_绑定章节且落盘(client, auth_headers, tmp_path):
     project, headers = open_project(client, auth_headers, root)
     chapter = create_chapter(client, headers, project["projectId"])
     cid = chapter["id"]
-    response = put_card(
+    response = patch_card(
         client, headers, project["projectId"], cid,
         {"goal": "引出主线", "pov": "林岚", "summary": "情节要点。"}, "card1",
     )
@@ -91,7 +91,7 @@ def test_章卡upsert_绑定章节且落盘(client, auth_headers, tmp_path):
 
 def test_章卡upsert_章节不存在_404(client, auth_headers, tmp_path):
     project, headers = open_project(client, auth_headers, tmp_path / "作品")
-    response = put_card(client, headers, project["projectId"], "c-999", {"goal": "x"}, "card1")
+    response = patch_card(client, headers, project["projectId"], "c-999", {"goal": "x"}, "card1")
     assert response.status_code == 404
 
 
@@ -100,7 +100,7 @@ def test_章卡删除_需确认且文件移除(client, auth_headers, tmp_path):
     project, headers = open_project(client, auth_headers, root)
     chapter = create_chapter(client, headers, project["projectId"])
     cid = chapter["id"]
-    put_card(client, headers, project["projectId"], cid, {"goal": "x"}, "card1")
+    patch_card(client, headers, project["projectId"], cid, {"goal": "x"}, "card1")
 
     rejected = client.request(
         "DELETE",
@@ -117,6 +117,14 @@ def test_章卡删除_需确认且文件移除(client, auth_headers, tmp_path):
         json={"confirmation": "确认删除"},
     )
     assert deleted.status_code == 200, deleted.text
+    retried = client.request(
+        "DELETE",
+        f"/api/v1/projects/{project['projectId']}/chapters/{cid}/card",
+        headers={**headers, "Idempotency-Key": "d2"},
+        json={"confirmation": "确认删除"},
+    )
+    assert retried.status_code == 200
+    assert retried.json()["data"] == deleted.json()["data"]
     assert not (root / card_relative_path(cid)).exists()
 
 
@@ -124,7 +132,7 @@ def test_章卡refs体检_未知引用报错(client, auth_headers, tmp_path):
     root = tmp_path / "作品"
     project, headers = open_project(client, auth_headers, root)
     chapter = create_chapter(client, headers, project["projectId"])
-    put_card(client, headers, project["projectId"], chapter["id"], {"characters": ["s-999"]}, "card1")
+    patch_card(client, headers, project["projectId"], chapter["id"], {"characters": ["s-999"]}, "card1")
     health = client.get(f"/api/v1/projects/{project['projectId']}/health", headers=headers).json()["data"]
     assert "BROKEN_CARD_REF" in {issue["code"] for issue in health["issues"]}
 
@@ -143,9 +151,28 @@ def test_章卡同幂等键重试_返回首次结果(client, auth_headers, tmp_p
     project, headers = open_project(client, auth_headers, root)
     chapter = create_chapter(client, headers, project["projectId"])
     cid = chapter["id"]
-    first = put_card(client, headers, project["projectId"], cid, {"goal": "首次"}, "same").json()["data"]
-    second = put_card(client, headers, project["projectId"], cid, {"goal": "首次"}, "same").json()["data"]
+    first = patch_card(client, headers, project["projectId"], cid, {"goal": "首次"}, "same").json()["data"]
+    second = patch_card(client, headers, project["projectId"], cid, {"goal": "首次"}, "same").json()["data"]
     assert first["updatedAt"] == second["updatedAt"]
+
+
+def test_章卡同幂等键不同请求_返回409(client, auth_headers, tmp_path):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    patch_card(
+        client, headers, project["projectId"], chapter["id"], {"goal": "首次"}, "same"
+    )
+
+    response = patch_card(
+        client, headers, project["projectId"], chapter["id"], {"goal": "不同"}, "same"
+    )
+
+    assert response.status_code == 409
+    current = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/card",
+        headers=headers,
+    ).json()["data"]
+    assert current["goal"] == "首次"
 
 
 def test_跨项目page_token访问_拒绝(client, auth_headers, tmp_path):
