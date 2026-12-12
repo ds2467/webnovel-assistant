@@ -1,7 +1,7 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { WorkbenchApi } from "../api/client";
+import { ApiError, type WorkbenchApi } from "../api/client";
 import type { ChapterRecord, Project } from "../types";
 import { Workbench } from "./Workbench";
 
@@ -12,6 +12,8 @@ const record: ChapterRecord = {
     status: "草稿", lastAppliedSeq: 0, updatedAt: "2026-01-01T00:00:00Z" },
 };
 const project: Project = { projectId: "project-1", name: "雾都余烬" };
+const firstSnapshot = { snapshotId: "s-1", chapterId: "c-1", reason: "初稿", timestamp: "2026-01-01T00:00:00Z", wordCount: 2, spanCount: 1, contentHash: "x", fileHash: record.fileHash, snapshotFile: "s-1.json" };
+const editAck = { seq: 1, requestHash: "request", resultSeq: 1, checksum: "checksum", editorRevision: 1 };
 const selectDirectory = () => Promise.resolve<string | null>(null);
 
 function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
@@ -82,36 +84,114 @@ describe("Workbench", () => {
     expect(screen.getByRole("button", { name: /1 个候选/ })).toBeEnabled();
   });
 
-  // 1.0 freezes snapshot UI; re-enable together with EXTENDED_ENTRIES_ENABLED.
-  it.skip("test_版本快照_创建后列表刷新并可回滚重载正文", async () => {
-    const first = { snapshotId: "s-1", chapterId: "c-1", reason: "初稿", timestamp: "2026-01-01T00:00:00Z", wordCount: 2, spanCount: 1, contentHash: "x", fileHash: record.fileHash, snapshotFile: "s-1.json" };
-    const second = { ...first, snapshotId: "s-2", reason: "定稿" };
-    const rolledBack = { ...record, body: "回滚后正文" };
-    const listSnapshots = vi.fn()
-      .mockResolvedValueOnce([first])
-      .mockResolvedValueOnce([first, second])
-      .mockResolvedValue([first, second]);
+  it("test_版本快照_保存后创建并可回滚重载正文", async () => {
+    const saved = { ...record, body: "修改后正文", fileHash: "b".repeat(64), metadata: { ...record.metadata, wordCount: 5, lastAppliedSeq: 1 } };
+    const rolledBack = { ...record, body: "快照正文", fileHash: "c".repeat(64), metadata: { ...record.metadata, wordCount: 4 } };
+    const second = { ...firstSnapshot, snapshotId: "s-2", reason: "定稿", fileHash: saved.fileHash };
+    const listSnapshots = vi.fn().mockResolvedValueOnce([firstSnapshot]).mockResolvedValueOnce([firstSnapshot, second]).mockResolvedValue([firstSnapshot, second]);
     const createSnapshot = vi.fn().mockResolvedValue(second);
-    const rollbackSnapshot = vi.fn().mockResolvedValue({ fileHash: record.fileHash, contentHash: "x", lastAppliedSeq: 0 });
+    const saveChapter = vi.fn().mockResolvedValue({ fileHash: saved.fileHash, contentHash: "x", lastAppliedSeq: 1 });
+    const rollbackSnapshot = vi.fn().mockResolvedValue({ fileHash: rolledBack.fileHash, contentHash: "x", lastAppliedSeq: 1 });
     const api = fakeApi({
-      listSnapshots, createSnapshot, rollbackSnapshot,
-      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValue(rolledBack),
+      listSnapshots, createSnapshot, saveChapter, rollbackSnapshot,
+      appendEdit: vi.fn().mockResolvedValue(editAck),
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(saved).mockResolvedValue(rolledBack),
     });
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
-    await waitFor(() => expect(listSnapshots).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "修改后正文" } });
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
 
     await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
     await userEvent.type(screen.getByPlaceholderText(/快照说明/), "定稿");
     await userEvent.click(screen.getByRole("button", { name: "创建" }));
     await waitFor(() => expect(createSnapshot).toHaveBeenCalledWith("project-1", "c-1", "定稿"));
+    expect(saveChapter).toHaveBeenCalledWith("project-1", "c-1", record.fileHash);
+    expect(saveChapter.mock.invocationCallOrder[0]).toBeLessThan(createSnapshot.mock.invocationCallOrder[0]);
     await waitFor(() => expect(screen.getByText("定稿")).toBeInTheDocument());
 
-    const rollbackButtons = screen.getAllByRole("button", { name: "回滚" });
-    await userEvent.click(rollbackButtons[0]);
+    await userEvent.click(screen.getAllByRole("button", { name: "回滚" })[0]);
     await userEvent.click(screen.getByRole("button", { name: "确认回滚" }));
-    await waitFor(() => expect(rollbackSnapshot).toHaveBeenCalledWith("project-1", "s-1", record.fileHash));
-    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("回滚后正文"));
+    await waitFor(() => expect(rollbackSnapshot).toHaveBeenCalledWith("project-1", "s-1", saved.fileHash));
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("快照正文"));
+  });
+
+  it("test_创建快照_保存失败时保留正文且不创建", async () => {
+    const createSnapshot = vi.fn();
+    const saveChapter = vi.fn().mockRejectedValue(new Error("save failed"));
+    const api = fakeApi({ createSnapshot, saveChapter, appendEdit: vi.fn().mockResolvedValue(editAck) });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "未保存正文" } });
+    await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
+    await userEvent.type(screen.getByPlaceholderText(/快照说明/), "失败节点");
+    await userEvent.click(screen.getByRole("button", { name: "创建" }));
+
+    await waitFor(() => expect(screen.getByText("正文尚未安全保存，未创建快照。")).toBeInTheDocument());
+    expect(saveChapter).toHaveBeenCalled();
+    expect(createSnapshot).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("章节正文")).toHaveValue("未保存正文");
+  });
+
+  it("test_创建备份_先保存当前正文再签发授权", async () => {
+    const saved = { ...record, body: "备份前正文", fileHash: "d".repeat(64), metadata: { ...record.metadata, wordCount: 5, lastAppliedSeq: 1 } };
+    const saveChapter = vi.fn().mockResolvedValue({ fileHash: saved.fileHash, contentHash: "x", lastAppliedSeq: 1 });
+    const issueGrant = vi.fn().mockResolvedValue({ token: "grant-token" });
+    const backupResult = {
+      backupId: "backup-1", baseBackupId: null, projectId: project.projectId, kind: "full", timestamp: "2026-01-01T00:00:00Z",
+      target: "/bk", manifestPath: "/bk/backup-1/backup-manifest.json", fileCount: 3,
+      faultDomain: "same-volume", independentFaultDomain: false, rpoVerified: false,
+    };
+    const createBackup = vi.fn().mockResolvedValue(backupResult);
+    const api = fakeApi({
+      saveChapter, issueGrant, createBackup, appendEdit: vi.fn().mockResolvedValue(editAck),
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValue(saved),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={vi.fn().mockResolvedValue("/bk")} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "备份前正文" } });
+    await userEvent.click(screen.getByRole("button", { name: /备份与恢复/ }));
+    await userEvent.click(screen.getByText("点击选择备份存放目录…"));
+    const dialog = screen.getByRole("dialog", { name: "备份与恢复" });
+    const submit = within(dialog).getAllByRole("button", { name: "创建备份" })
+      .find((element) => element.className.includes("primary-button"));
+    if (!submit) throw new Error("create backup submit not found");
+    await userEvent.click(submit);
+
+    await waitFor(() => expect(createBackup).toHaveBeenCalledWith(project.projectId, "/bk", "grant-token"));
+    expect(saveChapter).toHaveBeenCalledWith(project.projectId, "c-1", record.fileHash);
+    expect(saveChapter.mock.invocationCallOrder[0]).toBeLessThan(issueGrant.mock.invocationCallOrder[0]);
+    expect(issueGrant.mock.invocationCallOrder[0]).toBeLessThan(createBackup.mock.invocationCallOrder[0]);
+  });
+
+  it("test_未保存正文_回滚按钮禁用且不发送请求", async () => {
+    const rollbackSnapshot = vi.fn();
+    const api = fakeApi({
+      rollbackSnapshot,
+      listSnapshots: vi.fn().mockResolvedValue([firstSnapshot]),
+      appendEdit: vi.fn().mockResolvedValue(editAck),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "未保存正文" } });
+    await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
+
+    expect(screen.getByRole("button", { name: "回滚" })).toBeDisabled();
+    expect(rollbackSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("test_回滚快照_版本冲突时保留正文并提示", async () => {
+    const rollbackSnapshot = vi.fn().mockRejectedValue(new ApiError("stale", "STALE_FILE", 409));
+    const api = fakeApi({ rollbackSnapshot, listSnapshots: vi.fn().mockResolvedValue([firstSnapshot]) });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
+    await userEvent.click(screen.getByRole("button", { name: "回滚" }));
+    await userEvent.click(screen.getByRole("button", { name: "确认回滚" }));
+
+    await waitFor(() => expect(screen.getByText("回滚失败，当前版本已变化或存在待恢复内容。")).toBeInTheDocument());
+    expect(screen.getByLabelText("章节正文")).toHaveValue("正文");
+    expect(api.getChapter).toHaveBeenCalledTimes(1);
   });
 
   it("test_只读恢复章节无本地修改_允许切换到其他章节", async () => {
@@ -131,7 +211,7 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("第二正文"));
   });
 
-  it("test_1.0范围_仅展示核心写作入口", async () => {
+  it("test_1.1范围_仅开放快照与备份入口", async () => {
     const api = fakeApi();
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -139,9 +219,10 @@ describe("Workbench", () => {
     expect(screen.queryByRole("button", { name: /数据与回看/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /作品设定/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /大纲与章卡/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /备份与恢复/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /版本快照/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /备份与恢复/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /导出 Markdown/ })).toBeInTheDocument();
-    expect(api.listSnapshots).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.listSnapshots).toHaveBeenCalledWith("project-1", "c-1"));
   });
 
   it("test_章节重命名_保存后更新标题并刷新编辑器基线", async () => {

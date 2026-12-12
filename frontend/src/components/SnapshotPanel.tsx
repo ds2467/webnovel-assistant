@@ -58,7 +58,7 @@ export function SnapshotPanel({
           </div>
           {confirmingId === snapshot.snapshotId ? (
             <div className="flex gap-1">
-              <button type="button" className="primary-button h-7 px-2 text-[9px]"
+              <button type="button" className="primary-button h-7 px-2 text-[9px]" disabled={rollbackDisabled || loading}
                 onClick={() => { onRollback(snapshot.snapshotId); setConfirmingId(null); }}>确认回滚</button>
               <button type="button" className="secondary-button h-7 px-2 text-[9px]"
                 onClick={() => setConfirmingId(null)}>取消</button>

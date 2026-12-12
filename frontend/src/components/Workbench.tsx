@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
 import type { Project, Snapshot } from "../types";
-import { EXTENDED_ENTRIES_ENABLED } from "../scope";
+import { RELEASE_SCOPE } from "../scope";
 import { BackupDialog } from "./BackupDialog";
 import { BiblePanel } from "./BiblePanel";
 import { ChapterSidebar } from "./ChapterSidebar";
@@ -19,11 +19,12 @@ interface WorkbenchProps {
   readOnly?: boolean;
   onRefreshSession?: () => Promise<void>;
   onSelectDirectory: () => Promise<string | null>;
+  onOpenProject?: (root: string, name: string) => Promise<boolean>;
 }
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
 export function Workbench({
-  api, project, readOnly = false, onRefreshSession, onSelectDirectory,
+  api, project, readOnly = false, onRefreshSession, onSelectDirectory, onOpenProject,
 }: WorkbenchProps) {
   const [chapters, setChapters] = useState<Awaited<ReturnType<WorkbenchApi["listChapters"]>>>([]);
   const [exportOpen, setExportOpen] = useState(false);
@@ -62,36 +63,65 @@ export function Workbench({
   }, [api, project.projectId]);
 
   useEffect(() => {
-    if (!EXTENDED_ENTRIES_ENABLED) return;
+    if (!RELEASE_SCOPE.snapshots) return;
     if (!selectedId) { setSnapshots([]); return; }
     void refreshSnapshots(selectedId);
   }, [refreshSnapshots, selectedId]);
 
-  const createSnapshot = async (reason: string) => {
-    if (!selected || readOnly) return;
-    setSnapshotLoading(true);
+  const saveBeforeExternalAction = async () => {
+    if (navigationBusy) return false;
+    setNavigationBusy(true);
     try {
+      return await editor.save();
+    } finally {
+      setNavigationBusy(false);
+    }
+  };
+
+  const openRestoredProject = async (destination: string) => {
+    if (!onOpenProject || !await saveBeforeExternalAction()) return false;
+    return onOpenProject(destination, project.name);
+  };
+
+  const createSnapshot = async (reason: string) => {
+    if (!selected || editor.readOnly || navigationBusy || snapshotLoading) return;
+    setNavigationBusy(true);
+    setSnapshotLoading(true);
+    setSnapshotError("");
+    try {
+      if (!await editor.save()) {
+        setSnapshotError("正文尚未安全保存，未创建快照。");
+        return;
+      }
       await api.createSnapshot(project.projectId, selected.id, reason);
       await refreshSnapshots(selected.id);
     } catch {
-      setSnapshotError("快照创建失败，请先保存当前正文。");
+      setSnapshotError("快照创建失败，请检查本地书库后重试。");
+    } finally {
       setSnapshotLoading(false);
+      setNavigationBusy(false);
     }
   };
 
   const rollbackSnapshot = async (snapshotId: string) => {
-    if (!selected || !editor.fileHash) return;
+    if (!selected || rollbackDisabled || navigationBusy || snapshotLoading) return;
+    setNavigationBusy(true);
     setSnapshotLoading(true);
+    setSnapshotError("");
     try {
       await api.rollbackSnapshot(project.projectId, snapshotId, editor.fileHash);
       setReloadNonce((value) => value + 1);
       await refreshSnapshots(selected.id);
-    } catch {
-      setSnapshotError("回滚失败，当前版本可能已变化。");
+    } catch (error) {
+      setSnapshotError(error instanceof ApiError && error.status === 409
+        ? "回滚失败，当前版本已变化或存在待恢复内容。"
+        : "回滚失败，请检查本地书库后重试。");
+    } finally {
       setSnapshotLoading(false);
+      setNavigationBusy(false);
     }
   };
-  const rollbackDisabled = readOnly || !["clean", "saved"].includes(editor.status) || !editor.fileHash;
+  const rollbackDisabled = editor.readOnly || !["clean", "saved"].includes(editor.status) || !editor.fileHash;
 
   const refresh = useCallback(async () => {
     try {
@@ -234,7 +264,7 @@ export function Workbench({
         recoveryChapters={recoveryChapterCount}
         recoveryBody={editor.recoveryBody} message={editor.message} snapshots={snapshots}
         snapshotLoading={snapshotLoading} snapshotError={snapshotError} rollbackDisabled={rollbackDisabled}
-        readOnly={readOnly} extended={EXTENDED_ENTRIES_ENABLED}
+        readOnly={editor.readOnly}
         onClose={() => setRightOpen(false)} onRetry={editor.retry}
         onAdoptRecovery={() => void adoptRecovery()} onCreateSnapshot={createSnapshot}
         onRollbackSnapshot={(id) => void rollbackSnapshot(id)} onOpenExport={() => setExportOpen(true)}
@@ -246,7 +276,8 @@ export function Workbench({
     <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} project={project} chapters={chapters}
       defaultChapterId={selectedId} api={api} selectDirectory={onSelectDirectory} />
     <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} project={project} api={api}
-      selectDirectory={onSelectDirectory} />
+      selectDirectory={onSelectDirectory} prepareBackup={saveBeforeExternalAction}
+      onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
     <BiblePanel open={bibleOpen} onClose={() => setBibleOpen(false)} project={project} api={api}
       readOnly={readOnly} />
     <OutlinePanel open={outlineOpen} onClose={() => setOutlineOpen(false)} project={project} api={api}

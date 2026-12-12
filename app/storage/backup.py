@@ -19,6 +19,7 @@ from app.models import (
     ConflictError,
     ContractModel,
     FileState,
+    ProjectConfig,
     RestoreResult,
     WriteGrant,
 )
@@ -152,10 +153,11 @@ class BackupStore:
                 chain = _load_chain(backup_target, project_id, backup_id)
                 _restore_files(destination, chain, grant)
                 _verify_restored_files(destination, chain)
-                _validate_restored_project(destination, project_id)
+                config = _validate_restored_project(destination, project_id)
+                restored_project_id = _fork_project_identity(destination, config, grant)
                 _ensure_project_directories(destination, grant)
                 return RestoreResult(
-                    project_id=project_id,
+                    project_id=restored_project_id,
                     backup_id=backup_id,
                     destination=str(destination),
                     file_count=len(chain.files),
@@ -439,7 +441,7 @@ def _verify_restored_files(destination: Path, chain: _ValidatedChain) -> None:
                     raise ConflictError("Deleted backup entry was restored unexpectedly")
 
 
-def _validate_restored_project(destination: Path, project_id: UUID) -> None:
+def _validate_restored_project(destination: Path, project_id: UUID) -> ProjectConfig:
     config = ProjectRepository().load(destination)
     if config.project_id != project_id:
         raise AuthorizationError("Restored project ID does not match the active project")
@@ -447,6 +449,22 @@ def _validate_restored_project(destination: Path, project_id: UUID) -> None:
     provenance = ProvenanceRepository()
     for chapter in chapters:
         provenance.get(destination, chapter.metadata.id)
+    return config
+
+
+def _fork_project_identity(
+    destination: Path, config: ProjectConfig, grant: WriteGrant
+) -> UUID:
+    """Give the verified restore its own identity without touching the source root."""
+
+    restored_id = uuid4()
+    restored = config.model_copy(update={"project_id": restored_id})
+    payload = json.dumps(
+        restored.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2
+    ) + "\n"
+    path = PathGuard.resolve(destination, "project.json", grant)
+    AtomicFileWriter().write_text(path, payload, FileState.PRESENT, file_hash(path))
+    return restored_id
 
 
 def _ensure_project_directories(destination: Path, grant: WriteGrant) -> None:

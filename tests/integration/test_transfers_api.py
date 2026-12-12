@@ -442,10 +442,14 @@ def test_backup_idempotent_retry_returns_original_package(
     assert retry.json()["data"]["backupId"] == state["incremental"]["backupId"]
 
 
-def test_restore_complete_chain_returns_verified_new_directory(
+def test_restore_complete_chain_returns_openable_independent_project(
     client: TestClient, auth_headers: dict[str, str], tmp_path: Path
 ):
     state = build_backup_chain(client, auth_headers, tmp_path)
+    source_before = {
+        path.relative_to(state["projectRoot"]): path.read_bytes()
+        for path in state["projectRoot"].rglob("*") if path.is_file()
+    }
     destination = tmp_path / "新目录恢复"
     grant = issue_target_grant(
         client, state["headers"], state["project"]["projectId"],
@@ -455,13 +459,60 @@ def test_restore_complete_chain_returns_verified_new_directory(
         client, state["headers"], state["project"]["projectId"], state["target"],
         state["incremental"]["backupId"], destination, grant, "restore-complete",
     )
-    chapter_path = destination / state["chapter"]["relativePath"]
     assert restored.status_code == 201, restored.text
-    assert restored.json()["data"]["verified"] is True
-    assert "第二版" in chapter_path.read_text("utf-8")
+    result = restored.json()["data"]
+    restored_id = result["projectId"]
+    assert result["verified"] is True
+    assert restored_id != state["project"]["projectId"]
+    assert json.loads((destination / "project.json").read_text("utf-8"))["projectId"] == restored_id
+    assert read_manifest(state["target"], state["incremental"]["backupId"])["projectId"] == state["project"]["projectId"]
+    assert "第二版" in (destination / state["chapter"]["relativePath"]).read_text("utf-8")
     assert (destination / "08-素材" / "参考.bin").read_bytes() == b"\x00\x01asset"
     assert not (destination / ".index.db").exists()
-    assert (state["projectRoot"] / state["chapter"]["relativePath"]).is_file()
+
+    restored_project, restored_headers = open_project(client, auth_headers, destination)
+    assert restored_project["projectId"] == restored_id
+    chapters = client.get(f"/api/v1/projects/{restored_id}/chapters", headers=restored_headers)
+    assert chapters.status_code == 200, chapters.text
+    assert len(chapters.json()["data"]) == 1
+    detail = client.get(
+        f"/api/v1/projects/{restored_id}/chapters/{state['chapter']['id']}",
+        headers=restored_headers,
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["data"]["body"] == "第二版"
+
+    source_project, _ = open_project(client, auth_headers, state["projectRoot"])
+    assert source_project["projectId"] == state["project"]["projectId"]
+    assert all(
+        (state["projectRoot"] / relative).read_bytes() == content
+        for relative, content in source_before.items()
+    )
+
+
+def test_restore_idempotent_retry_keeps_forked_project_id(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    state = build_backup_chain(client, auth_headers, tmp_path)
+    destination = tmp_path / "幂等恢复"
+    grant = issue_target_grant(
+        client, state["headers"], state["project"]["projectId"],
+        GrantKind.RESTORE, destination,
+    )
+    first = post_restore(
+        client, state["headers"], state["project"]["projectId"], state["target"],
+        state["incremental"]["backupId"], destination, grant, "restore-fork-idempotent",
+    )
+    retry = post_restore(
+        client, state["headers"], state["project"]["projectId"], state["target"],
+        state["incremental"]["backupId"], destination, grant, "restore-fork-idempotent",
+    )
+    assert first.status_code == 201, first.text
+    assert retry.status_code == 201, retry.text
+    restored_id = first.json()["data"]["projectId"]
+    assert restored_id != state["project"]["projectId"]
+    assert retry.json()["data"]["projectId"] == restored_id
+    assert json.loads((destination / "project.json").read_text("utf-8"))["projectId"] == restored_id
 
 
 def test_backup_incremental_delete_restores_absent_file(

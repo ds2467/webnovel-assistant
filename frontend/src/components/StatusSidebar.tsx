@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { SaveStatus } from "../editor/useChapterEditor";
+import { RELEASE_SCOPE } from "../scope";
 import type { Snapshot } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { SnapshotPanel } from "./SnapshotPanel";
@@ -16,8 +17,6 @@ interface StatusSidebarProps {
   snapshotError?: string;
   rollbackDisabled: boolean;
   readOnly?: boolean;
-  /** Render extended entries (settings, outline, tools, snapshots, backup). */
-  extended: boolean;
   onClose: () => void;
   onRetry: () => void;
   onAdoptRecovery: () => void;
@@ -60,16 +59,16 @@ export function StatusSidebar(props: StatusSidebarProps) {
         <section className="border-t border-line px-5 py-5">
           <p className="section-kicker">版本与书库</p>
           <div className="mt-2 space-y-2">
-            {props.extended && props.onOpenBible && (
+            {RELEASE_SCOPE.bible && props.onOpenBible && (
               <ActiveAction icon="book" label="作品设定" detail="圣经单源" onClick={props.onOpenBible} />
             )}
-            {props.extended && props.onOpenOutline && (
+            {RELEASE_SCOPE.outline && props.onOpenOutline && (
               <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={props.onOpenOutline} />
             )}
-            {props.extended && props.onOpenTools && (
+            {RELEASE_SCOPE.tools && props.onOpenTools && (
               <ActiveAction icon="backup" label="数据与回看" detail="素材 · 摘要 · 伏笔 · 对比" onClick={props.onOpenTools} />
             )}
-            {props.extended && (
+            {RELEASE_SCOPE.snapshots && (
               <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
                 error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
                 readOnly={props.readOnly} onCreate={props.onCreateSnapshot} onRollback={props.onRollbackSnapshot} />
@@ -79,7 +78,7 @@ export function StatusSidebar(props: StatusSidebarProps) {
               elsewhere={Math.max(0, props.recoveryChapters - (props.status === "recovery" ? 1 : 0))}
               recoveryBody={props.recoveryBody} onAdopt={props.onAdoptRecovery} />
             <ActiveAction icon="export" label="导出 Markdown" detail="合并章节" onClick={props.onOpenExport} />
-            {props.extended && (props.onOpenBackup
+            {RELEASE_SCOPE.backups && (props.onOpenBackup
               ? <ActiveAction icon="backup" label="备份与恢复" detail="全量备份" onClick={props.onOpenBackup} />
               : <FutureAction icon="backup" label="备份与恢复" />)}
           </div>

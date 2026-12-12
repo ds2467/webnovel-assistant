@@ -7,7 +7,7 @@ interface OpenProjectProps {
   shell: ShellBridge;
   busy: boolean;
   error: string;
-  onOpen: (root: string, name: string) => Promise<void>;
+  onOpen: (root: string, name: string) => Promise<boolean>;
   projects?: ProjectSummary[];
 }
 

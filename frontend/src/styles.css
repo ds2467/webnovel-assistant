@@ -122,6 +122,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .opening-card h2 { @apply mt-3 font-manuscript text-[28px] font-medium tracking-wide; }
   .opening-card h2 + p { @apply mt-3 text-xs leading-6 text-muted; }
   .directory-field { @apply mt-2 flex h-14 w-full items-center gap-3 rounded-md border border-line bg-white/50 px-3 text-left text-xs text-muted transition hover:border-accent; }
+  .directory-field > svg { @apply h-5 w-5 shrink-0; }
   .directory-field > span:nth-child(2) { @apply min-w-0 flex-1 truncate; }
   .directory-action { @apply shrink-0 text-accent; }
   .fatal-screen { @apply flex min-h-screen flex-col items-center justify-center gap-5 bg-canvas px-8 text-center; }

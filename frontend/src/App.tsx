@@ -39,8 +39,8 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  const openProject = async (root: string, name: string) => {
-    if (!api) return;
+  const openProject = async (root: string, name: string): Promise<boolean> => {
+    if (!api) return false;
     setBusy(true);
     setError("");
     try {
@@ -48,8 +48,10 @@ export default function App() {
       const openedSession = await api.openSession(opened.projectId);
       setSession(openedSession);
       setProject(opened);
+      return true;
     } catch {
       setError("书库未能打开，请确认目录有效且具有写入权限。");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -67,5 +69,5 @@ export default function App() {
   if (!project) return <OpenProject shell={shell} busy={busy} error={error}
     onOpen={openProject} projects={projects} />;
   return <Workbench api={api} project={project} readOnly={session?.readOnly ?? false}
-    onRefreshSession={refreshSession} onSelectDirectory={() => shell.selectDirectory()} />;
+    onRefreshSession={refreshSession} onSelectDirectory={() => shell.selectDirectory()} onOpenProject={openProject} />;
 }

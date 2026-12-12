@@ -27,8 +27,14 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   } as unknown as WorkbenchApi;
 }
 
-function mount(api: WorkbenchApi, selectDirectory: () => Promise<string | null>) {
-  render(<BackupDialog open project={project} api={api} selectDirectory={selectDirectory} onClose={() => {}} />);
+function mount(
+  api: WorkbenchApi,
+  selectDirectory: () => Promise<string | null>,
+  prepareBackup: () => Promise<boolean> = vi.fn().mockResolvedValue(true),
+  onOpenRestored?: (destination: string) => Promise<boolean>,
+) {
+  render(<BackupDialog open project={project} api={api} selectDirectory={selectDirectory}
+    prepareBackup={prepareBackup} onOpenRestored={onOpenRestored} onClose={() => {}} />);
 }
 
 /** Click the primary submit button sharing a label with a tab button. */
@@ -39,9 +45,10 @@ async function clickPrimaryButton(name: string) {
   await userEvent.click(button);
 }
 
-it("test_创建备份_签发授权后成功写入目标目录", async () => {
+it("test_创建备份_保存后签发授权并成功写入目标目录", async () => {
   const api = fakeApi();
-  mount(api, vi.fn().mockResolvedValue("/bk"));
+  const prepareBackup = vi.fn().mockResolvedValue(true);
+  mount(api, vi.fn().mockResolvedValue("/bk"), prepareBackup);
 
   await userEvent.click(screen.getByText("点击选择备份存放目录…"));
   await waitFor(() => expect(screen.getByText("/bk")).toBeInTheDocument());
@@ -49,18 +56,34 @@ it("test_创建备份_签发授权后成功写入目标目录", async () => {
 
   await waitFor(() => expect(api.issueGrant).toHaveBeenCalledWith("project-1", "backup", "/bk"));
   await waitFor(() => expect(api.createBackup).toHaveBeenCalledWith("project-1", "/bk", "grant-token"));
+  expect(prepareBackup).toHaveBeenCalledTimes(1);
+  expect(prepareBackup.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.issueGrant).mock.invocationCallOrder[0]);
   expect(screen.getByText(/已创建备份/)).toBeInTheDocument();
   expect(screen.getByText(backup.backupId)).toBeInTheDocument();
   expect(screen.getByText(/仅同盘快照，不能抵御整盘故障/)).toBeInTheDocument();
   expect(screen.getByText(/磁盘故障 RPO 未达标/)).toBeInTheDocument();
 });
 
-it("test_恢复备份_列出备份后恢复到新目录成功", async () => {
+it("test_创建备份_保存失败时阻断授权与写入", async () => {
   const api = fakeApi();
+  mount(api, vi.fn().mockResolvedValue("/bk"), vi.fn().mockResolvedValue(false));
+
+  await userEvent.click(screen.getByText("点击选择备份存放目录…"));
+  await clickPrimaryButton("创建备份");
+
+  expect(await screen.findByText("当前章节尚未安全保存，未创建备份。")).toBeInTheDocument();
+  expect(api.issueGrant).not.toHaveBeenCalled();
+  expect(api.createBackup).not.toHaveBeenCalled();
+});
+
+it("test_恢复备份_恢复到新目录后可打开独立副本", async () => {
+  const api = fakeApi();
+  const prepareBackup = vi.fn().mockResolvedValue(true);
+  const onOpenRestored = vi.fn().mockResolvedValue(true);
   const selectDirectory = vi.fn()
     .mockResolvedValueOnce("/bk")
     .mockResolvedValueOnce("/restore-parent");
-  mount(api, selectDirectory);
+  mount(api, selectDirectory, prepareBackup, onOpenRestored);
 
   await userEvent.click(screen.getByRole("button", { name: "恢复备份" }));
   await userEvent.click(screen.getByText("点击选择备份所在目录…"));
@@ -79,6 +102,9 @@ it("test_恢复备份_列出备份后恢复到新目录成功", async () => {
     "project-1", "/bk", backup.backupId, destination, "grant-token",
   ));
   expect(screen.getByText(/已恢复 3 个文件/)).toBeInTheDocument();
+  expect(prepareBackup).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "打开恢复副本" }));
+  expect(onOpenRestored).toHaveBeenCalledWith("/out/恢复的书库");
 });
 
 it("test_恢复遇目录冲突_提示更换目录且不写入", async () => {

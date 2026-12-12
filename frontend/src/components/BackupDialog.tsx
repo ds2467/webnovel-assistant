@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import { joinPath, sanitizeFilename } from "../lib/path";
-import type { BackupResult, Project } from "../types";
+import type { BackupResult, Project, RestoreResult } from "../types";
 import { Icon } from "./Icon";
 
 type Mode = "create" | "restore";
@@ -13,6 +13,8 @@ interface BackupDialogProps {
   project: Project;
   api: WorkbenchApi;
   selectDirectory: () => Promise<string | null>;
+  prepareBackup: () => Promise<boolean>;
+  onOpenRestored?: (destination: string) => Promise<boolean>;
 }
 
 /** Format a backup timestamp as a compact local date and time. */
@@ -23,7 +25,7 @@ function formatBackupTime(iso: string): string {
 }
 
 /** Modal for creating full backups and restoring them into a brand-new directory. */
-export function BackupDialog({ open, onClose, project, api, selectDirectory }: BackupDialogProps) {
+export function BackupDialog({ open, onClose, project, api, selectDirectory, prepareBackup, onOpenRestored }: BackupDialogProps) {
   const [mode, setMode] = useState<Mode>("create");
   if (!open) return null;
   return (
@@ -44,16 +46,17 @@ export function BackupDialog({ open, onClose, project, api, selectDirectory }: B
           ))}
         </div>
         {mode === "create"
-          ? <CreateBackupPanel project={project} api={api} selectDirectory={selectDirectory} />
-          : <RestoreBackupPanel project={project} api={api} selectDirectory={selectDirectory} />}
+          ? <CreateBackupPanel project={project} api={api} selectDirectory={selectDirectory} prepareBackup={prepareBackup} />
+          : <RestoreBackupPanel project={project} api={api} selectDirectory={selectDirectory} onOpenRestored={onOpenRestored} />}
       </div>
     </div>
   );
 }
 
 /** Create a full backup into a user-selected target directory. */
-function CreateBackupPanel({ project, api, selectDirectory }: {
+function CreateBackupPanel({ project, api, selectDirectory, prepareBackup }: {
   project: Project; api: WorkbenchApi; selectDirectory: () => Promise<string | null>;
+  prepareBackup: () => Promise<boolean>;
 }) {
   const [target, setTarget] = useState("");
   const [result, setResult] = useState<BackupResult | null>(null);
@@ -70,6 +73,10 @@ function CreateBackupPanel({ project, api, selectDirectory }: {
     setBusy(true);
     setFeedback(null);
     try {
+      if (!await prepareBackup()) {
+        setFeedback({ tone: "error", text: "当前章节尚未安全保存，未创建备份。" });
+        return;
+      }
       const grant = await api.issueGrant(project.projectId, "backup", target);
       const backup = await api.createBackup(project.projectId, target, grant.token);
       setResult(backup);
@@ -90,6 +97,7 @@ function CreateBackupPanel({ project, api, selectDirectory }: {
         <span>{target || "点击选择备份存放目录…"}</span>
         <span className="directory-action">选择</span>
       </button>
+      <p className="mt-2 text-[10px] leading-4 text-muted">创建前会保存当前章节。备份包含已落盘的正文、配置、素材和恢复日志，不包含仍在输入法组词中的内容。</p>
       {result && (
         <p className="mt-3 text-[11px] leading-5 text-muted">
           备份编号：<span className="text-ink">{result.backupId}</span>
@@ -115,8 +123,9 @@ function CreateBackupPanel({ project, api, selectDirectory }: {
 }
 
 /** Pick a backup from a target directory and restore it into a new destination folder. */
-function RestoreBackupPanel({ project, api, selectDirectory }: {
+function RestoreBackupPanel({ project, api, selectDirectory, onOpenRestored }: {
   project: Project; api: WorkbenchApi; selectDirectory: () => Promise<string | null>;
+  onOpenRestored?: (destination: string) => Promise<boolean>;
 }) {
   const [target, setTarget] = useState("");
   const [backups, setBackups] = useState<BackupResult[]>([]);
@@ -125,10 +134,11 @@ function RestoreBackupPanel({ project, api, selectDirectory }: {
   const [folder, setFolder] = useState("恢复的书库");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [restoredResult, setRestoredResult] = useState<RestoreResult | null>(null);
 
   const pickTarget = async () => {
     const directory = await selectDirectory();
-    if (directory) { setTarget(directory); setBackups([]); setSelected(null); setFeedback(null); }
+    if (directory) { setTarget(directory); setBackups([]); setSelected(null); setFeedback(null); setRestoredResult(null); }
   };
 
   const loadBackups = async () => {
@@ -137,6 +147,7 @@ function RestoreBackupPanel({ project, api, selectDirectory }: {
     setFeedback(null);
     setBackups([]);
     setSelected(null);
+    setRestoredResult(null);
     try {
       const grant = await api.issueGrant(project.projectId, "restore", target);
       const list = await api.listBackups(project.projectId, target, grant.token);
@@ -151,7 +162,7 @@ function RestoreBackupPanel({ project, api, selectDirectory }: {
 
   const pickParent = async () => {
     const directory = await selectDirectory();
-    if (directory) setParent(directory);
+    if (directory) { setParent(directory); setRestoredResult(null); }
   };
 
   const runRestore = async () => {
@@ -160,13 +171,30 @@ function RestoreBackupPanel({ project, api, selectDirectory }: {
     const destination = joinPath(parent, sanitizeFilename(folder));
     setBusy(true);
     setFeedback(null);
+    setRestoredResult(null);
     try {
       const grant = await api.issueGrant(project.projectId, "restore", destination);
       const restored = await api.restoreBackup(project.projectId, target, selected, destination, grant.token);
+      setRestoredResult(restored);
       setFeedback({ tone: "success", text: `已恢复 ${restored.fileCount} 个文件到 ${restored.destination}（校验${restored.verified ? "通过" : "失败"}）。` });
     } catch (error) {
       const conflict = error instanceof ApiError && error.status === 409;
       setFeedback({ tone: "error", text: conflict ? "恢复目录已存在或备份无效，请更换新目录。" : "恢复失败，请确认备份完整且目录可写。" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openRestored = async () => {
+    if (!restoredResult || !onOpenRestored || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      if (!await onOpenRestored(restoredResult.destination)) {
+        setFeedback({ tone: "error", text: "恢复副本已生成，但当前章节未保存或副本未能打开。" });
+      }
+    } catch {
+      setFeedback({ tone: "error", text: "恢复副本已生成，但打开失败，请从打开作品页面重试。" });
     } finally {
       setBusy(false);
     }
@@ -186,7 +214,7 @@ function RestoreBackupPanel({ project, api, selectDirectory }: {
           {backups.map((backup) => (
             <label key={backup.backupId} className="chapter-pick">
               <input type="radio" name="backup" checked={selected === backup.backupId}
-                onChange={() => setSelected(backup.backupId)} />
+                onChange={() => { setSelected(backup.backupId); setRestoredResult(null); }} />
               <span className="min-w-0 flex-1 truncate">{backup.backupId}</span>
               <span className="text-[10px] text-muted">{formatBackupTime(backup.timestamp)} · {backup.fileCount} 文件</span>
             </label>
@@ -201,9 +229,12 @@ function RestoreBackupPanel({ project, api, selectDirectory }: {
       </button>
       <label className="form-label" htmlFor="restore-folder">新目录名</label>
       <input id="restore-folder" className="form-input" value={folder}
-        onChange={(event) => setFolder(sanitizeFilename(event.target.value))} />
+        onChange={(event) => { setFolder(sanitizeFilename(event.target.value)); setRestoredResult(null); }} />
       {feedback && <p className={`modal-feedback ${feedback.tone === "error" ? "is-error" : "is-success"}`}>{feedback.text}</p>}
       <div className="modal-actions">
+        {restoredResult && onOpenRestored && (
+          <button type="button" className="secondary-button" disabled={busy} onClick={openRestored}>打开恢复副本</button>
+        )}
         <button type="button" className="primary-button" disabled={busy} onClick={runRestore}>
           {busy ? "恢复中…" : "恢复备份"}
         </button>
