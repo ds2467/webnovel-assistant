@@ -165,6 +165,18 @@ class TransferService:
         self._remember_result(context.project_id, idempotency_key, fingerprint, result)
         return result
 
+    def list_backups(
+        self,
+        context: ProjectContext,
+        target: str,
+        one_time_grant: str,
+    ) -> list[BackupResult]:
+        """Authorize a target root with a restore grant, then list its backups."""
+
+        grant = self._projects.one_time_grant_for(context, one_time_grant, GrantKind.RESTORE)
+        authorized_target = PathGuard.resolve(Path(target), ".", grant)
+        return self._backups.list_backups(authorized_target, context.project_id)
+
     def _authorized_target(
         self, context: ProjectContext, destination: str, token: str
     ) -> Path:

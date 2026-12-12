@@ -1,0 +1,426 @@
+export interface Project {
+  projectId: string;
+  name: string;
+}
+
+export interface ProjectSummary extends Project {
+  root: string;
+  platform: "番茄" | "无";
+  schemaVersion: number;
+}
+
+export interface ChapterMetadata {
+  id: string;
+  title: string;
+  volume: string;
+  order: number;
+  wordCount: number;
+  status: "草稿" | "定稿";
+  lastAppliedSeq: number;
+  updatedAt: string;
+  hasRecoveryCandidate?: boolean;
+}
+
+export interface ChapterRecord {
+  id: string;
+  title: string;
+  volume: string;
+  body: string;
+  relativePath: string;
+  fileHash: string;
+  metadata: ChapterMetadata;
+}
+
+export interface SessionInfo {
+  projectId: string;
+  pageToken: string;
+  csrfToken: string;
+  readOnly: boolean;
+  readOnlyReasons: string[];
+  recoveryCandidates: number;
+}
+
+export interface TextOperation {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface ProvenanceOperation {
+  origin: "human";
+  start: number;
+  end: number;
+  newEnd: number;
+}
+
+export interface EditBatch {
+  baseFileHash: string;
+  editorRevision: number;
+  textOps: TextOperation[];
+  provenanceOps: ProvenanceOperation[];
+}
+
+export interface RecoveryReceipt {
+  seq: number;
+  requestHash: string;
+  resultSeq: number;
+  checksum: string;
+  editorRevision: number;
+}
+
+export interface SaveResult {
+  fileHash: string;
+  contentHash: string;
+  lastAppliedSeq: number;
+}
+
+export interface RecoveryCandidate {
+  chapterId: string;
+  body: string;
+  lastAppliedSeq: number;
+  baseFileHash: string;
+}
+
+export interface ShellBootstrap {
+  startupToken: string;
+  csrfToken: string;
+}
+
+export interface Snapshot {
+  snapshotId: string;
+  chapterId: string;
+  reason: string;
+  timestamp: string;
+  wordCount: number;
+  spanCount: number;
+  contentHash: string;
+  fileHash: string;
+  snapshotFile: string;
+}
+
+export interface GrantToken {
+  token: string;
+}
+
+export interface ExportResult {
+  path: string;
+  fileHash: string;
+  wordCount: number;
+  chapterIds: string[];
+}
+
+export interface BackupResult {
+  backupId: string;
+  baseBackupId: string | null;
+  projectId: string;
+  kind: "full" | "incremental";
+  timestamp: string;
+  target: string;
+  manifestPath: string;
+  fileCount: number;
+  faultDomain: "same-volume" | "unverified";
+  independentFaultDomain: boolean;
+  rpoVerified: boolean;
+}
+
+export interface RestoreResult {
+  projectId: string;
+  backupId: string;
+  destination: string;
+  fileCount: number;
+  totalBytes: number;
+  verified: boolean;
+}
+
+// S1: bible single-source setting domain
+export type SettingEntryType =
+  | "worldview"
+  | "storyline"
+  | "ending"
+  | "character"
+  | "relationship"
+  | "timeline"
+  | "rule";
+
+export interface SettingEntry {
+  id: string;
+  type: SettingEntryType;
+  name: string;
+  aliases: string[];
+  fields: Record<string, string>;
+  refs: string[];
+  body: string;
+}
+
+export interface BibleDocumentResponse {
+  entries: SettingEntry[];
+  sourceHash: string;
+}
+
+export interface DerivativeInfo {
+  path: string;
+  kind: string;
+  sourceHash: string;
+  stale: boolean;
+}
+
+export interface HealthIssue {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  entryId: string | null;
+}
+
+export interface HealthReport {
+  issues: HealthIssue[];
+}
+
+export interface SettingEntryInput {
+  type: SettingEntryType;
+  name: string;
+  aliases?: string[];
+  fields?: Record<string, string>;
+  refs?: string[];
+  body?: string;
+}
+
+// S1: outline & chapter-card domain
+export interface OutlineChapter {
+  title: string;
+  summary: string;
+}
+
+export interface OutlineVolume {
+  title: string;
+  summary: string;
+  chapters: OutlineChapter[];
+}
+
+export interface OutlineDocument {
+  volumes: OutlineVolume[];
+}
+
+export type ChapterCardStatus = "规划中" | "写作中" | "已完成";
+
+export interface ChapterCard {
+  chapterId: string;
+  goal: string;
+  pov: string;
+  characters: string[];
+  location: string[];
+  dateInStory: string;
+  foreshadowIds: string[];
+  emotion: string;
+  conflict: string;
+  status: ChapterCardStatus;
+  updatedAt: string | null;
+  summary: string;
+}
+
+export interface ChapterCardInput {
+  goal?: string;
+  pov?: string;
+  characters?: string[];
+  location?: string[];
+  dateInStory?: string;
+  foreshadowIds?: string[];
+  emotion?: string;
+  conflict?: string;
+  status?: ChapterCardStatus;
+  summary?: string;
+}
+
+// S1: materials and rebuildable search
+export interface MaterialRecord {
+  id: string;
+  title: string;
+  path: string;
+  tags: string[];
+  contentHash: string;
+  updatedAt: string;
+}
+
+export interface MaterialView extends MaterialRecord {
+  body: string;
+  fileHash: string;
+}
+
+export interface MaterialInput {
+  title: string;
+  tags: string[];
+  body: string;
+}
+
+export interface MaterialWriteResult {
+  material: MaterialView;
+  indexUpdated: boolean;
+}
+
+export interface MaterialDeleteResult {
+  materialId: string;
+  indexUpdated: boolean;
+}
+
+export interface NameMatch {
+  settingId: string;
+  entryType: SettingEntryType;
+  name: string;
+  matchedTerms: string[];
+  count: number;
+}
+
+export interface SearchResult {
+  kind: "chapter" | "material" | "setting";
+  resourceId: string;
+  title: string;
+  volume: string;
+  snippet: string;
+  score: number;
+  contentHash: string;
+}
+
+export interface SearchIndexStatus {
+  documentCount: number;
+  rebuiltAt: string;
+}
+
+// S1: summaries
+export type SummaryKind = "chapter" | "volume" | "book";
+
+export interface SummaryItem {
+  summaryId: string;
+  kind: SummaryKind;
+  parentId: string;
+  text: string;
+  sourceHashes: Record<string, string>;
+  origin: "local" | "semantic" | "manual";
+  updatedAt: string;
+}
+
+export interface SummaryCandidate {
+  candidateId: string;
+  targetSummaryId: string;
+  kind: SummaryKind;
+  parentId: string;
+  text: string;
+  sourceHashes: Record<string, string>;
+  createdAt: string;
+}
+
+export interface SummaryView {
+  item: SummaryItem;
+  stale: boolean;
+  currentSourceHashes: Record<string, string>;
+  candidates: SummaryCandidate[];
+}
+
+export interface SummaryWriteResult {
+  item: SummaryItem;
+  stale: boolean;
+  candidate: SummaryCandidate | null;
+}
+
+export interface SummaryGenerateOptions {
+  maxSentences?: number;
+  maxChars?: number;
+}
+
+// S1: foreshadow ledger
+export interface ForeshadowEntry {
+  id: string;
+  type: string;
+  plantedChapterId: string;
+  plantedExcerpt: string;
+  entityRefs: string[];
+  expectedVolume: string;
+  expectedChapterStart: number | null;
+  expectedChapterEnd: number | null;
+  importance: "高" | "中" | "低";
+  status: "未回收" | "已回收" | "已废弃";
+  resolvedChapterId: string | null;
+  notes: string;
+}
+
+export interface ForeshadowView {
+  entry: ForeshadowEntry;
+  plantedParagraph: number | null;
+  due: boolean;
+}
+
+export interface ForeshadowInput {
+  type: string;
+  plantedChapterId: string;
+  plantedExcerpt: string;
+  entityRefs?: string[];
+  expectedVolume?: string;
+  expectedChapterStart?: number | null;
+  expectedChapterEnd?: number | null;
+  importance?: "高" | "中" | "低";
+  notes?: string;
+}
+
+// S1: minimal consistency
+export interface ConsistencyIssue {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  chapterId: string | null;
+  entityId: string | null;
+  quote: string;
+}
+
+export interface ConsistencyReport {
+  chapterId: string | null;
+  sourceHashes: Record<string, string>;
+  generatedAt: string;
+  mode: "rules";
+  checkedChapterCount: number;
+  issues: ConsistencyIssue[];
+}
+
+// S1: read-only comparisons
+export interface InlineDiff {
+  op: "equal" | "insert" | "delete" | "replace";
+  leftStart: number;
+  leftEnd: number;
+  rightStart: number;
+  rightEnd: number;
+  leftText: string;
+  rightText: string;
+}
+
+export interface SentenceDiff extends Omit<InlineDiff, "op"> {
+  op: InlineDiff["op"];
+  inline: InlineDiff[];
+}
+
+export interface ParagraphDiff extends Omit<InlineDiff, "op" | "leftText" | "rightText"> {
+  op: InlineDiff["op"];
+  leftText: string;
+  rightText: string;
+  sentences: SentenceDiff[];
+}
+
+export interface ComparisonSide {
+  source: "snapshot" | "current";
+  snapshotId: string | null;
+  label: string;
+  contentHash: string;
+  fileHash: string;
+  wordCount: number;
+}
+
+export interface ComparisonStats {
+  equalParagraphs: number;
+  addedParagraphs: number;
+  deletedParagraphs: number;
+  changedParagraphs: number;
+}
+
+export interface VersionComparison {
+  chapterId: string;
+  left: ComparisonSide;
+  right: ComparisonSide;
+  operations: ParagraphDiff[];
+  stats: ComparisonStats;
+}

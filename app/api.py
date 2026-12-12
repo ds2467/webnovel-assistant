@@ -1,11 +1,14 @@
 """Minimal S0 HTTP API with local authentication and safe error responses."""
 
 import hmac
+from pathlib import Path
 from uuid import UUID
 
-from fastapi import FastAPI, Request
+from typing import Literal
+
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 from starlette import status
@@ -13,16 +16,38 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.models import (
     AuthenticationError,
+    BackupLookupRequest,
     BackupRequest,
     BackupRestoreRequest,
+    ChapterCardUpsertRequest,
     ChapterCreateRequest,
+    ChapterDeleteRequest,
     ChapterRecord,
+    ChapterUpdateRequest,
     ConfirmationRequest,
+    ConsistencyCheckRequest,
     EditBatch,
     ExportRequest,
+    ForeshadowCreateRequest,
+    ForeshadowResolutionRequest,
+    ForeshadowUpdateRequest,
+    GrantIssueRequest,
+    GrantKind,
+    GrantToken,
+    HealthReport,
+    MaterialCreateRequest,
+    MaterialUpdateRequest,
+    NameMatchRequest,
+    OutlineUpdateRequest,
     ProjectCreateRequest,
     RollbackRequest,
+    SettingEntryCreateRequest,
+    SettingEntryDeleteRequest,
+    SettingEntryUpdateRequest,
     SnapshotRequest,
+    SummaryCandidateAdoptionRequest,
+    SummaryGenerateRequest,
+    SummaryManualUpdateRequest,
     WorkbenchError,
 )
 
@@ -80,11 +105,13 @@ def parse_project_id(value: str) -> UUID:
         raise WorkbenchError("VALIDATION_FAILED", "Invalid project ID", 400) from exc
 
 
-def project_context(request: Request, project_id: str):
-    """Bind the route project, page token, and server-side project context."""
+def project_context(request: Request, project_id: str, write: bool = False):
+    """Bind project credentials and enforce the server-side read-only gate."""
 
     token = request.headers.get("X-Page-Token", "")
-    return request.app.state.project_service.context_for(parse_project_id(project_id), token)
+    return request.app.state.project_service.context_for(
+        parse_project_id(project_id), token, write=write
+    )
 
 
 def required_header(request: Request, name: str) -> str:
@@ -99,6 +126,11 @@ def required_header(request: Request, name: str) -> str:
 def register_routes(app: FastAPI) -> None:
     """Register only the currently implemented S0 routes."""
 
+    @app.get("/api/v1/projects")
+    def list_projects(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.project_service.list_projects())
+
     @app.post("/api/v1/projects", status_code=201)
     def create_project(payload: ProjectCreateRequest, request: Request):
         require_write(request)
@@ -112,16 +144,35 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/api/v1/projects/{project_id}/sessions", status_code=201)
     def open_session(project_id: str, request: Request):
         require_write(request)
-        session = request.app.state.project_service.open_session(
+        session = request.app.state.workspace_service.open_session(
             parse_project_id(project_id),
             request.app.state.csrf_token,
         )
         return success(session, 201)
 
+    @app.post("/api/v1/projects/{project_id}/grants", status_code=201)
+    def issue_grant(project_id: str, payload: GrantIssueRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id)
+        token = request.app.state.project_service.issue_one_time_grant(
+            context,
+            GrantKind(payload.kind),
+            Path(payload.root),
+        )
+        return success(GrantToken(token=token), 201)
+
+    @app.delete("/api/v1/projects/{project_id}/grants", status_code=204)
+    def revoke_grant(project_id: str, payload: GrantToken, request: Request):
+        require_write(request)
+        required_header(request, "Idempotency-Key")
+        context = project_context(request, project_id)
+        request.app.state.project_service.revoke_one_time_grant(context, payload.token)
+        return Response(status_code=204)
+
     @app.post("/api/v1/projects/{project_id}/chapters", status_code=201)
     def create_chapter(project_id: str, payload: ChapterCreateRequest, request: Request):
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         record = request.app.state.chapter_service.create_chapter(
             context,
             payload.title,
@@ -130,6 +181,20 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(_chapter_view(record), 201)
 
+    @app.get("/api/v1/projects/{project_id}/chapters")
+    def list_chapters(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        records = request.app.state.chapter_service.list_chapters(context)
+        flagged = request.app.state.chapter_service.chapters_with_recovery(context, records)
+        return success([
+            {
+                **record.metadata.model_dump(mode="json", by_alias=True),
+                "hasRecoveryCandidate": record.metadata.id in flagged,
+            }
+            for record in records
+        ])
+
     @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}")
     def get_chapter(project_id: str, chapter_id: str, request: Request):
         require_startup_token(request)
@@ -137,10 +202,40 @@ def register_routes(app: FastAPI) -> None:
         record = request.app.state.chapter_service.get_chapter(context, chapter_id)
         return success(_chapter_view(record))
 
+    @app.patch("/api/v1/projects/{project_id}/chapters/{chapter_id}")
+    def rename_chapter(
+        project_id: str, chapter_id: str, payload: ChapterUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        record = request.app.state.chapter_service.rename_chapter(
+            context,
+            chapter_id,
+            payload.title,
+            required_header(request, "If-Match"),
+            required_header(request, "Idempotency-Key"),
+        )
+        return success(_chapter_view(record))
+
+    @app.delete("/api/v1/projects/{project_id}/chapters/{chapter_id}", status_code=204)
+    def delete_chapter(
+        project_id: str, chapter_id: str, payload: ChapterDeleteRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        request.app.state.chapter_service.delete_chapter(
+            context,
+            chapter_id,
+            required_header(request, "If-Match"),
+            payload.confirmation,
+            required_header(request, "Idempotency-Key"),
+        )
+        return Response(status_code=204)
+
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/edits", status_code=201)
     def append_edit(project_id: str, chapter_id: str, payload: EditBatch, request: Request):
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         if required_header(request, "If-Match") != payload.base_file_hash:
             raise WorkbenchError("VALIDATION_FAILED", "If-Match must equal baseFileHash", 400)
         receipt = request.app.state.chapter_service.append_edit(
@@ -154,7 +249,7 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/saves")
     def save_chapter(project_id: str, chapter_id: str, payload: EmptyRequest, request: Request):
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         result = request.app.state.chapter_service.save_chapter(
             context,
             chapter_id,
@@ -186,7 +281,30 @@ def register_routes(app: FastAPI) -> None:
             payload.confirmation,
             required_header(request, "Idempotency-Key"),
         )
+        request.app.state.workspace_service.refresh_access(context)
         return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}/comparisons")
+    def compare_versions(
+        project_id: str,
+        chapter_id: str,
+        request: Request,
+        left_snapshot_id: str = Query(alias="leftSnapshotId", min_length=1),
+        right_snapshot_id: str | None = Query(default=None, alias="rightSnapshotId", min_length=1),
+    ):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        result = request.app.state.version_service.compare(
+            context, chapter_id, left_snapshot_id, right_snapshot_id
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}/snapshots")
+    def list_snapshots(project_id: str, chapter_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        snapshots = request.app.state.version_service.list_snapshots(context, chapter_id)
+        return success(snapshots)
 
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/snapshots", status_code=201)
     def create_snapshot(
@@ -196,7 +314,7 @@ def register_routes(app: FastAPI) -> None:
         request: Request,
     ):
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         snapshot = request.app.state.version_service.create_snapshot(
             context,
             chapter_id,
@@ -208,7 +326,7 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/api/v1/projects/{project_id}/snapshot-rollbacks")
     def rollback_snapshot(project_id: str, payload: RollbackRequest, request: Request):
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         result = request.app.state.version_service.rollback(
             context,
             payload.snapshot_id,
@@ -259,6 +377,356 @@ def register_routes(app: FastAPI) -> None:
             required_header(request, "Idempotency-Key"),
         )
         return success(result, 201)
+
+    @app.post("/api/v1/projects/{project_id}/backup-lookups")
+    def list_backups(project_id: str, payload: BackupLookupRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.transfer_service.list_backups(
+            context,
+            payload.target,
+            payload.one_time_grant,
+        )
+        return success(result)
+
+    # --- S1: bible single-source setting domain (#3, #4, #6) ---
+
+    @app.get("/api/v1/projects/{project_id}/bible")
+    def get_bible(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.setting_service.get_bible(context))
+
+    @app.post("/api/v1/projects/{project_id}/bible/entries", status_code=201)
+    def create_bible_entry(
+        project_id: str, payload: SettingEntryCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.setting_service.create_entry(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.patch("/api/v1/projects/{project_id}/bible/entries/{entry_id}")
+    def update_bible_entry(
+        project_id: str, entry_id: str, payload: SettingEntryUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.setting_service.update_entry(
+            context, entry_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.delete("/api/v1/projects/{project_id}/bible/entries/{entry_id}")
+    def delete_bible_entry(
+        project_id: str, entry_id: str, payload: SettingEntryDeleteRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.setting_service.delete_entry(
+            context, entry_id, payload.confirmation, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/settings/derivatives")
+    def get_derivatives(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.setting_service.get_derivatives(context))
+
+    @app.post("/api/v1/projects/{project_id}/settings/regenerate")
+    def regenerate_derivatives(project_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.setting_service.regenerate_derivatives(
+            context, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    # --- S1: materials, name dictionary, and rebuildable search (#11) ---
+
+    @app.get("/api/v1/projects/{project_id}/materials")
+    def list_materials(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.search_service.list_materials(context))
+
+    @app.post("/api/v1/projects/{project_id}/materials", status_code=201)
+    def create_material(project_id: str, payload: MaterialCreateRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.search_service.create_material(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.get("/api/v1/projects/{project_id}/materials/{material_id}")
+    def get_material(project_id: str, material_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.search_service.get_material(context, material_id))
+
+    @app.patch("/api/v1/projects/{project_id}/materials/{material_id}")
+    def update_material(
+        project_id: str, material_id: str, payload: MaterialUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.search_service.update_material(
+            context, material_id, payload, required_header(request, "If-Match"),
+            required_header(request, "Idempotency-Key"),
+        )
+        return success(result)
+
+    @app.delete("/api/v1/projects/{project_id}/materials/{material_id}")
+    def delete_material(
+        project_id: str, material_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.search_service.delete_material(
+            context, material_id, required_header(request, "If-Match"), payload.confirmation,
+            required_header(request, "Idempotency-Key"),
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/search")
+    def search_project(
+        project_id: str,
+        request: Request,
+        query: str = Query(min_length=1, max_length=200),
+        kind: Literal["chapter", "material", "setting"] | None = None,
+        volume: str | None = Query(default=None, max_length=100),
+        limit: int = Query(default=20, ge=1, le=50),
+    ):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.search_service.search(context, query, kind, volume, limit))
+
+    @app.post("/api/v1/projects/{project_id}/search/index-rebuilds")
+    def rebuild_search_index(project_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.search_service.rebuild_index(
+            context, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/name-matches")
+    def match_names(project_id: str, payload: NameMatchRequest, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.search_service.match_names(context, payload.text))
+
+    # --- S1: local extractive summaries and review (#24) ---
+
+    @app.get("/api/v1/projects/{project_id}/summaries")
+    def list_summaries(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.summary_service.list_summaries(context))
+
+    @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/summary-generations")
+    def generate_chapter_summary(
+        project_id: str, chapter_id: str, payload: SummaryGenerateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.summary_service.generate(
+            context, "chapter", chapter_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/volumes/{volume}/summary-generations")
+    def generate_volume_summary(
+        project_id: str, volume: str, payload: SummaryGenerateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.summary_service.generate(
+            context, "volume", volume, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/book/summary-generations")
+    def generate_book_summary(
+        project_id: str, payload: SummaryGenerateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.summary_service.generate(
+            context, "book", str(context.project_id), payload,
+            required_header(request, "Idempotency-Key"),
+        )
+        return success(result)
+
+    @app.patch("/api/v1/projects/{project_id}/summaries/{summary_id}")
+    def update_manual_summary(
+        project_id: str, summary_id: str, payload: SummaryManualUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.summary_service.update_manual(
+            context, summary_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/summary-candidates/{candidate_id}/adoptions")
+    def adopt_summary_candidate(
+        project_id: str,
+        candidate_id: str,
+        payload: SummaryCandidateAdoptionRequest,
+        request: Request,
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.summary_service.adopt_candidate(
+            context, candidate_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    # --- S1: foreshadow ledger and resolution reminders (#16) ---
+
+    @app.get("/api/v1/projects/{project_id}/foreshadows")
+    def list_foreshadows(
+        project_id: str,
+        request: Request,
+        current_chapter_id: str | None = Query(default=None, alias="currentChapterId"),
+    ):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.foreshadow_service.list(context, current_chapter_id))
+
+    @app.post("/api/v1/projects/{project_id}/foreshadows", status_code=201)
+    def create_foreshadow(
+        project_id: str, payload: ForeshadowCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.foreshadow_service.create(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.get("/api/v1/projects/{project_id}/foreshadow-reminders/{chapter_id}")
+    def foreshadow_reminders(project_id: str, chapter_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.foreshadow_service.due_reminders(context, chapter_id))
+
+    @app.patch("/api/v1/projects/{project_id}/foreshadows/{foreshadow_id}")
+    def update_foreshadow(
+        project_id: str, foreshadow_id: str, payload: ForeshadowUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.foreshadow_service.update(
+            context, foreshadow_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/foreshadows/{foreshadow_id}/resolution")
+    def resolve_foreshadow(
+        project_id: str,
+        foreshadow_id: str,
+        payload: ForeshadowResolutionRequest,
+        request: Request,
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.foreshadow_service.resolve(
+            context, foreshadow_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.delete("/api/v1/projects/{project_id}/foreshadows/{foreshadow_id}")
+    def delete_foreshadow(
+        project_id: str, foreshadow_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.foreshadow_service.delete(
+            context, foreshadow_id, payload.confirmation, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    # --- S1: minimal deterministic consistency checks (#10-min) ---
+
+    @app.post("/api/v1/projects/{project_id}/consistency-checks")
+    def check_consistency(
+        project_id: str, payload: ConsistencyCheckRequest, request: Request
+    ):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        result = request.app.state.consistency_service.check(context, payload.chapter_id)
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/health")
+    def get_health(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        report = request.app.state.setting_service.health_check(context)
+        extra = request.app.state.outline_service.health_issues(context)
+        search = request.app.state.search_service.health_issues(context)
+        summaries = request.app.state.summary_service.health_issues(context)
+        foreshadows = request.app.state.foreshadow_service.health_issues(context)
+        consistency = request.app.state.consistency_service.health_issues(context)
+        return success(HealthReport(
+            issues=[*report.issues, *extra, *search, *summaries, *foreshadows, *consistency]
+        ))
+
+    # --- S1: outline & chapter-card domain (#5) ---
+
+    @app.get("/api/v1/projects/{project_id}/outline")
+    def get_outline(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.outline_service.get_outline(context))
+
+    @app.patch("/api/v1/projects/{project_id}/outline")
+    def update_outline(project_id: str, payload: OutlineUpdateRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.outline_service.update_outline(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/cards")
+    def list_cards(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.outline_service.list_cards(context))
+
+    @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}/card")
+    def get_card(project_id: str, chapter_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.outline_service.get_card(context, chapter_id))
+
+    @app.patch("/api/v1/projects/{project_id}/chapters/{chapter_id}/card")
+    def upsert_card(
+        project_id: str, chapter_id: str, payload: ChapterCardUpsertRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.outline_service.upsert_card(
+            context, chapter_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.delete("/api/v1/projects/{project_id}/chapters/{chapter_id}/card")
+    def delete_card(
+        project_id: str, chapter_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.outline_service.delete_card(
+            context, chapter_id, payload.confirmation, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
 
 
 def _chapter_view(record: ChapterRecord) -> dict:

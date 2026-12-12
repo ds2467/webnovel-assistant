@@ -1,0 +1,141 @@
+import { useState } from "react";
+import type { SaveStatus } from "../editor/useChapterEditor";
+import type { Snapshot } from "../types";
+import { Icon, type IconName } from "./Icon";
+import { SnapshotPanel } from "./SnapshotPanel";
+
+interface StatusSidebarProps {
+  status: SaveStatus;
+  recoveryCount: number;
+  /** Chapters across the project that still hold recovery candidates. */
+  recoveryChapters: number;
+  recoveryBody: string;
+  message: string;
+  snapshots: Snapshot[];
+  snapshotLoading: boolean;
+  snapshotError?: string;
+  rollbackDisabled: boolean;
+  readOnly?: boolean;
+  /** Render extended entries (settings, outline, tools, snapshots, backup). */
+  extended: boolean;
+  onClose: () => void;
+  onRetry: () => void;
+  onAdoptRecovery: () => void;
+  onCreateSnapshot: (reason: string) => void;
+  onRollbackSnapshot: (snapshotId: string) => void;
+  onOpenExport: () => void;
+  onOpenBackup?: () => void;
+  onOpenBible?: () => void;
+  onOpenOutline?: () => void;
+  onOpenTools?: () => void;
+}
+
+const statusText: Record<SaveStatus, string> = {
+  loading: "正在读取章节", clean: "正文已保存", pending: "正在记录编辑",
+  dirty: "恢复日志已记录", saving: "正在保存正文", saved: "正文已保存",
+  offline: "本地连接中断", conflict: "检测到版本冲突",
+  recovery: "存在待恢复版本", error: "写入尚未完成",
+};
+
+/** Explain durable state and keep unavailable S1 actions visibly disabled. */
+export function StatusSidebar(props: StatusSidebarProps) {
+  const warning = ["offline", "conflict", "recovery", "error"].includes(props.status);
+  return (
+    <aside className="status-sidebar" aria-label="章节状态">
+      <div className="status-inner">
+        <div className="sidebar-heading"><span>本章状态</span>
+          <button type="button" className="icon-button" onClick={props.onClose} aria-label="收起状态栏">
+            <Icon name="close" className="h-4 w-4" /></button></div>
+        <section className="px-5 py-6">
+          <div className={`save-state ${warning ? "is-warning" : ""}`}>
+            <span className="state-icon"><Icon name={warning ? "alert" : "check"} /></span>
+            <div><h2>{statusText[props.status]}</h2>
+              <p>{props.message || stateDescription(props.status)}</p></div>
+          </div>
+          {props.status === "offline" && <button type="button" className="secondary-button mt-5 w-full" onClick={props.onRetry}>
+            <Icon name="retry" className="h-4 w-4" />重试本地连接</button>}
+          <div className="recovery-indicator"><span className={warning ? "bg-accent" : "bg-[#6e8973]"} />
+            {warning ? "自动写入保护已启用" : "恢复日志与 Markdown 存储正常"}</div>
+        </section>
+        <section className="border-t border-line px-5 py-5">
+          <p className="section-kicker">版本与书库</p>
+          <div className="mt-2 space-y-2">
+            {props.extended && props.onOpenBible && (
+              <ActiveAction icon="book" label="作品设定" detail="圣经单源" onClick={props.onOpenBible} />
+            )}
+            {props.extended && props.onOpenOutline && (
+              <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={props.onOpenOutline} />
+            )}
+            {props.extended && props.onOpenTools && (
+              <ActiveAction icon="backup" label="数据与回看" detail="素材 · 摘要 · 伏笔 · 对比" onClick={props.onOpenTools} />
+            )}
+            {props.extended && (
+              <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
+                error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
+                readOnly={props.readOnly} onCreate={props.onCreateSnapshot} onRollback={props.onRollbackSnapshot} />
+            )}
+            <RecoveryAction enabled={props.status === "recovery"}
+              detail={props.recoveryCount ? `${props.recoveryCount} 个候选` : undefined}
+              elsewhere={Math.max(0, props.recoveryChapters - (props.status === "recovery" ? 1 : 0))}
+              recoveryBody={props.recoveryBody} onAdopt={props.onAdoptRecovery} />
+            <ActiveAction icon="export" label="导出 Markdown" detail="合并章节" onClick={props.onOpenExport} />
+            {props.extended && (props.onOpenBackup
+              ? <ActiveAction icon="backup" label="备份与恢复" detail="全量备份" onClick={props.onOpenBackup} />
+              : <FutureAction icon="backup" label="备份与恢复" />)}
+          </div>
+        </section>
+        <div className="mt-auto px-5 pb-6">
+          <div className="shortcut-note"><p><kbd>Ctrl</kbd><span>+</span><kbd>S</kbd><span>立即保存</span></p>
+            <p>失焦保存 · 30 秒空闲自动保存</p></div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function FutureAction({ icon, label, detail }: { icon: IconName; label: string; detail?: string }) {
+  return <button type="button" disabled className="future-action" title="下一阶段开放">
+    <Icon name={icon} /><span>{label}{detail && <small>{detail}</small>}</span><em>下一阶段开放</em></button>;
+}
+
+/** An enabled future-style action that opens a workflow dialog. */
+function ActiveAction({ icon, label, detail, onClick }: {
+  icon: IconName; label: string; detail?: string; onClick: () => void;
+}) {
+  return <button type="button" className="future-action is-active" onClick={onClick}>
+    <Icon name={icon} /><span>{label}{detail && <small>{detail}</small>}</span><em>点击操作</em></button>;
+}
+
+/** Offer recovery adoption only when a candidate exists, with explicit confirmation. */
+function RecoveryAction({
+  enabled, detail, elsewhere, recoveryBody, onAdopt,
+}: {
+  enabled: boolean; detail?: string; elsewhere: number; recoveryBody: string; onAdopt: () => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  if (!enabled) {
+    return <button type="button" disabled className="future-action"
+      title={elsewhere ? "候选位于其他章节，请选择左侧标有「待恢复」的章节" : "存在待恢复版本时可用"}>
+      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span>
+      <em>{elsewhere ? `其他章节 ${elsewhere} 个待恢复` : "暂无待恢复"}</em></button>;
+  }
+  if (!confirming) {
+    return <button type="button" className="future-action is-active" onClick={() => setConfirming(true)}>
+      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span><em>点击查看</em></button>;
+  }
+  return <div className="recovery-confirm">
+    <p>将用待恢复版本覆盖当前正文，此操作写入书库后不可撤销。</p>
+    {recoveryBody && <pre className="recovery-preview">{recoveryBody.slice(0, 160)}{recoveryBody.length > 160 ? "…" : ""}</pre>}
+    <div className="flex gap-2">
+      <button type="button" className="primary-button flex-1" onClick={onAdopt}>确认接管</button>
+      <button type="button" className="secondary-button" onClick={() => setConfirming(false)}>取消</button>
+    </div>
+  </div>;
+}
+
+function stateDescription(status: SaveStatus): string {
+  if (status === "dirty") return "编辑已持久化，保存后更新 Markdown。";
+  if (status === "recovery") return "为避免覆盖，当前正文已设为只读。";
+  if (status === "pending" || status === "saving") return "请稍候，正在确认本地写入。";
+  return "所有已确认修改均已写入本地书库。";
+}

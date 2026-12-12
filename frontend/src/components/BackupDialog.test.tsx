@@ -1,0 +1,102 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+import { ApiError, type WorkbenchApi } from "../api/client";
+import type { BackupResult, Project } from "../types";
+import { BackupDialog } from "./BackupDialog";
+
+const project: Project = { projectId: "project-1", name: "雾都余烬" };
+const backup: BackupResult = {
+  backupId: "backup-0123456789abcdef0123456789abcdef",
+  baseBackupId: null, projectId: "project-1", kind: "full",
+  timestamp: "2026-01-01T00:00:00Z", target: "/bk",
+  manifestPath: "/bk/backup-x/backup-manifest.json", fileCount: 3,
+  faultDomain: "same-volume", independentFaultDomain: false, rpoVerified: false,
+};
+
+function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
+  return {
+    issueGrant: vi.fn().mockResolvedValue({ token: "grant-token" }),
+    createBackup: vi.fn().mockResolvedValue(backup),
+    listBackups: vi.fn().mockResolvedValue([backup]),
+    restoreBackup: vi.fn().mockResolvedValue({
+      projectId: "project-1", backupId: backup.backupId, destination: "/out/恢复的书库",
+      fileCount: 3, totalBytes: 100, verified: true,
+    }),
+    ...overrides,
+  } as unknown as WorkbenchApi;
+}
+
+function mount(api: WorkbenchApi, selectDirectory: () => Promise<string | null>) {
+  render(<BackupDialog open project={project} api={api} selectDirectory={selectDirectory} onClose={() => {}} />);
+}
+
+/** Click the primary submit button sharing a label with a tab button. */
+async function clickPrimaryButton(name: string) {
+  const button = screen.getAllByRole("button", { name })
+    .find((element) => element.className.includes("primary-button"));
+  if (!button) throw new Error(`primary button "${name}" not found`);
+  await userEvent.click(button);
+}
+
+it("test_创建备份_签发授权后成功写入目标目录", async () => {
+  const api = fakeApi();
+  mount(api, vi.fn().mockResolvedValue("/bk"));
+
+  await userEvent.click(screen.getByText("点击选择备份存放目录…"));
+  await waitFor(() => expect(screen.getByText("/bk")).toBeInTheDocument());
+  await clickPrimaryButton("创建备份");
+
+  await waitFor(() => expect(api.issueGrant).toHaveBeenCalledWith("project-1", "backup", "/bk"));
+  await waitFor(() => expect(api.createBackup).toHaveBeenCalledWith("project-1", "/bk", "grant-token"));
+  expect(screen.getByText(/已创建备份/)).toBeInTheDocument();
+  expect(screen.getByText(backup.backupId)).toBeInTheDocument();
+  expect(screen.getByText(/仅同盘快照，不能抵御整盘故障/)).toBeInTheDocument();
+  expect(screen.getByText(/磁盘故障 RPO 未达标/)).toBeInTheDocument();
+});
+
+it("test_恢复备份_列出备份后恢复到新目录成功", async () => {
+  const api = fakeApi();
+  const selectDirectory = vi.fn()
+    .mockResolvedValueOnce("/bk")
+    .mockResolvedValueOnce("/restore-parent");
+  mount(api, selectDirectory);
+
+  await userEvent.click(screen.getByRole("button", { name: "恢复备份" }));
+  await userEvent.click(screen.getByText("点击选择备份所在目录…"));
+  await userEvent.click(screen.getByRole("button", { name: "读取备份列表" }));
+
+  await waitFor(() => expect(api.listBackups).toHaveBeenCalledWith("project-1", "/bk", "grant-token"));
+  await waitFor(() => expect(screen.getByText(backup.backupId)).toBeInTheDocument());
+
+  await userEvent.click(screen.getByText(backup.backupId));
+  await userEvent.click(screen.getByText("点击选择恢复位置的父目录…"));
+  await clickPrimaryButton("恢复备份");
+
+  const destination = "/restore-parent/恢复的书库";
+  await waitFor(() => expect(api.issueGrant).toHaveBeenLastCalledWith("project-1", "restore", destination));
+  await waitFor(() => expect(api.restoreBackup).toHaveBeenCalledWith(
+    "project-1", "/bk", backup.backupId, destination, "grant-token",
+  ));
+  expect(screen.getByText(/已恢复 3 个文件/)).toBeInTheDocument();
+});
+
+it("test_恢复遇目录冲突_提示更换目录且不写入", async () => {
+  const restoreBackup = vi.fn().mockRejectedValue(new ApiError("conflict", "conflict", 409));
+  const api = fakeApi({ restoreBackup });
+  const selectDirectory = vi.fn()
+    .mockResolvedValueOnce("/bk")
+    .mockResolvedValueOnce("/restore-parent");
+  mount(api, selectDirectory);
+
+  await userEvent.click(screen.getByRole("button", { name: "恢复备份" }));
+  await userEvent.click(screen.getByText("点击选择备份所在目录…"));
+  await userEvent.click(screen.getByRole("button", { name: "读取备份列表" }));
+  await waitFor(() => expect(screen.getByText(backup.backupId)).toBeInTheDocument());
+  await userEvent.click(screen.getByText(backup.backupId));
+  await userEvent.click(screen.getByText("点击选择恢复位置的父目录…"));
+  await clickPrimaryButton("恢复备份");
+
+  await waitFor(() => expect(restoreBackup).toHaveBeenCalled());
+  expect(screen.getByText(/恢复目录已存在或备份无效/)).toBeInTheDocument();
+});

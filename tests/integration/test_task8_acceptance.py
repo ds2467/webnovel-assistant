@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 
 import pytest
@@ -198,6 +199,19 @@ def test_idempotency_key_reuse_with_different_request_returns_409(
     assert response.json()["code"] == "STALE_FILE"
 
 
+def test_same_chapter_create_key_is_isolated_between_projects(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    """Reuse one client key safely in independent project namespaces."""
+
+    first, first_headers = open_project(client, auth_headers, tmp_path / "作品1")
+    first_chapter = create_chapter(client, first_headers, first["projectId"], "shared-key")
+    second, second_headers = open_project(client, auth_headers, tmp_path / "作品2")
+    second_chapter = create_chapter(client, second_headers, second["projectId"], "shared-key")
+
+    assert first_chapter["id"] != second_chapter["id"]
+
+
 def test_missing_idempotency_key_returns_400(
     client: TestClient, auth_headers: dict[str, str], tmp_path: Path
 ):
@@ -232,6 +246,33 @@ def test_non_loopback_request_metadata_returns_401(
     )
     assert response.status_code == 401
     assert response.json()["code"] == "SESSION_UNAUTHENTICATED"
+
+
+def test_domain_and_storage_do_not_import_upper_layers():
+    """Enforce dependency direction without waiting for the future AI modules."""
+
+    app_root = Path(__file__).resolve().parents[2] / "app"
+    for layer in ("domain", "storage"):
+        for source in (app_root / layer).glob("*.py"):
+            imports = _python_imports(source)
+            forbidden = {"app.api", "app.desktop", "app.ui", "app.use_cases"}
+            if layer == "domain":
+                forbidden.add("app.storage")
+            assert not any(
+                module == prefix or module.startswith(f"{prefix}.")
+                for module in imports
+                for prefix in forbidden
+            ), source.name
+
+
+def test_api_does_not_import_storage_implementations():
+    """Keep HTTP routes dependent on contracts and application use cases only."""
+
+    source = Path(__file__).resolve().parents[2] / "app" / "api.py"
+    assert not any(
+        module == "app.storage" or module.startswith("app.storage.")
+        for module in _python_imports(source)
+    )
 
 
 def test_unknown_route_returns_shared_404_envelope(
@@ -273,3 +314,16 @@ def test_unexpected_error_returns_sanitized_500_envelope(tmp_path: Path):
     }
     assert sensitive_detail not in response.text
     assert "Traceback" not in response.text
+
+
+def _python_imports(source: Path) -> set[str]:
+    """Collect absolute imports for lightweight architecture boundary tests."""
+
+    tree = ast.parse(source.read_text("utf-8"))
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            modules.add(node.module)
+        elif isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+    return modules

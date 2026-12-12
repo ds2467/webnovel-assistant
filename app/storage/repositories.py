@@ -25,13 +25,49 @@ from app.models import (
     Platform,
     ProjectConfig,
 )
+from app.storage.atomic import AtomicFileWriter
 from app.storage.paths import PathGuard
 
 
+# S1 setting-domain paths. 圣经.md is the single source of truth; everything
+# below DERIVATIVE_PATHS is read-only and rebuilt in the same journal transaction.
+BIBLE_PATH = "圣经.md"
+BIBLE_DOC_PATH = "bible.md"
+WORLDVIEW_PATH = "01-设定/01-世界观.md"
+STORYLINE_PATH = "01-设定/02-故事线.md"
+ENDING_PATH = "01-设定/03-结局.md"
+CHARACTER_LIBRARY_PATH = "02-人物/01-人物库.md"
+RELATIONSHIP_PATH = "02-人物/02-关系.md"
+TIMELINE_PATH = "03-时间线/01-时间线.md"
+RULES_PATH = "04-铁律.md"
+NAME_DICT_PATH = "12-索引/name-dict.json"
+
+# S1 outline & chapter-card paths (#5). outline.md is the single authoritative
+# outline document; each chapter card lives at cards/{chapterId}.md.
+OUTLINE_PATH = "08-大纲/outline.md"
+OUTLINE_CARDS_DIR = "08-大纲/cards"
+
+DERIVATIVE_PATHS = {
+    "worldview": WORLDVIEW_PATH,
+    "storyline": STORYLINE_PATH,
+    "ending": ENDING_PATH,
+    "character": CHARACTER_LIBRARY_PATH,
+    "relationship": RELATIONSHIP_PATH,
+    "timeline": TIMELINE_PATH,
+    "rule": RULES_PATH,
+    "bible": BIBLE_DOC_PATH,
+}
+
+
 PROJECT_DIRECTORIES = (
+    "01-设定",
+    "02-人物",
+    "03-时间线",
     "05-正文",
     "06-审稿",
     "07-收章",
+    "08-大纲",
+    "08-大纲/cards",
     "08-素材",
     "09-伏笔",
     "10-版本/snapshots",
@@ -40,6 +76,37 @@ PROJECT_DIRECTORIES = (
     ".recovery",
     "export",
 )
+
+
+class ProjectRegistry:
+    """Persist only user-selected roots; project.json remains authoritative."""
+
+    def __init__(self, path: Path):
+        self._path = path
+
+    def load_roots(self) -> list[Path]:
+        """Read known roots from the rebuildable discovery cache."""
+
+        try:
+            payload = json.loads(self._path.read_text("utf-8"))
+            roots = payload["roots"]
+            if not isinstance(roots, list):
+                return []
+            return [Path(value) for value in roots if isinstance(value, str) and Path(value).is_absolute()]
+        except (FileNotFoundError, OSError, ValueError, KeyError, TypeError):
+            return []
+
+    def remember(self, root: Path) -> None:
+        """Atomically add one canonical root to the discovery cache."""
+
+        roots = self.load_roots()
+        canonical = root.expanduser().resolve(strict=False)
+        if canonical not in roots:
+            roots.append(canonical)
+        content = json.dumps({"roots": [str(item) for item in roots]}, ensure_ascii=False, indent=2) + "\n"
+        before_state = FileState.PRESENT if self._path.is_file() else FileState.ABSENT
+        before_hash = file_hash(self._path) if before_state == FileState.PRESENT else None
+        AtomicFileWriter().write_text(self._path, content, before_state, before_hash)
 
 
 class ProjectRepository:
@@ -82,6 +149,13 @@ class ProjectRepository:
         if config.schema_version > CURRENT_SCHEMA_VERSION:
             raise ConflictError("Project schema requires a newer application")
         return config
+
+    def ensure_layout(self, root: Path) -> None:
+        """Create any missing project directories (idempotent) for legacy projects."""
+
+        root = root.expanduser().resolve(strict=False)
+        for directory in PROJECT_DIRECTORIES:
+            (root / directory).mkdir(parents=True, exist_ok=True)
 
 
 def _write_new_json(path: Path, value: dict) -> None:
@@ -202,6 +276,18 @@ class ProvenanceRepository:
 
         document = self._load(root)
         document["chapters"][value.chapter_id] = value.model_dump(mode="json", by_alias=True)
+        return self._operation_for_document(root, document)
+
+    def delete_operation_for(self, root: Path, chapter_id: str) -> JournalOperation | None:
+        """Remove one chapter entry, or return None when nothing is indexed."""
+
+        document = self._load(root)
+        if chapter_id not in document["chapters"]:
+            return None
+        del document["chapters"][chapter_id]
+        return self._operation_for_document(root, document)
+
+    def _operation_for_document(self, root: Path, document: dict) -> JournalOperation:
         after_content = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
         path = PathGuard.resolve_relative(root, self.relative_path)
         before_state = FileState.PRESENT if path.is_file() else FileState.ABSENT

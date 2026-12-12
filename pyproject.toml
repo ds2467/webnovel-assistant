@@ -13,7 +13,11 @@ dependencies = [
   "PyYAML>=6,<7",
   "filelock>=3.16,<4",
   "uvicorn>=0.32,<1",
+  "pywebview>=5.4,<6",
 ]
+
+[project.scripts]
+writing-workbench = "app.desktop:main"
 
 [project.optional-dependencies]
 dev = [
@@ -24,6 +28,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["static/workbench.html", "static/assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

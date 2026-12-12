@@ -112,6 +112,12 @@ class SnapshotStore:
             raise ConflictError("Snapshot chapter ownership mismatch")
         return LoadedSnapshot(snapshot, metadata, normalize_text(document.body), provenance)
 
+    def list(self, root: Path) -> list[Snapshot]:
+        """Return every validated snapshot manifest entry without loading bodies."""
+
+        manifest = self._load_manifest(root)
+        return [Snapshot.model_validate(item) for item in manifest["snapshots"]]
+
     def _load_manifest(self, root: Path) -> dict:
         path = PathGuard.resolve_relative(root, SNAPSHOT_MANIFEST)
         if not path.exists():

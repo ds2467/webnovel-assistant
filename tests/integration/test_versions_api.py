@@ -1,5 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import time
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
@@ -136,3 +139,155 @@ def test_snapshot_rollback_unsaved_candidate_returns_409(
 
     assert response.status_code == 409
     assert "未保存" not in (tmp_path / "作品" / chapter["relativePath"]).read_text("utf-8")
+
+
+def test_snapshot_same_key_with_different_request_returns_409(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    create_snapshot(client, headers, project["projectId"], chapter["id"])
+
+    response = client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers={**headers, "Idempotency-Key": "snapshot-1"},
+        json={"reason": "different"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_snapshot_same_key_is_isolated_between_projects(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    first_project, first_headers = open_project(client, auth_headers, tmp_path / "作品A")
+    first_chapter = create_chapter(client, first_headers, first_project["projectId"])
+    first = create_snapshot(client, first_headers, first_project["projectId"], first_chapter["id"])
+    second_root = tmp_path / "作品B"
+    second_project, second_headers = open_project(client, auth_headers, second_root)
+    second_chapter = create_chapter(client, second_headers, second_project["projectId"])
+
+    second = create_snapshot(
+        client, second_headers, second_project["projectId"], second_chapter["id"]
+    )
+
+    assert first["snapshotId"] != second["snapshotId"]
+    assert second["chapterId"] == second_chapter["id"]
+    assert (second_root / second["path"]).is_file()
+
+
+def test_snapshot_and_rollback_can_reuse_key_in_separate_operation_namespaces(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    root = tmp_path / "作品"
+    project, headers = open_project(client, auth_headers, root)
+    chapter = create_chapter(client, headers, project["projectId"])
+    snapshot_response = client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers={**headers, "Idempotency-Key": "shared-operation"},
+        json={"reason": "initial"},
+    )
+    snapshot = snapshot_response.json()["data"]
+    saved = edit_and_save(
+        client, headers, project["projectId"], chapter["id"], chapter["fileHash"],
+        0, "后续正文", 0, 0, "before-rollback",
+    )
+
+    response = client.post(
+        f"/api/v1/projects/{project['projectId']}/snapshot-rollbacks",
+        headers={**headers, "Idempotency-Key": "shared-operation", "If-Match": saved["fileHash"]},
+        json={"snapshotId": snapshot["snapshotId"], "confirmation": "确认回滚"},
+    )
+
+    assert response.status_code == 200, response.text
+    current = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}", headers=headers
+    ).json()["data"]
+    assert current["body"] == ""
+
+
+def test_snapshot_concurrent_same_key_executes_once(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+    monkeypatch,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    context = client.app.state.project_service.context_for(
+        UUID(project["projectId"]), headers["X-Page-Token"]
+    )
+    service = client.app.state.version_service
+    original = service._snapshots.create
+    calls = 0
+
+    def slow_create(*args):
+        nonlocal calls
+        calls += 1
+        time.sleep(0.05)
+        return original(*args)
+
+    monkeypatch.setattr(service._snapshots, "create", slow_create)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(
+            lambda _: service.create_snapshot(context, chapter["id"], "parallel", "parallel-key"),
+            range(2),
+        ))
+
+    assert results[0].snapshot_id == results[1].snapshot_id
+    assert calls == 1
+
+
+def test_list_snapshots_filters_by_chapter_and_orders_newest_first(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    other = create_chapter(client, headers, project["projectId"], "create-other")
+    create_snapshot(client, headers, project["projectId"], chapter["id"])
+    client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{other['id']}/snapshots",
+        headers={**headers, "Idempotency-Key": "snapshot-other"},
+        json={"reason": "other"},
+    )
+    client.post(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers={**headers, "Idempotency-Key": "snapshot-second"},
+        json={"reason": "second"},
+    )
+
+    listed = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers=headers,
+    )
+
+    assert listed.status_code == 200, listed.text
+    data = listed.json()["data"]
+    assert len(data) == 2
+    assert {item["chapterId"] for item in data} == {chapter["id"]}
+    timestamps = [item["timestamp"] for item in data]
+    assert timestamps == sorted(timestamps, reverse=True)
+    other_listed = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{other['id']}/snapshots",
+        headers=headers,
+    ).json()["data"]
+    assert len(other_listed) == 1
+
+
+def test_list_snapshots_returns_empty_when_none_exist(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+
+    listed = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers=headers,
+    )
+
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["data"] == []
