@@ -87,7 +87,7 @@ export function WrapUpDialog(props: WrapUpDialogProps) {
           )}
         </div>
 
-        {!RELEASE_SCOPE.tools && (
+        {!RELEASE_SCOPE.tools.consistency && !RELEASE_SCOPE.tools.foreshadows && (
           <p className="wrapup-note">
             一致性、伏笔、时间线检查还没开；开了会并进这张清单，同样只报可疑、不打叉，也可以一键忽略。
           </p>

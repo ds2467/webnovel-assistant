@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
+import { ENABLED_TOOLS, TOOL_TABS, toolLabel, type ToolKey } from "../scope";
 import type {
   ChapterMetadata,
   ComparisonStats,
@@ -69,9 +70,11 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   } as unknown as WorkbenchApi;
 }
 
-function mount(api: WorkbenchApi, snapshots: Snapshot[] = [], readOnly = false) {
+const ALL_TABS: readonly ToolKey[] = TOOL_TABS.map(([key]) => key);
+
+function mount(api: WorkbenchApi, snapshots: Snapshot[] = [], readOnly = false, tabs: readonly ToolKey[] = ALL_TABS) {
   render(<S1ToolsPanel open onClose={() => {}} project={project} api={api}
-    chapter={chapter} snapshots={snapshots} readOnly={readOnly} />);
+    chapter={chapter} snapshots={snapshots} readOnly={readOnly} tabs={tabs} />);
 }
 
 it("test_素材创建_保存权威内容并提示索引待重建", async () => {
@@ -132,4 +135,43 @@ it("test_快照与当前版本对比_不传递未保存正文", async () => {
   await waitFor(() => expect(api.compareVersions).toHaveBeenCalledWith("project-1", "c-1", "s-1", undefined));
   expect(screen.getByText("新正文😀")).toBeInTheDocument();
   expect(screen.getByText(/不读取未保存内容/)).toBeInTheDocument();
+});
+
+it("test_默认开关_只渲染已放开的页签", () => {
+  const api = fakeApi();
+  render(<S1ToolsPanel open onClose={() => {}} project={project} api={api}
+    chapter={chapter} snapshots={[]} readOnly={false} />);
+
+  if (ENABLED_TOOLS.length === 0) {
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    return;
+  }
+  if (ENABLED_TOOLS.length === 1) {
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-label", toolLabel(ENABLED_TOOLS[0]));
+    return;
+  }
+  expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(ENABLED_TOOLS.map((key) => toolLabel(key)));
+});
+
+it("test_零放开_面板整体不渲染", () => {
+  mount(fakeApi(), [], false, []);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("test_单项放开_不出现页签条直接进入该工作面", () => {
+  mount(fakeApi(), [], false, ["materials"]);
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("素材标题")).toBeInTheDocument();
+});
+
+it("test_页签顺序_以注入顺序为准并默认停在首项", async () => {
+  const api = fakeApi();
+  mount(api, [], false, ["summaries", "materials"]);
+  expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["摘要", "素材"]);
+  expect(screen.getByRole("tab", { name: "摘要" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("button", { name: "生成本章" })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("tab", { name: "素材" }));
+  expect(screen.getByLabelText("素材标题")).toBeInTheDocument();
 });

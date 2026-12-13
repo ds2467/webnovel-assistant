@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { SaveStatus } from "../editor/useChapterEditor";
-import { RELEASE_SCOPE } from "../scope";
+import { ENABLED_TOOLS, RELEASE_SCOPE, TOOLS_VISIBLE, toolLabel } from "../scope";
 import type { Snapshot } from "../types";
 import { Icon, type IconName } from "./Icon";
 import { SnapshotPanel } from "./SnapshotPanel";
@@ -93,8 +93,9 @@ export function StatusSidebar(props: StatusSidebarProps) {
             {RELEASE_SCOPE.outline && props.onOpenOutline && (
               <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={props.onOpenOutline} />
             )}
-            {RELEASE_SCOPE.tools && props.onOpenTools && (
-              <ActiveAction icon="backup" label="数据与回看" detail="素材 · 摘要 · 伏笔 · 对比" onClick={props.onOpenTools} />
+            {TOOLS_VISIBLE && props.onOpenTools && (
+              <ActiveAction icon="backup" label="数据与回看" detail={ENABLED_TOOLS.map(toolLabel).join(" · ")}
+                onClick={props.onOpenTools} />
             )}
             {RELEASE_SCOPE.snapshots && (
               <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}

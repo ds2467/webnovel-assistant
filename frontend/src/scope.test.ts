@@ -1,0 +1,20 @@
+import { expect, it } from "vitest";
+import { ENABLED_TOOLS, RELEASE_SCOPE, TOOL_TABS, TOOLS_VISIBLE, toolLabel } from "./scope";
+
+const SWITCH_KEYS = Object.keys(RELEASE_SCOPE.tools).sort();
+const TAB_KEYS = TOOL_TABS.map(([key]) => key);
+
+it("test_子开关与页签定义一一对应_不存在永不可达项", () => {
+  expect([...TAB_KEYS].sort()).toEqual(SWITCH_KEYS);
+});
+
+it("test_放开项_严格由开关派生且保持定义顺序", () => {
+  expect(ENABLED_TOOLS).toEqual(TAB_KEYS.filter((key) => Boolean(RELEASE_SCOPE.tools[key])));
+  expect(TOOLS_VISIBLE).toBe(ENABLED_TOOLS.length > 0);
+});
+
+it("test_入口文案_每个页签都有独立中文文案", () => {
+  const labels = TAB_KEYS.map((key) => toolLabel(key));
+  expect(new Set(labels).size).toBe(TAB_KEYS.length);
+  expect(labels.every((label) => /[^\x00-\x7F]/.test(label))).toBe(true);
+});
