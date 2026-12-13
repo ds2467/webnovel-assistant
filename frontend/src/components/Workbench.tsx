@@ -17,6 +17,7 @@ interface WorkbenchProps {
   api: WorkbenchApi;
   project: Project;
   readOnly?: boolean;
+  readOnlyReasons?: string[];
   onRefreshSession?: () => Promise<void>;
   onSelectDirectory: () => Promise<string | null>;
   onOpenProject?: (root: string, name: string) => Promise<boolean>;
@@ -24,7 +25,8 @@ interface WorkbenchProps {
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
 export function Workbench({
-  api, project, readOnly = false, onRefreshSession, onSelectDirectory, onOpenProject,
+  api, project, readOnly = false, readOnlyReasons = [], onRefreshSession,
+  onSelectDirectory, onOpenProject,
 }: WorkbenchProps) {
   const [chapters, setChapters] = useState<Awaited<ReturnType<WorkbenchApi["listChapters"]>>>([]);
   const [exportOpen, setExportOpen] = useState(false);
@@ -183,8 +185,8 @@ export function Workbench({
       setChapters((items) => items.map((item) => item.id === chapterId ? record.metadata : item));
       if (selected?.id === chapterId) setReloadNonce((value) => value + 1);
       return true;
-    } catch {
-      setActionError("章节重命名失败，请确认章节未被其他程序修改。");
+    } catch (error) {
+      setActionError(actionErrorMessage(error, "章节重命名失败"));
       return false;
     } finally {
       setNavigationBusy(false);
@@ -202,9 +204,7 @@ export function Workbench({
       await refresh();
       return true;
     } catch (error) {
-      setActionError(error instanceof ApiError && error.status === 422
-        ? "该章节仍有未接管的恢复内容，请先打开章节保存或接管后再删除。"
-        : "章节删除失败，请确认章节未被其他程序修改。");
+      setActionError(actionErrorMessage(error, "章节删除失败"));
       return false;
     } finally {
       setNavigationBusy(false);
@@ -216,11 +216,46 @@ export function Workbench({
     await refresh();
     if (!readOnly || !onRefreshSession) return;
     try {
+      // Drain any in-flight edits before the server rotates all page tokens;
+      // otherwise queued autosaves could fail with 401/403 after the refresh.
+      await editor.save();
       await onRefreshSession();
     } catch {
       setActionError("恢复已保存，但会话状态刷新失败，请重新打开项目。");
     }
   };
+
+  // P0-1 exit hatch: quarantine damaged recovery data with the required
+  // confirmation, then reload the catalog, editor and session so the project
+  // becomes writable without ever touching authoritative chapter bodies.
+  const disposeInvalidRecovery = async () => {
+    setNavigationBusy(true);
+    setActionError("");
+    try {
+      await api.disposeRecovery(project.projectId, {
+        confirmation: "确认丢弃恢复数据",
+        chapterId: selectedId,
+      });
+      setReloadNonce((value) => value + 1);
+      await refresh();
+      if (onRefreshSession) {
+        await editor.save();  // drain before token rotation
+        await onRefreshSession();
+      }
+    } catch (error) {
+      setActionError(error instanceof ApiError && error.status === 422
+        ? "处置未生效，请确认后重试。"
+        : "恢复数据处置失败，请检查本地书库后重试。");
+    } finally {
+      setNavigationBusy(false);
+    }
+  };
+
+  const headerStatus = readOnly
+    ? readOnlyReasons.length
+      ? `只读保护已启用：${readOnlyReasons.join("、")}`
+      : "只读保护已启用，可查看并处理恢复候选"
+    : "本地书库已连接";
 
   return <div className="h-screen overflow-hidden bg-canvas text-ink">
     <header className="app-header">
@@ -229,7 +264,7 @@ export function Workbench({
         <span className="max-w-64 truncate text-xs text-muted">{project.name}</span></div>
       <div className="flex items-center gap-2">
         <span className="mr-3 hidden text-[11px] tracking-wide text-muted sm:inline">
-          {readOnly ? "只读保护已启用，可查看并处理恢复候选" : "本地书库已连接"}</span>
+          {headerStatus}</span>
         <button type="button" className="save-button" disabled={!selected || editor.readOnly}
           onClick={() => void editor.save()}><Icon name="save" />{editor.status === "saving" ? "保存中" : "保存正文"}
           <kbd>Ctrl S</kbd></button>
@@ -247,8 +282,9 @@ export function Workbench({
         {selected ? <>
           <div className="editor-heading"><p className="eyebrow">{selected.volume} · 第 {selected.order} 章</p>
             <h1>{selected.title}</h1><span className="title-rule" /></div>
-          <EditorNotice status={editor.status} message={editor.message} onRetry={editor.retry}
-            onAdoptRecovery={() => void adoptRecovery()} />
+          <EditorNotice status={editor.status} message={editor.message} title={editor.title}
+            onRetry={editor.retry} onAdoptRecovery={() => void adoptRecovery()}
+            onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined} />
           <div className="editor-scroll"><textarea aria-label="章节正文" value={editor.body}
             readOnly={editor.readOnly} onChange={(event) => editor.changeBody(event.target.value)}
             onCompositionStart={editor.startComposition}
@@ -264,9 +300,11 @@ export function Workbench({
         recoveryChapters={recoveryChapterCount}
         recoveryBody={editor.recoveryBody} message={editor.message} snapshots={snapshots}
         snapshotLoading={snapshotLoading} snapshotError={snapshotError} rollbackDisabled={rollbackDisabled}
-        readOnly={editor.readOnly}
+        readOnly={editor.readOnly} readOnlyReasons={readOnlyReasons}
         onClose={() => setRightOpen(false)} onRetry={editor.retry}
-        onAdoptRecovery={() => void adoptRecovery()} onCreateSnapshot={createSnapshot}
+        onAdoptRecovery={() => void adoptRecovery()}
+        onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined}
+        onCreateSnapshot={createSnapshot}
         onRollbackSnapshot={(id) => void rollbackSnapshot(id)} onOpenExport={() => setExportOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
         onOpenBible={() => setBibleOpen(true)}
@@ -296,4 +334,28 @@ function EmptyCatalog({ loading }: { loading: boolean }) {
 function formatSavedAt(value: Date | null): string {
   if (!value) return "尚未保存";
   return `最后保存 ${new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(value)}`;
+}
+
+/** Route write failures by machine code instead of a blanket 409 message. */
+function actionErrorMessage(error: unknown, action: string): string {
+  if (error instanceof ApiError) {
+    const code = error.code.toUpperCase();
+    if (code === "PROJECT_READ_ONLY") {
+      return `${action}：项目只读，请先处置恢复候选或修复健康问题。`;
+    }
+    if (code.startsWith("RECOVERY_")) {
+      return `${action}：存在需人工处置的恢复数据，请先在章节内核对并处置。`;
+    }
+    if (error.status === 422) {
+      return `${action}：仍有未接管的恢复内容，请先保存或接管后再操作。`;
+    }
+    if (code === "STALE_FILE" || error.status === 409) {
+      return `${action}：章节已被其他程序修改，请刷新后重试。`;
+    }
+    if (error.status === 401 || error.status === 403) {
+      return `${action}：会话已失效，请重新打开项目后重试。`;
+    }
+  }
+  if (error instanceof TypeError) return `${action}：本地服务连接中断，请确认服务仍在运行。`;
+  return `${action}，请检查本地书库后重试。`;
 }

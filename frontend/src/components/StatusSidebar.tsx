@@ -17,9 +17,12 @@ interface StatusSidebarProps {
   snapshotError?: string;
   rollbackDisabled: boolean;
   readOnly?: boolean;
+  /** Server-reported reason codes that keep the project read-only. */
+  readOnlyReasons?: string[];
   onClose: () => void;
   onRetry: () => void;
   onAdoptRecovery: () => void;
+  onDisposeRecovery?: () => void;
   onCreateSnapshot: (reason: string) => void;
   onRollbackSnapshot: (snapshotId: string) => void;
   onOpenExport: () => void;
@@ -33,12 +36,26 @@ const statusText: Record<SaveStatus, string> = {
   loading: "正在读取章节", clean: "正文已保存", pending: "正在记录编辑",
   dirty: "恢复日志已记录", saving: "正在保存正文", saved: "正文已保存",
   offline: "本地连接中断", conflict: "检测到版本冲突",
-  recovery: "存在待恢复版本", error: "写入尚未完成",
+  readonly: "项目处于只读保护", recovery: "存在待恢复版本",
+  "recovery-invalid": "恢复数据需处置", error: "写入尚未完成",
+};
+
+/** Human-readable, actionable hints for server read-only reason codes. */
+const REASON_HINTS: Record<string, string> = {
+  RECOVERY_CANDIDATES: "有未接管的恢复候选，请打开章节接管或以磁盘为准丢弃。",
+  RECOVERY_INVALID: "恢复日志校验失败，请在章节内处置损坏的恢复数据。",
+  RECOVERY_LOG_INVALID: "恢复日志格式损坏，请以磁盘为准丢弃。",
+  RECOVERY_CHAIN_BROKEN: "恢复日志哈希链断裂，请以磁盘为准丢弃。",
+  RECOVERY_CHECKSUM_MISMATCH: "恢复日志校验和不匹配，请以磁盘为准丢弃。",
+  JOURNAL_RECOVERY_FAILED: "中断事务恢复失败，请检查书库目录。",
+  BIBLE_INVALID: "作品设定文件校验失败，请修复设定圣经。",
+  HEALTH_CHECK_FAILED: "数据体检未通过，请查看健康报告。",
 };
 
 /** Explain durable state and keep unavailable S1 actions visibly disabled. */
 export function StatusSidebar(props: StatusSidebarProps) {
-  const warning = ["offline", "conflict", "recovery", "error"].includes(props.status);
+  const warning = ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(props.status);
+  const reasons = props.readOnlyReasons ?? [];
   return (
     <aside className="status-sidebar" aria-label="章节状态">
       <div className="status-inner">
@@ -53,6 +70,17 @@ export function StatusSidebar(props: StatusSidebarProps) {
           </div>
           {props.status === "offline" && <button type="button" className="secondary-button mt-5 w-full" onClick={props.onRetry}>
             <Icon name="retry" className="h-4 w-4" />重试本地连接</button>}
+          {props.status === "recovery-invalid" && props.onDisposeRecovery && (
+            <button type="button" className="secondary-button mt-5 w-full" onClick={props.onDisposeRecovery}>
+              <Icon name="recovery" className="h-4 w-4" />以磁盘为准并处置恢复数据</button>
+          )}
+          {reasons.length > 0 && (
+            <ul className="readonly-reasons mt-4 space-y-1">
+              {reasons.map((code) => (
+                <li key={code}><code>{code}</code><span>{REASON_HINTS[code] ?? "请按提示处理后重试。"}</span></li>
+              ))}
+            </ul>
+          )}
           <div className="recovery-indicator"><span className={warning ? "bg-accent" : "bg-[#6e8973]"} />
             {warning ? "自动写入保护已启用" : "恢复日志与 Markdown 存储正常"}</div>
         </section>
@@ -135,6 +163,8 @@ function RecoveryAction({
 function stateDescription(status: SaveStatus): string {
   if (status === "dirty") return "编辑已持久化，保存后更新 Markdown。";
   if (status === "recovery") return "为避免覆盖，当前正文已设为只读。";
+  if (status === "recovery-invalid") return "磁盘正文可查看；损坏的恢复日志需人工处置后才能写入。";
+  if (status === "readonly") return "项目只读已启用，请按上方原因处理后继续。";
   if (status === "pending" || status === "saving") return "请稍候，正在确认本地写入。";
   return "所有已确认修改均已写入本地书库。";
 }

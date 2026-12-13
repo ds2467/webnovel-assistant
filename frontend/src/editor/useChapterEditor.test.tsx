@@ -207,4 +207,64 @@ describe("useChapterEditor", () => {
     expect(api.appendEdit).not.toHaveBeenCalled();
     expect(api.saveChapter).not.toHaveBeenCalled();
   });
+
+  it("test_恢复数据损坏_保留磁盘正文并进入可处置状态", async () => {
+    const api = fakeApi({
+      recoveryCandidates: vi.fn().mockRejectedValue(
+        new ApiError("base hash mismatch", "RECOVERY_BASE_HASH_MISMATCH", 409)
+      ),
+    });
+    const { result } = renderEditor(api);
+
+    await waitFor(() => expect(result.current.status).toBe("recovery-invalid"));
+    // The authoritative disk body stays visible and diagnosable.
+    expect(result.current.body).toBe("正文");
+    expect(result.current.readOnly).toBe(true);
+    expect(result.current.title).toBe("恢复数据需人工处置");
+    expect(result.current.message).toContain("以磁盘版本为准");
+  });
+
+  it("test_只读错误码_不再误判为版本冲突", async () => {
+    const api = fakeApi({
+      appendEdit: vi.fn().mockRejectedValue(
+        new ApiError("read only", "PROJECT_READ_ONLY", 409)
+      ),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("草稿"));
+
+    await waitFor(() => expect(result.current.status).toBe("readonly"));
+    expect(result.current.body).toBe("草稿");
+  });
+
+  it("test_保存期间继续输入_不丢失且保存后重放", async () => {
+    let resolveSave: ((value: typeof record) => void) | null = null;
+    const saved = { ...record, fileHash: "b".repeat(64), metadata: { ...metadata, wordCount: 6 } };
+    const api = fakeApi({
+      getChapter: vi.fn()
+        .mockResolvedValueOnce(record)
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }))
+        .mockResolvedValue(saved),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("保存前"));
+
+    let savePromise!: Promise<boolean>;
+    await act(async () => { savePromise = result.current.save(); });
+    // While the save is in flight, textarea stays editable and typing is accepted.
+    expect(result.current.readOnly).toBe(false);
+    act(() => result.current.changeBody("保存期间继续写"));
+
+    await act(async () => {
+      resolveSave?.(saved);
+      await savePromise;
+    });
+
+    // The deferred text is replayed as a fresh edit after the new hash is known.
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalledTimes(2));
+    const secondBatch = vi.mocked(api.appendEdit).mock.calls[1][2];
+    expect(secondBatch.baseFileHash).toBe("b".repeat(64));
+  });
 });

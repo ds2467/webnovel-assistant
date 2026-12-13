@@ -10,6 +10,9 @@ from uuid import uuid4
 from app.domain.provenance import apply_edit, unknown_spans, validate_spans
 from app.domain.text import body_hash, count_words, file_hash, normalize_text, serialize_markdown
 from app.models import (
+    RECOVERY_LOG_INVALID,
+    RECOVERY_NO_CANDIDATE,
+    RECOVERY_SEQUENCE_MISMATCH,
     BusinessRuleError,
     ChapterMetadata,
     ChapterProvenance,
@@ -19,6 +22,8 @@ from app.models import (
     FileState,
     ProjectContext,
     RecoveryCandidate,
+    RecoveryDataError,
+    RecoveryHealthReport,
     RecoveryReceipt,
     SaveResult,
 )
@@ -30,9 +35,12 @@ from app.storage.outline_repository import ChapterCardRepository, card_relative_
 from app.storage.paths import PathGuard
 from app.storage.recovery import RecoveryStore, request_fingerprint
 from app.storage.repositories import ChapterRepository, ProvenanceRepository
+from app.use_cases.bounded_cache import BoundedIdempotencyCache
 
 
 RECOVERY_CONFIRMATION = "确认恢复"
+RECOVERY_DISPOSE_CONFIRMATION = "确认丢弃恢复数据"
+CONFLICT_DISPOSE_CONFIRMATION = "确认清理冲突副本"
 DELETE_CONFIRMATION = "确认删除"
 
 
@@ -52,7 +60,7 @@ class ChapterService:
         self._chapters = ChapterRepository()
         self._provenance = ProvenanceRepository()
         self._buffers: dict[tuple[str, str], EditorBuffer] = {}
-        self._idempotency: dict[tuple[str, str], tuple[str, object]] = {}
+        self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
 
     def create_chapter(
@@ -266,7 +274,10 @@ class ChapterService:
         record = self._chapters.get(context.root, chapter_id)
         provenance = self._provenance.get(context.root, chapter_id)
         if record.metadata.last_applied_seq != provenance.last_applied_seq:
-            raise ConflictError("Chapter and provenance recovery sequences differ")
+            raise RecoveryDataError(
+                RECOVERY_SEQUENCE_MISMATCH,
+                "Chapter and provenance recovery sequences differ",
+            )
         return RecoveryStore(context.root).build_candidate(
             chapter_id,
             record.body,
@@ -274,6 +285,64 @@ class ChapterService:
             record.file_hash,
             record.metadata.last_applied_seq,
         )
+
+    def recovery_health(self, context: ProjectContext) -> list[RecoveryHealthReport]:
+        """Classify each chapter with a recovery log as recoverable or invalid.
+
+        This never mutates project data. Invalid states carry a distinct code so
+        the UI can offer an explicit disposal action instead of a dead end.
+        """
+
+        store = RecoveryStore(context.root)
+        reports: list[RecoveryHealthReport] = []
+        for chapter_id in store.logged_chapter_ids():
+            try:
+                candidate = self.recovery_candidate(context, chapter_id)
+            except RecoveryDataError as exc:
+                reports.append(RecoveryHealthReport(
+                    chapter_id=chapter_id, state="invalid",
+                    code=exc.code, message=str(exc),
+                ))
+                continue
+            except (ConflictError, OSError) as exc:
+                reports.append(RecoveryHealthReport(
+                    chapter_id=chapter_id, state="invalid",
+                    code=RECOVERY_LOG_INVALID, message=str(exc),
+                ))
+                continue
+            if candidate:
+                reports.append(RecoveryHealthReport(
+                    chapter_id=chapter_id, state="recoverable",
+                    message="存在可接管的未保存修订。",
+                ))
+        return reports
+
+    def dispose_recovery(
+        self,
+        context: ProjectContext,
+        chapter_id: str | None,
+        confirmation: str,
+    ) -> list[str]:
+        """Quarantine recovery logs for one or all chapters after confirmation.
+
+        Authoritative chapter bodies are untouched. In-memory buffers for the
+        affected chapters are dropped so stale content cannot be replayed after
+        the read-only gate is re-assessed.
+        """
+
+        if confirmation != RECOVERY_DISPOSE_CONFIRMATION:
+            raise BusinessRuleError("丢弃恢复数据需要显式确认")
+        store = RecoveryStore(context.root)
+        if chapter_id:
+            targets = [chapter_id]
+        else:
+            targets = store.logged_chapter_ids()
+        moved: list[str] = []
+        with self._lock:
+            for target in targets:
+                moved.extend(store.quarantine(target))
+                self._buffers.pop((str(context.project_id), target), None)
+        return moved
 
     def adopt_recovery(
         self,
@@ -289,7 +358,7 @@ class ChapterService:
             raise ConflictError("Recovery adoption requires explicit confirmation")
         candidate = self.recovery_candidate(context, chapter_id)
         if not candidate:
-            raise ConflictError("No recovery candidate is available")
+            raise RecoveryDataError(RECOVERY_NO_CANDIDATE, "No recovery candidate is available")
         if candidate.base_file_hash != expected_file_hash:
             raise ConflictError("Recovery base file hash is stale")
         record = self._chapters.get(context.root, chapter_id)
@@ -333,6 +402,24 @@ class ChapterService:
         with self._lock:
             for key in [key for key in self._buffers if key[0] == prefix]:
                 self._buffers.pop(key, None)
+
+    def conflict_copies(self, context: ProjectContext) -> list[dict]:
+        """List preserved conflict copies for review and explicit disposal."""
+
+        return RecoveryStore(context.root).list_conflicts()
+
+    def dispose_conflicts(
+        self,
+        context: ProjectContext,
+        names: list[str] | None,
+        confirmation: str,
+    ) -> list[str]:
+        """Remove selected (or all) conflict copies after confirmation."""
+
+        if confirmation != CONFLICT_DISPOSE_CONFIRMATION:
+            raise BusinessRuleError("清理冲突副本需要显式确认")
+        with self._lock:
+            return RecoveryStore(context.root).dispose_conflicts(names)
 
     def _buffer_for(self, context: ProjectContext, record: ChapterRecord) -> EditorBuffer:
         key = (str(context.project_id), record.metadata.id)
@@ -411,19 +498,15 @@ class ChapterService:
         return JournalStore(context.root, f"chapter-{chapter_id}")
 
     def _cached(self, context: ProjectContext, key: str, fingerprint: str):
-        scoped_key = (str(context.project_id), key)
-        if not key or scoped_key not in self._idempotency:
+        if not key:
             return None
-        stored_fingerprint, result = self._idempotency[scoped_key]
-        if stored_fingerprint != fingerprint:
-            raise ConflictError("Idempotency key was already used for another request")
-        return result
+        return self._idempotency.get((str(context.project_id), key), fingerprint)
 
     def _remember(
         self, context: ProjectContext, key: str, fingerprint: str, result
     ) -> None:
         if key:
-            self._idempotency[(str(context.project_id), key)] = (fingerprint, result)
+            self._idempotency.remember((str(context.project_id), key), fingerprint, result)
 
 
 def _fingerprint(kind: str, *parts) -> str:

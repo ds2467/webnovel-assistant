@@ -4,17 +4,27 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
+from uuid import uuid4
 
 from app.domain.provenance import apply_edit
 from app.domain.text import body_hash, hash_bytes
 from app.models import (
+    RECOVERY_BASE_HASH_MISMATCH,
+    RECOVERY_CHAIN_BROKEN,
+    RECOVERY_CHECKPOINT_INVALID,
+    RECOVERY_CHECKSUM_MISMATCH,
+    RECOVERY_CONTENT_HASH_MISMATCH,
+    RECOVERY_LOG_INVALID,
+    RECOVERY_RESULT_HASH_MISMATCH,
     ConflictError,
     ContractModel,
     EditBatch,
     JournalOperation,
     ProvenanceSpan,
     RecoveryCandidate,
+    RecoveryDataError,
     RecoveryReceipt,
 )
 from app.storage.file_operations import delete_operation
@@ -137,6 +147,104 @@ class RecoveryStore:
                 operations.append(delete_operation(self.root, relative))
         return operations
 
+    def logged_chapter_ids(self) -> list[str]:
+        """List chapter IDs that have a non-empty recovery log on disk.
+
+        Used only to build diagnostics; quarantine folders are ignored because
+        they live in a nested directory and never match this glob.
+        """
+
+        if not self._recovery_root.is_dir():
+            return []
+        return sorted(
+            path.stem
+            for path in self._recovery_root.glob("*.log")
+            if path.is_file() and path.stem.startswith("c-") and path.stat().st_size > 0
+        )
+
+    def quarantine(self, chapter_id: str) -> list[str]:
+        """Atomically move a chapter's recovery log and checkpoint to quarantine.
+
+        The authoritative Markdown chapter is never touched. Evidence is kept
+        in ``.recovery/quarantine/`` so nothing is silently destroyed; the log
+        simply stops participating in candidate building, which clears the
+        read-only gate after access is re-assessed.
+        """
+
+        sources = [
+            path
+            for path in (self._log_path(chapter_id), self._checkpoint_path(chapter_id))
+            if path.is_file()
+        ]
+        if not sources:
+            return []
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        folder = self._recovery_root / "quarantine" / f"{stamp}-{chapter_id}"
+        moved: list[str] = []
+        with self._locks.transaction([*sources, folder]):
+            folder.mkdir(parents=True, exist_ok=True)
+            for source in sources:
+                target = folder / source.name
+                # Guard against an unlikely same-name collision within a folder.
+                if target.exists():
+                    target = folder / f"{source.stem}-{uuid4().hex[:8]}{source.suffix}"
+                os.replace(source, target)
+                # Report where the evidence now lives so the UI/audit can point
+                # the author to the preserved copy rather than a silent delete.
+                moved.append(target.relative_to(self.root).as_posix())
+        return moved
+
+    # Conflict copies hold both versions when an external program changed a
+    # chapter mid-edit. They must be discoverable and disposable, otherwise
+    # they accumulate forever and — being outside the backup authority set —
+    # are lost if the local directory is damaged.
+    _CONFLICT_NAME = re.compile(r"^[0-9a-f]{32}-(disk|memory)\.md$")
+
+    def _conflict_root(self) -> Path:
+        return self._recovery_root / "conflicts"
+
+    def list_conflicts(self) -> list[dict]:
+        """List preserved conflict copies with size and modification time."""
+
+        root = self._conflict_root()
+        if not root.is_dir():
+            return []
+        items = []
+        for path in sorted(root.iterdir(), key=lambda item: item.name):
+            if not path.is_file() or not self._CONFLICT_NAME.match(path.name):
+                continue
+            stat = path.stat()
+            items.append({
+                "name": path.name,
+                "size": stat.st_size,
+                "modifiedAt": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+            })
+        return items
+
+    def dispose_conflicts(self, names: list[str] | None = None) -> list[str]:
+        """Remove listed conflict copies after explicit confirmation.
+
+        With ``names=None`` all conflict copies are removed. Names are strictly
+        validated against the generated filename pattern to prevent path
+        traversal. Returns the relative paths that were actually removed.
+        """
+
+        root = self._conflict_root()
+        if not root.is_dir():
+            return []
+        candidates = self.list_conflicts()
+        if names is not None:
+            allowed = set(names)
+            candidates = [item for item in candidates if item["name"] in allowed]
+        removed: list[str] = []
+        targets = [root / item["name"] for item in candidates]
+        with self._locks.transaction(targets):
+            for target in targets:
+                if target.is_file():
+                    target.unlink()
+                    removed.append(target.relative_to(self.root).as_posix())
+        return removed
+
     def read_entries(self, chapter_id: str) -> list[RecoveryEntry]:
         """Read and validate the persisted hash chain and sequence numbers."""
 
@@ -150,7 +258,7 @@ class RecoveryStore:
             for line in lines:
                 entries.append(RecoveryEntry.model_validate_json(line))
         except (ValueError, OSError) as exc:
-            raise ConflictError("Recovery log is invalid") from exc
+            raise RecoveryDataError(RECOVERY_LOG_INVALID, "Recovery log is invalid") from exc
         previous = ZERO_HASH
         expected_seq = 1
         if entries and entries[0].seq == checkpoint.last_applied_seq + 1 and entries[0].seq != 1:
@@ -158,9 +266,9 @@ class RecoveryStore:
             expected_seq = checkpoint.last_applied_seq + 1
         for entry in entries:
             if entry.seq != expected_seq or entry.previous_hash != previous:
-                raise ConflictError("Recovery log chain is broken")
+                raise RecoveryDataError(RECOVERY_CHAIN_BROKEN, "Recovery log chain is broken")
             if _entry_checksum(entry) != entry.checksum:
-                raise ConflictError("Recovery log checksum mismatch")
+                raise RecoveryDataError(RECOVERY_CHECKSUM_MISMATCH, "Recovery log checksum mismatch")
             previous = entry.checksum
             expected_seq += 1
         return entries
@@ -183,12 +291,20 @@ class RecoveryStore:
         result_seq = last_applied_seq
         for entry in entries:
             if entry.base_file_hash != current_file_hash:
-                raise ConflictError("Recovery base file hash does not match the disk version")
+                raise RecoveryDataError(
+                    RECOVERY_BASE_HASH_MISMATCH,
+                    "Recovery base file hash does not match the disk version",
+                )
             if entry.base_content_hash != body_hash(body):
-                raise ConflictError("Recovery base content hash does not match the replay state")
+                raise RecoveryDataError(
+                    RECOVERY_CONTENT_HASH_MISMATCH,
+                    "Recovery base content hash does not match the replay state",
+                )
             result = apply_edit(body, spans, entry.batch.text_ops, entry.batch.provenance_ops)
             if body_hash(result.body) != entry.after_content_hash:
-                raise ConflictError("Recovery result hash mismatch")
+                raise RecoveryDataError(
+                    RECOVERY_RESULT_HASH_MISMATCH, "Recovery result hash mismatch"
+                )
             body, spans, result_seq = result.body, result.spans, entry.seq
         return RecoveryCandidate(
             chapter_id=chapter_id,
@@ -263,7 +379,9 @@ class RecoveryStore:
         try:
             return RecoveryCheckpoint.model_validate_json(path.read_text("utf-8"))
         except ValueError as exc:
-            raise ConflictError("Recovery checkpoint is invalid") from exc
+            raise RecoveryDataError(
+                RECOVERY_CHECKPOINT_INVALID, "Recovery checkpoint is invalid"
+            ) from exc
 
     def _log_path(self, chapter_id: str) -> Path:
         return self._recovery_root / f"{chapter_id}.log"

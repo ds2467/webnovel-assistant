@@ -12,6 +12,19 @@ from pydantic.alias_generators import to_camel
 
 CURRENT_SCHEMA_VERSION = 2
 
+# Recovery-data failure codes. All are surfaced with HTTP 409 but carry a
+# distinct machine code so a client can route them to the quarantine/dispose
+# workflow rather than treating them as an ordinary stale-file conflict.
+RECOVERY_LOG_INVALID = "RECOVERY_LOG_INVALID"
+RECOVERY_CHAIN_BROKEN = "RECOVERY_CHAIN_BROKEN"
+RECOVERY_CHECKSUM_MISMATCH = "RECOVERY_CHECKSUM_MISMATCH"
+RECOVERY_CHECKPOINT_INVALID = "RECOVERY_CHECKPOINT_INVALID"
+RECOVERY_BASE_HASH_MISMATCH = "RECOVERY_BASE_HASH_MISMATCH"
+RECOVERY_CONTENT_HASH_MISMATCH = "RECOVERY_CONTENT_HASH_MISMATCH"
+RECOVERY_RESULT_HASH_MISMATCH = "RECOVERY_RESULT_HASH_MISMATCH"
+RECOVERY_SEQUENCE_MISMATCH = "RECOVERY_SEQUENCE_MISMATCH"
+RECOVERY_NO_CANDIDATE = "RECOVERY_NO_CANDIDATE"
+
 
 class WorkbenchError(Exception):
     """Safe application error exposed without internal stack details."""
@@ -40,6 +53,19 @@ class NotFoundError(WorkbenchError):
 class ConflictError(WorkbenchError):
     def __init__(self, message: str = "Resource has changed"):
         super().__init__("STALE_FILE", message, 409)
+
+
+class RecoveryDataError(ConflictError):
+    """Recovery artifacts are damaged or cannot be safely replayed.
+
+    It stays a ConflictError subclass so existing ``except ConflictError``
+    guards keep working, while exposing a distinct machine-readable code that
+    lets clients offer an explicit quarantine/dispose action instead of
+    mislabelling every 409 as an ordinary version conflict.
+    """
+
+    def __init__(self, code: str, message: str):
+        WorkbenchError.__init__(self, code, message, 409)
 
 
 class BusinessRuleError(WorkbenchError):
@@ -305,6 +331,54 @@ class RecoveryCandidate(ContractModel):
     spans: list[ProvenanceSpan]
     last_applied_seq: int
     base_file_hash: str
+
+
+class RecoveryHealthReport(ContractModel):
+    """Per-chapter recovery state used to render diagnostics and disposal UI."""
+
+    chapter_id: str
+    state: Literal["clean", "recoverable", "invalid"]
+    code: str = ""
+    message: str = ""
+
+
+class RecoveryDisposeRequest(ContractModel):
+    """Explicit second-confirmation request to quarantine damaged recovery data."""
+
+    confirmation: str = Field(min_length=1)
+    chapter_id: str | None = None
+
+
+class RecoveryDisposeResult(ContractModel):
+    """Outcome of quarantining recovery data; disk chapters are never changed."""
+
+    confirmation: str
+    chapter_id: str | None = None
+    quarantined_files: list[str] = Field(default_factory=list)
+    remaining_invalid: int = 0
+    read_only: bool = False
+    read_only_reasons: list[str] = Field(default_factory=list)
+
+
+class ConflictCopy(ContractModel):
+    """A preserved both-versions conflict artifact awaiting author disposal."""
+
+    name: str
+    size: int = Field(ge=0)
+    modified_at: str
+
+
+class ConflictDisposeRequest(ContractModel):
+    """Confirmation plus an optional subset of conflict-copy names to remove."""
+
+    confirmation: str = Field(min_length=1)
+    names: list[str] | None = None
+
+
+class ConflictDisposeResult(ContractModel):
+    confirmation: str
+    removed: list[str] = Field(default_factory=list)
+    remaining: int = 0
 
 
 class ChapterCreateRequest(ContractModel):

@@ -1,6 +1,7 @@
 """Minimal S0 HTTP API with local authentication and safe error responses."""
 
 import hmac
+import logging
 from pathlib import Path
 from uuid import UUID
 
@@ -25,8 +26,11 @@ from app.models import (
     ChapterRecord,
     ChapterUpdateRequest,
     ConfirmationRequest,
+    ConflictDisposeRequest,
+    ConflictDisposeResult,
     ConsistencyCheckRequest,
     EditBatch,
+    HealthIssue,
     ExportRequest,
     ForeshadowCreateRequest,
     ForeshadowResolutionRequest,
@@ -40,6 +44,8 @@ from app.models import (
     NameMatchRequest,
     OutlineUpdateRequest,
     ProjectCreateRequest,
+    RecoveryDisposeRequest,
+    RecoveryDisposeResult,
     RollbackRequest,
     SettingEntryCreateRequest,
     SettingEntryDeleteRequest,
@@ -159,6 +165,10 @@ def register_routes(app: FastAPI) -> None:
             GrantKind(payload.kind),
             Path(payload.root),
         )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=grant project_id=%s kind=%s",
+            context.project_id, payload.kind,
+        )
         return success(GrantToken(token=token), 201)
 
     @app.delete("/api/v1/projects/{project_id}/grants", status_code=204)
@@ -265,6 +275,71 @@ def register_routes(app: FastAPI) -> None:
         candidate = request.app.state.chapter_service.recovery_candidate(context, chapter_id)
         return success([candidate] if candidate else [])
 
+    @app.get("/api/v1/projects/{project_id}/recovery-health")
+    def recovery_health(project_id: str, request: Request):
+        """Report recoverable vs. invalid candidates without mutating data."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.chapter_service.recovery_health(context))
+
+    @app.post("/api/v1/projects/{project_id}/recovery-disposal")
+    def dispose_recovery(project_id: str, payload: RecoveryDisposeRequest, request: Request):
+        """Quarantine damaged recovery data after explicit confirmation.
+
+        Recovery disposal must remain available while the project is read-only;
+        otherwise a damaged candidate would be an unrecoverable deadlock. The
+        write gate is intentionally not applied here, but CSRF and the explicit
+        confirmation phrase still are.
+        """
+
+        require_write(request)
+        context = project_context(request, project_id)
+        moved = request.app.state.chapter_service.dispose_recovery(
+            context, payload.chapter_id, payload.confirmation
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=recovery_disposal project_id=%s chapter_id=%s quarantined=%d",
+            context.project_id, payload.chapter_id, len(moved),
+        )
+        # Re-assess access so a healthy project becomes writable immediately.
+        request.app.state.workspace_service.refresh_access(context)
+        health = request.app.state.chapter_service.recovery_health(context)
+        return success(RecoveryDisposeResult(
+            confirmation=payload.confirmation,
+            chapter_id=payload.chapter_id,
+            quarantined_files=moved,
+            remaining_invalid=sum(1 for item in health if item.state == "invalid"),
+            read_only=context.read_only,
+            read_only_reasons=list(context.read_only_reasons),
+        ))
+
+    @app.get("/api/v1/projects/{project_id}/conflict-copies")
+    def list_conflict_copies(project_id: str, request: Request):
+        """List preserved both-version conflict artifacts for review."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.chapter_service.conflict_copies(context))
+
+    @app.post("/api/v1/projects/{project_id}/conflict-copies/disposal")
+    def dispose_conflict_copies(project_id: str, payload: ConflictDisposeRequest, request: Request):
+        """Remove conflict copies after explicit second confirmation."""
+
+        require_write(request)
+        context = project_context(request, project_id)
+        removed = request.app.state.chapter_service.dispose_conflicts(
+            context, payload.names, payload.confirmation
+        )
+        remaining = request.app.state.chapter_service.conflict_copies(context)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=conflict_disposal project_id=%s removed=%d",
+            context.project_id, len(removed),
+        )
+        return success(ConflictDisposeResult(
+            confirmation=payload.confirmation, removed=removed, remaining=len(remaining),
+        ))
+
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/recovery-adoptions")
     def adopt_recovery(
         project_id: str,
@@ -362,6 +437,10 @@ def register_routes(app: FastAPI) -> None:
             payload.base_backup_id,
             required_header(request, "Idempotency-Key"),
         )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=backup project_id=%s backup_id=%s kind=%s",
+            context.project_id, result.backup_id, payload.kind,
+        )
         return success(result, 201)
 
     @app.post("/api/v1/projects/{project_id}/backup-restores", status_code=201)
@@ -375,6 +454,10 @@ def register_routes(app: FastAPI) -> None:
             payload.destination,
             payload.one_time_grant,
             required_header(request, "Idempotency-Key"),
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=restore project_id=%s backup_id=%s destination=%s",
+            context.project_id, payload.backup_id, payload.destination,
         )
         return success(result, 201)
 
@@ -673,8 +756,17 @@ def register_routes(app: FastAPI) -> None:
         summaries = request.app.state.summary_service.health_issues(context)
         foreshadows = request.app.state.foreshadow_service.health_issues(context)
         consistency = request.app.state.consistency_service.health_issues(context)
+        conflicts = request.app.state.chapter_service.conflict_copies(context)
+        conflict_warning = [HealthIssue(
+            severity="warning",
+            code="CONFLICT_COPIES_PENDING",
+            message=f"存在 {len(conflicts)} 个待处置的冲突副本，建议导出后清理。",
+        )] if conflicts else []
         return success(HealthReport(
-            issues=[*report.issues, *extra, *search, *summaries, *foreshadows, *consistency]
+            issues=[
+                *report.issues, *extra, *search, *summaries, *foreshadows,
+                *consistency, *conflict_warning,
+            ]
         ))
 
     # --- S1: outline & chapter-card domain (#5) ---
@@ -769,6 +861,12 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     def handle_unexpected_error(request: Request, exc: Exception):
+        # Log the full traceback locally for diagnosis; the response stays
+        # sanitized so no internal paths or stack details reach the client.
+        logging.getLogger("writing_workbench").exception(
+            "unexpected error on %s %s", request.method, request.url.path,
+            exc_info=exc,
+        )
         return error_response(
             "INTERNAL_ERROR", "Internal server error", status.HTTP_500_INTERNAL_SERVER_ERROR
         )

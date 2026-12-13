@@ -8,6 +8,7 @@ from uuid import UUID
 
 from app.domain.text import hash_bytes
 from app.models import ConflictError
+from app.use_cases.bounded_cache import BoundedIdempotencyCache
 
 
 ResultT = TypeVar("ResultT")
@@ -28,7 +29,7 @@ class IdempotentExecutor:
     """Serialize check-execute-remember within one process-scoped service."""
 
     def __init__(self):
-        self._results: dict[tuple[str, str, str], tuple[str, object]] = {}
+        self._results = BoundedIdempotencyCache()
         self._lock = threading.RLock()
 
     def execute(
@@ -43,11 +44,9 @@ class IdempotentExecutor:
 
         cache_key = (str(project_id), operation, key)
         with self._lock:
-            cached = self._results.get(cache_key)
-            if cached:
-                if cached[0] != fingerprint:
-                    raise ConflictError("Idempotency key was already used for another request")
-                return cached[1]  # type: ignore[return-value]
+            cached = self._results.get(cache_key, fingerprint)
+            if cached is not None:
+                return cached  # type: ignore[return-value]
             result = callback()
-            self._results[cache_key] = (fingerprint, result)
+            self._results.remember(cache_key, fingerprint, result)
             return result

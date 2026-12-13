@@ -13,7 +13,11 @@ import type {
   OutlineDocument,
   Project,
   ProjectSummary,
+  ConflictCopy,
   RecoveryCandidate,
+  RecoveryDisposeRequest,
+  RecoveryDisposeResult,
+  RecoveryHealth,
   RecoveryReceipt,
   RestoreResult,
   SaveResult,
@@ -148,6 +152,38 @@ export class WorkbenchApi {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
         body: JSON.stringify({ confirmation: "确认恢复" }),
+      },
+      true,
+    );
+  }
+
+  recoveryHealth(projectId: string): Promise<RecoveryHealth[]> {
+    return this.request(`/api/v1/projects/${projectId}/recovery-health`);
+  }
+
+  disposeRecovery(projectId: string, request: RecoveryDisposeRequest): Promise<RecoveryDisposeResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/recovery-disposal`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(request),
+      },
+      true,
+    );
+  }
+
+  listConflictCopies(projectId: string): Promise<ConflictCopy[]> {
+    return this.request(`/api/v1/projects/${projectId}/conflict-copies`);
+  }
+
+  disposeConflictCopies(projectId: string, confirmation: string, names?: string[]) {
+    return this.request(
+      `/api/v1/projects/${projectId}/conflict-copies/disposal`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ confirmation, names: names ?? null }),
       },
       true,
     );

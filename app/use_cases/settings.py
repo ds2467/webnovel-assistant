@@ -26,6 +26,7 @@ from app.models import (
 from app.storage.bible_repository import BibleRepository
 from app.storage.journal import JournalStore
 from app.storage.repositories import DERIVATIVE_PATHS
+from app.use_cases.bounded_cache import BoundedIdempotencyCache
 
 
 DELETE_CONFIRMATION = "确认删除"
@@ -36,7 +37,7 @@ class SettingService:
 
     def __init__(self, repository: BibleRepository | None = None):
         self._bible = repository or BibleRepository()
-        self._idempotency: dict[tuple[str, str], tuple[str, object]] = {}
+        self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
 
     def get_bible(self, context: ProjectContext) -> BibleDocumentResponse:
@@ -169,14 +170,13 @@ class SettingService:
     def _execute(self, context, idempotency_key: str, fingerprint: str, operation):
         cache_key = (str(context.project_id), idempotency_key)
         with self._lock:
-            if idempotency_key and cache_key in self._idempotency:
-                stored_fingerprint, value = self._idempotency[cache_key]
-                if stored_fingerprint != fingerprint:
-                    raise ConflictError("Idempotency key was already used for another request")
-                return value
+            if idempotency_key:
+                cached = self._idempotency.get(cache_key, fingerprint)
+                if cached is not None:
+                    return cached
             value = operation()
             if idempotency_key:
-                self._idempotency[cache_key] = (fingerprint, value)
+                self._idempotency.remember(cache_key, fingerprint, value)
             return value
 
     def _commit(self, context, document) -> BibleDocumentResponse:

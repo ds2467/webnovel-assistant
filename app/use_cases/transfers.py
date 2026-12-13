@@ -25,6 +25,7 @@ from app.storage.backup import BackupStore
 from app.storage.locks import LockManager
 from app.storage.paths import PathGuard
 from app.storage.repositories import ChapterRepository
+from app.use_cases.bounded_cache import BoundedIdempotencyCache
 from app.use_cases.projects import ProjectService
 
 
@@ -38,10 +39,7 @@ class TransferService:
         self._projects = project_service
         self._chapters = ChapterRepository()
         self._backups = BackupStore()
-        self._idempotency: dict[
-            tuple[UUID, str],
-            tuple[str, ExportResult | BackupResult | RestoreResult],
-        ] = {}
+        self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
 
     def export_markdown(
@@ -220,12 +218,7 @@ class TransferService:
         if not key:
             return None
         with self._lock:
-            cached = self._idempotency.get((project_id, key))
-            if not cached:
-                return None
-            if cached[0] != fingerprint:
-                raise ConflictError("Idempotency key was already used for another request")
-            return cached[1]
+            return self._idempotency.get((project_id, key), fingerprint)
 
     def _remember_result(
         self,
@@ -236,7 +229,7 @@ class TransferService:
     ) -> None:
         if key:
             with self._lock:
-                self._idempotency[(project_id, key)] = (fingerprint, result)
+                self._idempotency.remember((project_id, key), fingerprint, result)
 
 
 def _export_destination(value: str) -> Path:

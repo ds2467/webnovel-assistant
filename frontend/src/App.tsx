@@ -11,6 +11,10 @@ export default function App() {
   const [api, setApi] = useState<WorkbenchApi | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [session, setSession] = useState<SessionInfo | null>(null);
+  // Remounting the workbench after a project switch closes all overlay dialogs
+  // (backup/export/bible/...) that would otherwise stay open over the newly
+  // opened restored copy.
+  const [workbenchKey, setWorkbenchKey] = useState(0);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -48,6 +52,7 @@ export default function App() {
       const openedSession = await api.openSession(opened.projectId);
       setSession(openedSession);
       setProject(opened);
+      setWorkbenchKey((value) => value + 1);
       return true;
     } catch {
       setError("书库未能打开，请确认目录有效且具有写入权限。");
@@ -68,6 +73,7 @@ export default function App() {
     <p>正在铺开纸面，连接本地书库…</p></main>;
   if (!project) return <OpenProject shell={shell} busy={busy} error={error}
     onOpen={openProject} projects={projects} />;
-  return <Workbench api={api} project={project} readOnly={session?.readOnly ?? false}
+  return <Workbench key={workbenchKey} api={api} project={project}
+    readOnly={session?.readOnly ?? false} readOnlyReasons={session?.readOnlyReasons ?? []}
     onRefreshSession={refreshSession} onSelectDirectory={() => shell.selectDirectory()} onOpenProject={openProject} />;
 }

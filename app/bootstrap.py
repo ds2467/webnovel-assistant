@@ -7,6 +7,7 @@ import secrets
 from fastapi import FastAPI
 
 from app.api import register_error_handlers, register_routes
+from app.logging_config import configure_logging
 from app.use_cases.chapters import ChapterService
 from app.use_cases.consistency import ConsistencyService
 from app.use_cases.foreshadows import ForeshadowService
@@ -35,6 +36,7 @@ def create_app(
 ) -> FastAPI:
     """Build one local-only application with process-scoped services."""
 
+    configure_logging()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.startup_token = startup_token or secrets.token_urlsafe(32)
     app.state.csrf_token = csrf_token or secrets.token_urlsafe(32)

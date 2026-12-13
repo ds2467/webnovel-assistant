@@ -20,6 +20,7 @@ from app.storage.bible_repository import BibleRepository
 from app.storage.journal import JournalStore
 from app.storage.outline_repository import ChapterCardRepository, OutlineRepository
 from app.storage.repositories import ChapterRepository
+from app.use_cases.bounded_cache import BoundedIdempotencyCache
 from app.use_cases.settings import DELETE_CONFIRMATION
 
 
@@ -37,7 +38,7 @@ class OutlineService:
         self._cards = card_repository or ChapterCardRepository()
         self._bible = bible_repository or BibleRepository()
         self._chapters = chapter_repository or ChapterRepository()
-        self._idempotency: dict[tuple[str, str], tuple[str, object]] = {}
+        self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
 
     def get_outline(self, context: ProjectContext) -> OutlineDocument:
@@ -132,14 +133,13 @@ class OutlineService:
     def _execute(self, context, idempotency_key: str, fingerprint: str, operation):
         cache_key = (str(context.project_id), idempotency_key)
         with self._lock:
-            if idempotency_key and cache_key in self._idempotency:
-                stored_fingerprint, value = self._idempotency[cache_key]
-                if stored_fingerprint != fingerprint:
-                    raise ConflictError("Idempotency key was already used for another request")
-                return value
+            if idempotency_key:
+                cached = self._idempotency.get(cache_key, fingerprint)
+                if cached is not None:
+                    return cached
             value = operation()
             if idempotency_key:
-                self._idempotency[cache_key] = (fingerprint, value)
+                self._idempotency.remember(cache_key, fingerprint, value)
             return value
 
     def _execute_write(self, context, operations, result):

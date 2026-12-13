@@ -81,6 +81,33 @@ export interface RecoveryCandidate {
   baseFileHash: string;
 }
 
+export interface RecoveryHealth {
+  chapterId: string;
+  state: "clean" | "recoverable" | "invalid";
+  code: string;
+  message: string;
+}
+
+export interface RecoveryDisposeRequest {
+  confirmation: string;
+  chapterId?: string | null;
+}
+
+export interface RecoveryDisposeResult {
+  confirmation: string;
+  chapterId: string | null;
+  quarantinedFiles: string[];
+  remainingInvalid: number;
+  readOnly: boolean;
+  readOnlyReasons: string[];
+}
+
+export interface ConflictCopy {
+  name: string;
+  size: number;
+  modifiedAt: string;
+}
+
 export interface ShellBootstrap {
   startupToken: string;
   csrfToken: string;

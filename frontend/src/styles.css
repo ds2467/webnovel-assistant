@@ -77,6 +77,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .editor-notice p { @apply mt-1 text-[11px] leading-5 text-muted; }
   .editor-notice button { @apply flex items-center gap-1 text-xs; }
   .editor-notice button svg { @apply h-3.5 w-3.5; }
+  .notice-confirm-hint { @apply border-l-2 border-accent/40 pl-2 text-accent/90; }
+  .readonly-reasons { @apply text-[11px] leading-4 text-muted; }
+  .readonly-reasons li { @apply flex flex-col gap-0.5 rounded bg-canvas/40 px-2 py-1.5; }
+  .readonly-reasons code { @apply text-[10px] font-mono text-accent; }
 
   #chapter-status { @apply min-w-0 overflow-hidden border-l border-line bg-sidebar; }
   .status-sidebar { @apply flex h-full w-[292px]; }

@@ -21,6 +21,7 @@ from app.storage.journal import JournalStore
 from app.storage.recovery import RecoveryStore
 from app.storage.repositories import ChapterRepository, ProvenanceRepository
 from app.storage.snapshots import SnapshotStore
+from app.use_cases.bounded_cache import BoundedIdempotencyCache
 from app.use_cases.chapters import ChapterService
 
 
@@ -35,7 +36,7 @@ class VersionService:
         self._chapters = ChapterRepository()
         self._provenance = ProvenanceRepository()
         self._snapshots = SnapshotStore()
-        self._idempotency: dict[tuple[str, str, str], tuple[str, object]] = {}
+        self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
 
     def create_snapshot(
@@ -141,12 +142,9 @@ class VersionService:
     ):
         if not key:
             return None
-        cached = self._idempotency.get((str(context.project_id), operation, key))
-        if not cached:
-            return None
-        if cached[0] != fingerprint:
-            raise ConflictError("Idempotency key was already used for another request")
-        return cached[1]
+        return self._idempotency.get(
+            (str(context.project_id), operation, key), fingerprint
+        )
 
     def _remember(
         self,
@@ -158,7 +156,7 @@ class VersionService:
     ) -> None:
         if key:
             cache_key = (str(context.project_id), operation, key)
-            self._idempotency[cache_key] = (fingerprint, result)
+            self._idempotency.remember(cache_key, fingerprint, result)
 
     def _restore(self, context: ProjectContext, current, loaded) -> SaveResult:
         validate_spans(loaded.body, loaded.provenance.spans)

@@ -86,6 +86,12 @@ class ProjectService:
             root = self._roots.get(project_id)
             if not config or not root:
                 raise NotFoundError("Project is not registered")
+            # Single-window desktop app: opening a session means switching the
+            # active project, so all prior page tokens and one-time grants are
+            # revoked. This is a security invariant (see the project-switch
+            # acceptance test): a stale token must never regain write access.
+            # The refresh race is mitigated on the client by draining the edit
+            # queue before requesting a fresh session.
             self._sessions.clear()
             self._one_time_grants.clear()
             page_token = secrets.token_urlsafe(32)
