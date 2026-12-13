@@ -2,13 +2,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
-import { ENABLED_TOOLS, TOOL_TABS, toolLabel, type ToolKey } from "../scope";
+import { DIALOG_TOOLS, TOOL_TABS, toolLabel, type ToolKey } from "../scope";
 import type {
   ChapterMetadata,
   ComparisonStats,
   ConsistencyReport,
   ForeshadowView,
-  MaterialView,
   Project,
   Snapshot,
   SummaryView,
@@ -22,10 +21,6 @@ const chapter: ChapterMetadata = {
   status: "草稿", lastAppliedSeq: 0, updatedAt: "2026-01-01T00:00:00Z",
 };
 const hash = "a".repeat(64);
-const material: MaterialView = {
-  id: "m-abc123abc123", title: "城市资料", path: "08-素材/files/m-abc123abc123.md",
-  tags: [], contentHash: hash, updatedAt: "2026-01-01T00:00:00Z", body: "雾都档案", fileHash: hash,
-};
 const summary: SummaryView = {
   item: { summaryId: "summary-1", kind: "chapter", parentId: "c-1", text: "林岚抵达雾都。",
     sourceHashes: { "c-1": hash }, origin: "local", updatedAt: "2026-01-01T00:00:00Z" },
@@ -58,8 +53,6 @@ const comparison: VersionComparison = {
 
 function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   return {
-    listMaterials: vi.fn().mockResolvedValue([]),
-    createMaterial: vi.fn().mockResolvedValue({ material, indexUpdated: true }),
     listSummaries: vi.fn().mockResolvedValue([summary]),
     generateChapterSummary: vi.fn().mockResolvedValue({ item: summary.item, stale: false, candidate: null }),
     listForeshadows: vi.fn().mockResolvedValue([]),
@@ -70,25 +63,14 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   } as unknown as WorkbenchApi;
 }
 
-const ALL_TABS: readonly ToolKey[] = TOOL_TABS.map(([key]) => key);
+const ALL_TABS: readonly ToolKey[] = TOOL_TABS
+  .filter(([, , , host]) => host === "dialog")
+  .map(([key]) => key);
 
 function mount(api: WorkbenchApi, snapshots: Snapshot[] = [], readOnly = false, tabs: readonly ToolKey[] = ALL_TABS) {
   render(<S1ToolsPanel open onClose={() => {}} project={project} api={api}
     chapter={chapter} snapshots={snapshots} readOnly={readOnly} tabs={tabs} />);
 }
-
-it("test_素材创建_保存权威内容并提示索引待重建", async () => {
-  const api = fakeApi({ createMaterial: vi.fn().mockResolvedValue({ material, indexUpdated: false }) });
-  mount(api);
-  await userEvent.type(screen.getByLabelText("素材标题"), "城市资料");
-  await userEvent.type(screen.getByLabelText("素材正文"), "雾都档案");
-  await userEvent.click(screen.getByRole("button", { name: "创建素材" }));
-
-  await waitFor(() => expect(api.createMaterial).toHaveBeenCalledWith("project-1", {
-    title: "城市资料", body: "雾都档案", tags: [],
-  }));
-  expect(screen.getByRole("alert")).toHaveTextContent("素材已保存；检索缓存待重建");
-});
 
 it("test_摘要生成_使用当前章节并刷新列表", async () => {
   const api = fakeApi();
@@ -137,21 +119,21 @@ it("test_快照与当前版本对比_不传递未保存正文", async () => {
   expect(screen.getByText(/不读取未保存内容/)).toBeInTheDocument();
 });
 
-it("test_默认开关_只渲染已放开的页签", () => {
+it("test_默认开关_只渲染已放开且落在弹窗的页签", () => {
   const api = fakeApi();
   render(<S1ToolsPanel open onClose={() => {}} project={project} api={api}
     chapter={chapter} snapshots={[]} readOnly={false} />);
 
-  if (ENABLED_TOOLS.length === 0) {
+  if (DIALOG_TOOLS.length === 0) {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     return;
   }
-  if (ENABLED_TOOLS.length === 1) {
+  if (DIALOG_TOOLS.length === 1) {
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-label", toolLabel(ENABLED_TOOLS[0]));
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-label", toolLabel(DIALOG_TOOLS[0]));
     return;
   }
-  expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(ENABLED_TOOLS.map((key) => toolLabel(key)));
+  expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(DIALOG_TOOLS.map((key) => toolLabel(key)));
 });
 
 it("test_零放开_面板整体不渲染", () => {
@@ -160,18 +142,24 @@ it("test_零放开_面板整体不渲染", () => {
 });
 
 it("test_单项放开_不出现页签条直接进入该工作面", () => {
-  mount(fakeApi(), [], false, ["materials"]);
+  mount(fakeApi(), [], false, ["summaries"]);
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-  expect(screen.getByLabelText("素材标题")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "生成本章" })).toBeInTheDocument();
 });
 
 it("test_页签顺序_以注入顺序为准并默认停在首项", async () => {
   const api = fakeApi();
-  mount(api, [], false, ["summaries", "materials"]);
-  expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["摘要", "素材"]);
+  mount(api, [], false, ["summaries", "comparison"]);
+  expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["摘要", "对比"]);
   expect(screen.getByRole("tab", { name: "摘要" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("button", { name: "生成本章" })).toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole("tab", { name: "素材" }));
-  expect(screen.getByLabelText("素材标题")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("tab", { name: "对比" }));
+  expect(screen.getByRole("button", { name: "开始对比" })).toBeInTheDocument();
+});
+
+it("test_素材归属右栏_弹窗内不出现素材页签", () => {
+  mount(fakeApi());
+  expect(screen.queryByRole("tab", { name: "素材" })).not.toBeInTheDocument();
+  expect(ALL_TABS).not.toContain("materials");
 });

@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { ENABLED_TOOLS, RELEASE_SCOPE, TOOL_TABS, TOOLS_VISIBLE, toolLabel } from "./scope";
+import {
+  DIALOG_TOOLS, DIALOG_VISIBLE, ENABLED_TOOLS, RAIL_TOOLS, RELEASE_SCOPE,
+  TOOL_TABS, TOOLS_VISIBLE, toolLabel,
+} from "./scope";
 
 const SWITCH_KEYS = Object.keys(RELEASE_SCOPE.tools).sort();
 const TAB_KEYS = TOOL_TABS.map(([key]) => key);
@@ -17,4 +20,11 @@ it("test_入口文案_每个页签都有独立中文文案", () => {
   const labels = TAB_KEYS.map((key) => toolLabel(key));
   expect(new Set(labels).size).toBe(TAB_KEYS.length);
   expect(labels.every((label) => /[^\x00-\x7F]/.test(label))).toBe(true);
+});
+
+it("test_宿主划分_右栏与弹窗互补且互不重叠", () => {
+  expect([...RAIL_TOOLS, ...DIALOG_TOOLS].sort()).toEqual([...ENABLED_TOOLS].sort());
+  expect(RAIL_TOOLS.filter((key) => DIALOG_TOOLS.includes(key))).toEqual([]);
+  expect(DIALOG_VISIBLE).toBe(DIALOG_TOOLS.length > 0);
+  expect(TOOL_TABS.every(([, , , host]) => host === "rail" || host === "dialog")).toBe(true);
 });

@@ -340,6 +340,7 @@ export function Workbench({
         recoveryBody={editor.recoveryBody} message={editor.message} snapshots={snapshots}
         snapshotLoading={snapshotLoading} snapshotError={snapshotError} rollbackDisabled={rollbackDisabled}
         readOnly={editor.readOnly} readOnlyReasons={readOnlyReasons}
+        project={project} api={api}
         onClose={() => setRightOpen(false)} onRetry={editor.retry}
         onAdoptRecovery={() => void adoptRecovery()}
         onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined}

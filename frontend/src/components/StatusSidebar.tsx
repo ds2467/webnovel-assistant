@@ -1,8 +1,10 @@
 import { useState } from "react";
+import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
-import { ENABLED_TOOLS, RELEASE_SCOPE, TOOLS_VISIBLE, toolLabel } from "../scope";
-import type { Snapshot } from "../types";
+import { DIALOG_TOOLS, DIALOG_VISIBLE, RAIL_TOOLS, RELEASE_SCOPE, toolLabel } from "../scope";
+import type { Project, Snapshot } from "../types";
 import { Icon, type IconName } from "./Icon";
+import { MaterialWorkspace } from "./MaterialWorkspace";
 import { SnapshotPanel } from "./SnapshotPanel";
 
 interface StatusSidebarProps {
@@ -19,6 +21,9 @@ interface StatusSidebarProps {
   readOnly?: boolean;
   /** Server-reported reason codes that keep the project read-only. */
   readOnlyReasons?: string[];
+  /** 右栏查询区所需；缺失时（例如单测只渲染状态栏）不渲染查询。 */
+  project?: Project;
+  api?: WorkbenchApi;
   onClose: () => void;
   onRetry: () => void;
   onAdoptRecovery: () => void;
@@ -52,16 +57,22 @@ const REASON_HINTS: Record<string, string> = {
   HEALTH_CHECK_FAILED: "数据体检未通过，请查看健康报告。",
 };
 
-/** Explain durable state and keep unavailable S1 actions visibly disabled. */
+/** 右栏助手槽：查询区常驻在上，随后是本章状态与版本入口。 */
 export function StatusSidebar(props: StatusSidebarProps) {
   const warning = ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(props.status);
   const reasons = props.readOnlyReasons ?? [];
+  const showQuery = RAIL_TOOLS.length > 0 && props.project && props.api;
   return (
-    <aside className="status-sidebar" aria-label="章节状态">
+    <aside className="status-sidebar" aria-label="助手与章节状态">
       <div className="status-inner">
-        <div className="sidebar-heading"><span>本章状态</span>
+        <div className="sidebar-heading"><span>助手</span>
           <button type="button" className="icon-button" onClick={props.onClose} aria-label="收起状态栏">
             <Icon name="close" className="h-4 w-4" /></button></div>
+        {showQuery && (
+          <section className="rail-section" aria-label="查询">
+            <MaterialWorkspace project={props.project!} api={props.api!} readOnly={!!props.readOnly} />
+          </section>
+        )}
         <section className="px-5 py-6">
           <div className={`save-state ${warning ? "is-warning" : ""}`}>
             <span className="state-icon"><Icon name={warning ? "alert" : "check"} /></span>
@@ -93,8 +104,8 @@ export function StatusSidebar(props: StatusSidebarProps) {
             {RELEASE_SCOPE.outline && props.onOpenOutline && (
               <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={props.onOpenOutline} />
             )}
-            {TOOLS_VISIBLE && props.onOpenTools && (
-              <ActiveAction icon="backup" label="数据与回看" detail={ENABLED_TOOLS.map(toolLabel).join(" · ")}
+            {DIALOG_VISIBLE && props.onOpenTools && (
+              <ActiveAction icon="backup" label="数据与回看" detail={DIALOG_TOOLS.map(toolLabel).join(" · ")}
                 onClick={props.onOpenTools} />
             )}
             {RELEASE_SCOPE.snapshots && (
