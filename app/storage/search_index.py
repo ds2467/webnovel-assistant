@@ -24,7 +24,7 @@ class SearchIndex:
         with self._connect() as connection:
             self._ensure_schema(connection)
             existing = {
-                row[0]: (row[1], row[2])
+                row[1]: (row[0], row[2])
                 for row in connection.execute("SELECT id, document_key, content_hash FROM documents")
             }
             wanted = {document.key: document for document in documents}

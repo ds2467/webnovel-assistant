@@ -19,3 +19,5 @@ frontend/playwright-report/
 frontend/.e2e-auth.json
 frontend/.tmp-vitest/
 .tmp-pytest/
+
+.tmp-bench/
