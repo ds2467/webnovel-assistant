@@ -246,8 +246,7 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "晴窗" })).toBeInTheDocument());
   });
 
-  it("test_章节删除_二次确认后移除章节", async () => {
-    const deleteChapter = vi.fn().mockResolvedValue(undefined);
+  it("test_章节删除_二次确认后移除章节", async () => {    const deleteChapter = vi.fn().mockResolvedValue(undefined);
     const api = fakeApi({
       deleteChapter,
       listChapters: vi.fn().mockResolvedValueOnce([record.metadata]).mockResolvedValue([]),
@@ -261,5 +260,56 @@ describe("Workbench", () => {
 
     await waitFor(() => expect(deleteChapter).toHaveBeenCalledWith("project-1", "c-1", record.fileHash));
     await waitFor(() => expect(screen.queryByRole("button", { name: /雨夜/ })).not.toBeInTheDocument());
+  });
+
+  it("test_收工清单_汇总本章字数与全书进度", async () => {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: "收工" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "今日收工" });
+    expect(dialog).toHaveTextContent("这本书");
+    expect(dialog).toHaveTextContent("雨夜");
+    expect(within(dialog).getByRole("button", { name: "收工" })).toBeEnabled();
+  });
+
+  it("test_收工_先保存当前正文再出清单", async () => {
+    const saved = { ...record, body: "收工前正文", fileHash: "e".repeat(64),
+      metadata: { ...record.metadata, wordCount: 5, lastAppliedSeq: 1 } };
+    const saveChapter = vi.fn().mockResolvedValue({ fileHash: saved.fileHash, contentHash: "x", lastAppliedSeq: 1 });
+    const api = fakeApi({
+      saveChapter, appendEdit: vi.fn().mockResolvedValue(editAck),
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValue(saved),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "收工前正文" } });
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
+
+    await userEvent.click(screen.getByRole("button", { name: "收工" }));
+
+    expect(await screen.findByRole("dialog", { name: "今日收工" })).toBeInTheDocument();
+    expect(saveChapter).toHaveBeenCalledWith("project-1", "c-1", record.fileHash);
+  });
+
+  it("test_收工清单_列出待处置恢复候选与快照", async () => {
+    const recoveryMeta = { ...record.metadata, hasRecoveryCandidate: true };
+    const api = fakeApi({
+      listChapters: vi.fn().mockResolvedValue([recoveryMeta]),
+      listSnapshots: vi.fn().mockResolvedValue([firstSnapshot]),
+      recoveryCandidates: vi.fn().mockResolvedValue([{
+        chapterId: "c-1", body: "恢复正文", lastAppliedSeq: 1, baseFileHash: record.fileHash,
+      }]),
+    });
+    render(<Workbench api={api} project={project} readOnly onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveAttribute("readonly"));
+
+    await userEvent.click(screen.getByRole("button", { name: "收工" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "今日收工" });
+    expect(dialog).toHaveTextContent("未处置的恢复候选");
+    expect(dialog).toHaveTextContent("初稿");
+    expect(within(dialog).getByRole("button", { name: "知道了" })).toBeInTheDocument();
   });
 });

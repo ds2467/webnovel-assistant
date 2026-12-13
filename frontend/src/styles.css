@@ -20,6 +20,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .save-button { @apply flex h-9 items-center gap-2 rounded-md bg-ink px-3 text-xs text-paper transition hover:bg-accent disabled:opacity-40; }
   .save-button svg { @apply h-4 w-4; }
   .save-button kbd { @apply ml-2 border-l border-white/20 pl-3 font-sans text-[10px] text-white/60; }
+  /* 顶栏动作条：用作者的动作命名，不用模块名。低频入口仍走右栏 */
+  .header-acts { @apply ml-6 mr-auto flex items-center gap-0.5; }
+  .header-act { @apply flex h-8 items-center gap-1.5 rounded px-2.5 text-[11px] text-ink/70 transition hover:bg-black/5 hover:text-ink disabled:opacity-40; }
+  .header-act kbd { @apply rounded border border-line px-1 font-sans text-[9px] leading-4 text-muted/70; }
+  .header-act-primary { @apply px-3 font-medium text-accent ring-1 ring-inset ring-accent/30 hover:bg-accent/10 hover:text-accent; }
+  .header-act-sep { @apply mx-1.5 h-4 w-px bg-line; }
   .primary-button { @apply flex h-11 items-center justify-center gap-2 rounded-md bg-ink px-4 text-sm text-paper transition hover:bg-accent disabled:opacity-40; }
   .secondary-button { @apply flex h-10 items-center justify-center gap-2 rounded-md border border-line bg-transparent px-4 text-xs text-ink transition hover:border-muted; }
   .eyebrow { @apply text-[10px] font-medium uppercase tracking-[0.24em] text-accent; }
@@ -37,17 +43,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .sidebar-heading { @apply flex h-12 items-center justify-between px-5 text-[10px] font-medium uppercase tracking-[0.2em] text-muted; }
   .chapter-nav { @apply min-h-0 flex-1 overflow-y-auto px-3 pb-5; }
   .volume-title { @apply px-2 pb-2 pt-4 text-[10px] tracking-[0.18em] text-muted; }
-  .chapter-item { @apply relative flex w-full items-start gap-3 rounded-md px-3 py-3 text-left text-[13px] text-muted transition hover:bg-black/[0.035] hover:text-ink disabled:opacity-50; }
+  .chapter-item { @apply relative flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[13px] text-muted transition hover:bg-black/[0.035] hover:text-ink disabled:opacity-50; }
   .chapter-item.is-active { @apply bg-paper text-ink shadow-sm; }
-  .chapter-item.is-active::before { content: ""; @apply absolute bottom-3 left-0 top-3 w-0.5 rounded-full bg-accent; }
-  .chapter-number { @apply pt-0.5 font-mono text-[10px] text-muted/70; }
-  .chapter-meta { @apply mt-1.5 block text-[10px] font-normal text-muted/80; }
-  .chapter-recovery { @apply ml-2 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[9px] text-accent; }
+  .chapter-item.is-active::before { content: ""; @apply absolute bottom-2.5 left-0 top-2.5 w-0.5 rounded-full bg-accent; }
+  .chapter-number { @apply shrink-0 font-mono text-[10px] text-muted/70; }
+  /* 状态只用一个色点：三态文本会把长标题挤断（真实数据只有 草稿/定稿 两态） */
+  .chapter-status-dot { @apply h-1.5 w-1.5 shrink-0 rounded-full bg-muted/35; }
+  .chapter-status-dot[data-status="定稿"] { @apply bg-[#6e8973]; }
+  .chapter-meta { @apply shrink-0 font-mono text-[10px] font-normal text-muted/80; }
+  .chapter-recovery { @apply shrink-0 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[9px] text-accent; }
   .chapter-row { @apply relative; }
-  .chapter-actions { @apply pointer-events-none absolute right-2 top-2 flex gap-1 opacity-0 transition; }
-  .chapter-row:hover .chapter-actions, .chapter-row:focus-within .chapter-actions { @apply pointer-events-auto opacity-100; }
-  .chapter-action { @apply flex h-6 w-6 items-center justify-center rounded text-muted/70 transition hover:bg-black/5 hover:text-accent disabled:opacity-40; }
-  .chapter-action svg { @apply h-3.5 w-3.5; }
+  /* 操作行放在选中项下方，而不是悬浮压住字数——与星月的「选中才有操作条」一致 */
+  .chapter-actions { @apply -mt-0.5 flex items-center justify-end gap-1 pb-1.5 pr-2; }
+  .chapter-action { @apply flex h-6 items-center gap-1 rounded px-1.5 text-[10px] text-muted/70 transition hover:bg-black/5 hover:text-accent disabled:opacity-40; }
+  .chapter-action svg { @apply h-3 w-3; }
   .chapter-inline-form { @apply space-y-2 rounded-md bg-paper p-3 shadow-sm; }
   .chapter-inline-form .text-field { @apply mt-0 h-9 text-xs; }
   .chapter-inline-form .primary-button { @apply h-9 text-xs; }
@@ -60,8 +69,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .create-form .text-field { @apply h-9 text-xs; }
 
   .editor-column { @apply relative flex min-w-0 flex-col bg-paper; background-image: radial-gradient(circle at 20% 0, rgba(162,77,56,.025), transparent 32%); }
-  .editor-heading { @apply mx-auto w-full max-w-[800px] shrink-0 px-14 pb-5 pt-9; }
+  .editor-heading { @apply relative mx-auto w-full max-w-[800px] shrink-0 px-14 pb-5 pt-9; }
   .editor-heading h1 { @apply mt-2 font-manuscript text-[27px] font-medium tracking-[0.06em] text-ink; }
+  /* 字数就地显示在标题右侧，不做仪表盘 */
+  .title-wordcount { @apply absolute bottom-6 right-14 flex items-center gap-2 font-mono text-[10px] text-muted; }
+  .title-wordcount strong { @apply text-[11px] font-medium text-ink; }
+  .title-wordcount em { @apply not-italic text-[9px] text-muted/70; }
   .title-rule { @apply mt-5 block h-px w-10 bg-accent/60; }
   .editor-scroll { @apply min-h-0 flex-1 overflow-y-auto; }
   .manuscript-editor { @apply mx-auto block h-full min-h-[320px] w-full max-w-[800px] resize-none bg-transparent px-14 pb-16 pt-2 font-manuscript text-[18px] leading-[2.05] tracking-[0.045em] text-ink caret-accent placeholder:text-muted/40 focus:outline-none read-only:text-muted; }
@@ -149,6 +162,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .modal-feedback { @apply mt-3 rounded-md border bg-paper/60 px-3 py-2 text-[11px] leading-5; }
   .modal-feedback.is-error { @apply border-accent/50 text-accent; }
   .modal-feedback.is-success { @apply border-[#6e8973]/50 text-[#6e8973]; }
+
+  /* 收工清单：所有检查延迟到这里，只报不判、可忽略 */
+  .wrapup-panel { @apply max-w-xl; }
+  .wrapup-summary { @apply mt-4 rounded-md border border-line bg-canvas/40 px-4 py-3 text-[11px] leading-6 text-muted; }
+  .wrapup-summary strong { @apply font-medium text-ink; }
+  .wrapup-list { @apply mt-4 space-y-2; }
+  .wrapup-item { @apply flex items-start gap-3 rounded-md border border-line/70 bg-white/40 p-3 pr-4; }
+  .wrapup-item .wrapup-body { @apply min-w-0 flex-1; }
+  .wrapup-item strong { @apply block text-xs font-medium leading-5 text-ink; }
+  .wrapup-item p { @apply mt-1 break-words text-[10px] leading-5 text-muted; }
+  .wrapup-item button { @apply shrink-0 text-[10px] text-accent underline; }
+  .wrapup-tag { @apply shrink-0 rounded-sm px-1.5 py-0.5 text-[9px] tracking-wide; }
+  .wrapup-tag.is-warn { @apply bg-[#a67c00]/[0.12] text-[#8a6600]; }
+  .wrapup-tag.is-info { @apply bg-black/[0.055] text-muted; }
+  .wrapup-tag.is-fs { @apply bg-[#6e8973]/[0.12] text-[#56705b]; }
+  .wrapup-empty { @apply mt-4 rounded-md border border-dashed border-line px-4 py-6 text-center text-[11px] leading-6 text-muted; }
+  .wrapup-note { @apply mt-3 text-[10px] leading-5 text-muted/80; }
 
   .bible-panel { @apply max-w-lg; }
   .bible-health { @apply mt-3 space-y-1 rounded-md border border-line bg-paper/60 px-3 py-2 text-[11px] leading-5; }

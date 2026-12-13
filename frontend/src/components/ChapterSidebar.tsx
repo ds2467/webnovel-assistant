@@ -66,6 +66,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
           {chapters.map((chapter) => {
             const editing = action?.kind === "rename" && action.id === chapter.id;
             const confirming = action?.kind === "delete" && action.id === chapter.id;
+            const active = chapter.id === props.selectedId;
             return <div key={chapter.id} className="chapter-row">
               {editing ? <form className="chapter-inline-form" onSubmit={(event) => void submitRename(event)}>
                 <input autoFocus aria-label="重命名章节" value={draft} maxLength={300} required
@@ -74,24 +75,26 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                   <button type="button" className="secondary-button" onClick={() => setAction(null)}>取消</button></div>
               </form> : <>
                 <button type="button" disabled={props.busy} onClick={() => void props.onSelect(chapter.id)}
-                  className={`chapter-item ${chapter.id === props.selectedId ? "is-active" : ""}`}>
+                  title={`${chapter.title} · ${chapter.status}`}
+                  className={`chapter-item ${active ? "is-active" : ""}`}>
                   <span className="chapter-number">{chapter.order.toString().padStart(2, "0")}</span>
-                  <span className="min-w-0 flex-1"><span className="block truncate">{chapter.title}</span>
-                    <span className="chapter-meta">{chapter.wordCount} 字 · {chapter.status}
-                      {chapter.hasRecoveryCandidate && <span className="chapter-recovery">待恢复</span>}</span></span>
+                  <span className="chapter-status-dot" data-status={chapter.status} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate">{chapter.title}</span>
+                  <span className="chapter-meta">{chapter.wordCount > 0 ? chapter.wordCount : "—"}</span>
+                  {chapter.hasRecoveryCandidate && <span className="chapter-recovery">待恢复</span>}
                 </button>
                 {confirming ? <div className="chapter-confirm" role="alertdialog" aria-label="删除章节确认">
                   <p>删除《{chapter.title}》？正文与恢复记录将一并移除。</p>
                   <div className="flex gap-2"><button type="button" className="danger-button flex-1"
                     disabled={props.busy} onClick={() => void submitDelete()}>确认删除</button>
                     <button type="button" className="secondary-button" onClick={() => setAction(null)}>取消</button></div>
-                </div> : <div className="chapter-actions">
+                </div> : active && <div className="chapter-actions">
                   <button type="button" className="chapter-action" aria-label={`重命名 ${chapter.title}`}
                     disabled={props.busy || props.readOnly} onClick={() => startRename(chapter)}>
-                    <Icon name="edit" /></button>
+                    <Icon name="edit" /><span>重命名</span></button>
                   <button type="button" className="chapter-action" aria-label={`删除 ${chapter.title}`}
                     disabled={props.busy || props.readOnly} onClick={() => setAction({ kind: "delete", id: chapter.id })}>
-                    <Icon name="trash" /></button>
+                    <Icon name="trash" /><span>删除</span></button>
                 </div>}
               </>}
             </div>;

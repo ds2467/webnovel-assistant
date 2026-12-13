@@ -12,6 +12,7 @@ import { Icon } from "./Icon";
 import { OutlinePanel } from "./OutlinePanel";
 import { S1ToolsPanel } from "./S1ToolsPanel";
 import { StatusSidebar } from "./StatusSidebar";
+import { WrapUpDialog } from "./WrapUpDialog";
 
 interface WorkbenchProps {
   api: WorkbenchApi;
@@ -34,6 +35,9 @@ export function Workbench({
   const [bibleOpen, setBibleOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [wrapupOpen, setWrapupOpen] = useState(false);
+  const [wrapupBusy, setWrapupBusy] = useState(false);
+  const [wrapupNote, setWrapupNote] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rightOpen, setRightOpen] = useState(true);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -46,6 +50,10 @@ export function Workbench({
   const selected = useMemo(() => chapters.find((item) => item.id === selectedId) ?? null, [chapters, selectedId]);
   const recoveryChapterCount = useMemo(
     () => chapters.filter((item) => item.hasRecoveryCandidate).length,
+    [chapters],
+  );
+  const bookWords = useMemo(
+    () => chapters.reduce((sum, item) => sum + (item.wordCount || 0), 0),
     [chapters],
   );
   const editor = useChapterEditor({
@@ -124,6 +132,25 @@ export function Workbench({
     }
   };
   const rollbackDisabled = editor.readOnly || !["clean", "saved"].includes(editor.status) || !editor.fileHash;
+
+  // 收工是所有检查的汇总点：在这里保存、汇总，绝不打断正在打的字。
+  const openWrapUp = async () => {
+    if (navigationBusy || wrapupBusy) return;
+    setWrapupBusy(true);
+    setWrapupNote("");
+    try {
+      if (selected && !editor.readOnly && editor.status !== "recovery") {
+        const saved = await editor.save();
+        if (!saved) setWrapupNote("本章这次没有保存成功，下面只反映已经落盘的内容。");
+      }
+      setWrapupOpen(true);
+    } catch {
+      setWrapupNote("保存时出错了，下面只反映已经落盘的内容。");
+      setWrapupOpen(true);
+    } finally {
+      setWrapupBusy(false);
+    }
+  };
 
   const refresh = useCallback(async () => {
     try {
@@ -262,6 +289,15 @@ export function Workbench({
       <div className="flex items-center gap-3"><span className="header-brand"><Icon name="book" /></span>
         <span className="text-sm font-semibold tracking-[0.16em]">拾墨</span><span className="header-divider" />
         <span className="max-w-64 truncate text-xs text-muted">{project.name}</span></div>
+      <div className="header-acts">
+        {RELEASE_SCOPE.bible && <button type="button" className="header-act"
+          onClick={() => setBibleOpen(true)}>查设定<kbd>⌃K</kbd></button>}
+        {RELEASE_SCOPE.outline && <button type="button" className="header-act"
+          onClick={() => setOutlineOpen(true)}>章卡</button>}
+        {(RELEASE_SCOPE.bible || RELEASE_SCOPE.outline) && <span className="header-act-sep" />}
+        <button type="button" className="header-act header-act-primary" disabled={wrapupBusy}
+          onClick={() => void openWrapUp()}>{wrapupBusy ? "保存中…" : "收工"}</button>
+      </div>
       <div className="flex items-center gap-2">
         <span className="mr-3 hidden text-[11px] tracking-wide text-muted sm:inline">
           {headerStatus}</span>
@@ -281,7 +317,9 @@ export function Workbench({
       <main className="editor-column">
         {selected ? <>
           <div className="editor-heading"><p className="eyebrow">{selected.volume} · 第 {selected.order} 章</p>
-            <h1>{selected.title}</h1><span className="title-rule" /></div>
+            <h1>{selected.title}</h1><span className="title-rule" />
+            <span className="title-wordcount"><strong>{editor.wordCount.toLocaleString("zh-CN")}</strong>字
+              {["pending", "dirty", "saving"].includes(editor.status) && <em>· 保存后更新</em>}</span></div>
           <EditorNotice status={editor.status} message={editor.message} title={editor.title}
             onRetry={editor.retry} onAdoptRecovery={() => void adoptRecovery()}
             onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined} />
@@ -291,8 +329,9 @@ export function Workbench({
             onCompositionEnd={(event) => editor.endComposition(event.currentTarget.value)}
             onBlur={() => void editor.save()} placeholder={editor.status === "loading" ? "正在读取正文…" : "从这里开始，写下这一幕……"}
             className="manuscript-editor" /></div>
-          <footer className="editor-footer"><span>本章 {editor.wordCount.toLocaleString("zh-CN")} 字
-            {["pending", "dirty", "saving"].includes(editor.status) && <em> · 保存后更新</em>}</span>
+          <footer className="editor-footer"><span>{["pending", "dirty", "saving"].includes(editor.status)
+            ? "有未落盘的改动 · 失焦或 Ctrl S 立即保存"
+            : "正文已落盘"}</span>
             <span>{formatSavedAt(editor.lastSavedAt)}{!rightOpen && " · 专注写作"}</span></footer>
         </> : <EmptyCatalog loading={catalogLoading} />}
       </main>
@@ -322,6 +361,11 @@ export function Workbench({
       chapters={chapters} readOnly={readOnly} />
     <S1ToolsPanel open={toolsOpen} onClose={() => setToolsOpen(false)} project={project} api={api}
       chapter={selected} snapshots={snapshots} readOnly={readOnly} />
+    <WrapUpDialog open={wrapupOpen} onClose={() => setWrapupOpen(false)}
+      chapterTitle={selected?.title ?? null} chapterWords={editor.wordCount}
+      chapterTotal={chapters.length} bookWords={bookWords} lastSavedAt={editor.lastSavedAt}
+      recoveryChapters={recoveryChapterCount} snapshots={snapshots}
+      readOnly={editor.readOnly} note={wrapupNote} />
   </div>;
 }
 
