@@ -28,6 +28,7 @@ from app.models import (
     ConfirmationRequest,
     ConflictDisposeRequest,
     ConflictDisposeResult,
+    ConflictResolutionRequest,
     ConsistencyCheckRequest,
     EditBatch,
     HealthIssue,
@@ -44,6 +45,7 @@ from app.models import (
     NameMatchRequest,
     OutlineUpdateRequest,
     ProjectCreateRequest,
+    QuarantineDisposeRequest,
     RecoveryDisposeRequest,
     RecoveryDisposeResult,
     RollbackRequest,
@@ -339,6 +341,81 @@ def register_routes(app: FastAPI) -> None:
         return success(ConflictDisposeResult(
             confirmation=payload.confirmation, removed=removed, remaining=len(remaining),
         ))
+
+    @app.get("/api/v1/projects/{project_id}/conflict-copies/{name}")
+    def read_conflict_copy(project_id: str, name: str, request: Request):
+        """Return one preserved artifact so the author can read and copy it."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.chapter_service.read_conflict_copy(context, name))
+
+    @app.get("/api/v1/projects/{project_id}/recovery-quarantine")
+    def list_recovery_quarantine(project_id: str, request: Request):
+        """List quarantined recovery evidence; never mutates it."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.chapter_service.quarantined_recovery(context))
+
+    @app.post("/api/v1/projects/{project_id}/recovery-quarantine/disposal")
+    def dispose_recovery_quarantine(
+        project_id: str, payload: QuarantineDisposeRequest, request: Request
+    ):
+        """Delete quarantined evidence only after an explicit confirmation."""
+
+        require_write(request)
+        context = project_context(request, project_id)
+        removed = request.app.state.chapter_service.dispose_quarantine(
+            context, payload.folders, payload.confirmation
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=quarantine_disposal project_id=%s removed=%d",
+            context.project_id, len(removed),
+        )
+        remaining = request.app.state.chapter_service.quarantined_recovery(context)
+        return success({
+            "confirmation": payload.confirmation,
+            "removed": removed,
+            "remaining": len(remaining),
+        })
+
+    @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/conflict-resolutions")
+    def resolve_conflict(
+        project_id: str,
+        chapter_id: str,
+        payload: ConflictResolutionRequest,
+        request: Request,
+    ):
+        """Exit a conflict frozen chapter with an explicit, reversible choice.
+
+        Both directions bypass the read-only write gate on purpose: the stale
+        recovery evidence is exactly what keeps that gate closed, so requiring
+        writability here would restore the deadlock this endpoint exists to
+        break. Safety comes from elsewhere — ``keep_disk`` never touches the
+        Markdown file, and ``keep_memory`` needs the explicit confirmation
+        phrase plus a match with the hash currently on disk, and archives that
+        disk version before overwriting it.
+        """
+
+        require_write(request)
+        context = project_context(request, project_id, write=False)
+        result = request.app.state.chapter_service.resolve_conflict(
+            context,
+            chapter_id,
+            payload.resolution,
+            payload.expected_file_hash,
+            payload.confirmation,
+        )
+        request.app.state.workspace_service.refresh_access(context)
+        data = _serialize(result)
+        data["readOnly"] = context.read_only
+        data["readOnlyReasons"] = list(context.read_only_reasons)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=conflict_resolution project_id=%s chapter_id=%s resolution=%s",
+            context.project_id, chapter_id, payload.resolution,
+        )
+        return success(data)
 
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/recovery-adoptions")
     def adopt_recovery(

@@ -381,6 +381,25 @@ class ConflictDisposeResult(ContractModel):
     remaining: int = 0
 
 
+class ConflictResolutionRequest(ContractModel):
+    """Explicit way out of a chapter frozen by an external change.
+
+    ``keep_disk`` drops the in-memory edits (quarantined, never deleted) and
+    keeps the Markdown file as-is. ``keep_memory`` overwrites the Markdown file
+    with the in-memory draft after a second confirmation phrase, and preserves
+    the previous disk version as a new conflict copy first.
+    """
+
+    resolution: Literal["keep_disk", "keep_memory"]
+    expected_file_hash: str = ""
+    confirmation: str = ""
+
+
+class QuarantineDisposeRequest(ContractModel):
+    confirmation: str = Field(min_length=1)
+    folders: list[str] | None = None
+
+
 class ChapterCreateRequest(ContractModel):
     title: str = Field(min_length=1, max_length=300)
     volume: str = Field(default="卷一", min_length=1, max_length=100)

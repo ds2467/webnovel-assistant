@@ -9,7 +9,7 @@ import tempfile
 from uuid import uuid4
 
 from app.domain.provenance import apply_edit
-from app.domain.text import body_hash, hash_bytes
+from app.domain.text import body_hash, hash_bytes, split_frontmatter
 from app.models import (
     RECOVERY_BASE_HASH_MISMATCH,
     RECOVERY_CHAIN_BROKEN,
@@ -22,6 +22,7 @@ from app.models import (
     ContractModel,
     EditBatch,
     JournalOperation,
+    NotFoundError,
     ProvenanceSpan,
     RecoveryCandidate,
     RecoveryDataError,
@@ -32,6 +33,17 @@ from app.storage.locks import LockManager
 
 
 ZERO_HASH = "0" * 64
+_QUARANTINE_STAMP = "%Y%m%dT%H%M%S%fZ"
+
+
+def _parse_stamp(stamp: str, folder: Path) -> str:
+    """Return the quarantine creation time as ISO text, falling back to mtime."""
+
+    try:
+        moment = datetime.strptime(stamp, _QUARANTINE_STAMP).replace(tzinfo=timezone.utc)
+    except ValueError:
+        moment = datetime.fromtimestamp(folder.stat().st_mtime, timezone.utc)
+    return moment.isoformat()
 
 
 class StoredIdempotency(ContractModel):
@@ -178,7 +190,7 @@ class RecoveryStore:
         ]
         if not sources:
             return []
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        stamp = datetime.now(timezone.utc).strftime(_QUARANTINE_STAMP)
         folder = self._recovery_root / "quarantine" / f"{stamp}-{chapter_id}"
         moved: list[str] = []
         with self._locks.transaction([*sources, folder]):
@@ -198,28 +210,139 @@ class RecoveryStore:
     # chapter mid-edit. They must be discoverable and disposable, otherwise
     # they accumulate forever and — being outside the backup authority set —
     # are lost if the local directory is damaged.
+    #
+    # Two producers write here: the chapter editor writes ``-disk.md`` /
+    # ``-memory.md`` pairs, and journal preflight writes ``-<index>.bin`` raw
+    # snapshots. Both are evidence, so both are listed, previewed and disposable.
     _CONFLICT_NAME = re.compile(r"^[0-9a-f]{32}-(disk|memory)\.md$")
+    _JOURNAL_CONFLICT_NAME = re.compile(r"^[0-9a-f]{32}-\d+\.bin$")
 
     def _conflict_root(self) -> Path:
         return self._recovery_root / "conflicts"
 
+    def _conflict_kind(self, name: str) -> str:
+        if self._CONFLICT_NAME.match(name):
+            return "chapter"
+        if self._JOURNAL_CONFLICT_NAME.match(name):
+            return "journal"
+        return ""
+
+    def _conflict_chapter_id(self, path: Path) -> str:
+        """Best-effort chapter attribution from the preserved frontmatter."""
+
+        try:
+            document = split_frontmatter(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return ""
+        chapter_id = document.metadata.get("id")
+        return chapter_id if isinstance(chapter_id, str) else ""
+
+    def _conflict_preview(self, path: Path) -> str:
+        """First readable line of the preserved body, never the whole chapter."""
+
+        try:
+            document = split_frontmatter(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return ""
+        flat = " ".join(document.body.split())
+        return flat[:80]
+
     def list_conflicts(self) -> list[dict]:
-        """List preserved conflict copies with size and modification time."""
+        """List preserved conflict copies with size, kind and a short preview."""
 
         root = self._conflict_root()
         if not root.is_dir():
             return []
         items = []
         for path in sorted(root.iterdir(), key=lambda item: item.name):
-            if not path.is_file() or not self._CONFLICT_NAME.match(path.name):
+            if not path.is_file():
+                continue
+            kind = self._conflict_kind(path.name)
+            if not kind:
                 continue
             stat = path.stat()
             items.append({
                 "name": path.name,
+                "kind": kind,
                 "size": stat.st_size,
+                "chapterId": self._conflict_chapter_id(path) if kind == "chapter" else "",
+                "preview": self._conflict_preview(path) if kind == "chapter" else "",
                 "modifiedAt": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
             })
         return items
+
+    def read_conflict(self, name: str) -> dict:
+        """Return one preserved artifact so the author can read and copy it.
+
+        Names are strictly validated against the generated patterns, so a
+        traversal attempt can never resolve outside the conflicts directory.
+        """
+
+        if not self._conflict_kind(name):
+            raise NotFoundError("Conflict copy not found")
+        path = self._conflict_root() / name
+        if not path.is_file():
+            raise NotFoundError("Conflict copy not found")
+        kind = self._conflict_kind(name)
+        if kind == "chapter":
+            try:
+                document = split_frontmatter(path.read_text("utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ConflictError("Conflict copy is not readable") from exc
+            chapter_id = document.metadata.get("id")
+            return {
+                "name": name,
+                "kind": kind,
+                "chapterId": chapter_id if isinstance(chapter_id, str) else "",
+                "body": document.body,
+                "binary": False,
+            }
+        return {"name": name, "kind": kind, "chapterId": "", "body": "", "binary": True}
+
+    def list_quarantine(self) -> list[dict]:
+        """List quarantined recovery evidence so it stays visible, not buried."""
+
+        root = self._recovery_root / "quarantine"
+        if not root.is_dir():
+            return []
+        items = []
+        for folder in sorted(root.iterdir()):
+            if not folder.is_dir():
+                continue
+            files = sorted(item for item in folder.iterdir() if item.is_file())
+            if not files:
+                continue
+            stamp, _, chapter_id = folder.name.partition("-")
+            items.append({
+                "folder": folder.name,
+                "chapterId": chapter_id,
+                "createdAt": _parse_stamp(stamp, folder),
+                "files": [item.name for item in files],
+                "size": sum(item.stat().st_size for item in files),
+            })
+        items.sort(key=lambda item: (item["createdAt"], item["folder"]), reverse=True)
+        return items
+
+    def dispose_quarantine(self, folders: list[str] | None = None) -> list[str]:
+        """Delete quarantined evidence after explicit second confirmation."""
+
+        root = self._recovery_root / "quarantine"
+        if not root.is_dir():
+            return []
+        allowed = {item["folder"] for item in self.list_quarantine()}
+        targets = [
+            root / name for name in (folders if folders is not None else sorted(allowed))
+            if name in allowed
+        ]
+        removed: list[str] = []
+        with self._locks.transaction([*targets, root]):
+            for target in targets:
+                for item in sorted(target.iterdir()):
+                    if item.is_file():
+                        item.unlink()
+                target.rmdir()
+                removed.append(f"quarantine/{target.name}")
+        return removed
 
     def dispose_conflicts(self, names: list[str] | None = None) -> list[str]:
         """Remove listed conflict copies after explicit confirmation.

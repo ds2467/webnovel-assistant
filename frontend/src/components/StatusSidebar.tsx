@@ -32,6 +32,7 @@ interface StatusSidebarProps {
   onRollbackSnapshot: (snapshotId: string) => void;
   onOpenExport: () => void;
   onOpenBackup?: () => void;
+  onOpenArchive?: () => void;
   onOpenBible?: () => void;
   onOpenOutline?: () => void;
   onOpenTools?: () => void;
@@ -117,6 +118,10 @@ export function StatusSidebar(props: StatusSidebarProps) {
               detail={props.recoveryCount ? `${props.recoveryCount} 个候选` : undefined}
               elsewhere={Math.max(0, props.recoveryChapters - (props.status === "recovery" ? 1 : 0))}
               recoveryBody={props.recoveryBody} onAdopt={props.onAdoptRecovery} />
+            {props.onOpenArchive && (
+              <ActiveAction icon="shield" label="冲突与留档" detail="副本 · 隔离区"
+                onClick={props.onOpenArchive} />
+            )}
             <ActiveAction icon="export" label="导出 Markdown" detail="合并章节" onClick={props.onOpenExport} />
             {RELEASE_SCOPE.backups && (props.onOpenBackup
               ? <ActiveAction icon="backup" label="备份与恢复" detail="全量备份" onClick={props.onOpenBackup} />

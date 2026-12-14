@@ -196,6 +196,27 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .modal-feedback { @apply mt-3 rounded-md border bg-paper/60 px-3 py-2 text-[11px] leading-5; }
   .modal-feedback.is-error { @apply border-accent/50 text-accent; }
   .modal-feedback.is-success { @apply border-[#6e8973]/50 text-[#6e8973]; }
+  .modal-hint { @apply mt-3 text-[11px] leading-5 text-muted; }
+
+  /* 冲突与留档：无法写入的一侧必须可读、可删，否则等于悄悄丢失 */
+  .archive-panel { @apply max-w-2xl; }
+  .archive-section { @apply mt-5 border-t border-line/70 pt-4; }
+  .archive-heading { @apply flex items-baseline justify-between; }
+  .archive-heading h4 { @apply text-xs font-medium text-ink; }
+  .archive-heading span { @apply text-[10px] text-muted; }
+  .archive-list { @apply mt-3 max-h-64 space-y-2 overflow-y-auto pr-1; }
+  .archive-list li { @apply rounded-md border border-line/70 bg-white/40 p-3; }
+  .archive-list li.is-focus { @apply border-accent/60; }
+  .archive-row { @apply flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px] text-muted; }
+  .archive-row strong { @apply text-xs font-medium text-ink; }
+  .archive-row code { @apply rounded bg-canvas/60 px-1 text-[10px]; }
+  .archive-preview { @apply mt-2 break-words text-[10px] leading-5 text-muted; }
+  .archive-actions { @apply mt-2 flex items-center gap-3; }
+  .archive-actions button { @apply text-[10px] text-accent underline; }
+  .archive-actions button:disabled { @apply opacity-50; }
+  .archive-actions button.is-danger { @apply text-accent; }
+  .archive-viewer { @apply mt-5 border-t border-line/70 pt-4; }
+  .archive-body { @apply mt-3 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md border border-line/70 bg-canvas/40 p-3 font-manuscript text-[11px] leading-6 text-ink; }
 
   /* 收工清单：所有检查延迟到这里，只报不判、可忽略 */
   .wrapup-panel { @apply max-w-xl; }

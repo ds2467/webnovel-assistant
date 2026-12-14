@@ -104,8 +104,37 @@ export interface RecoveryDisposeResult {
 
 export interface ConflictCopy {
   name: string;
+  /** 章级冲突写入 -disk/-memory.md；事务预检写入 -<index>.bin。 */
+  kind: "chapter" | "journal";
   size: number;
+  chapterId: string;
+  preview: string;
   modifiedAt: string;
+}
+
+export interface ConflictCopyContent {
+  name: string;
+  kind: "chapter" | "journal";
+  chapterId: string;
+  body: string;
+  binary: boolean;
+}
+
+export interface QuarantineItem {
+  folder: string;
+  chapterId: string;
+  createdAt: string;
+  files: string[];
+  size: number;
+}
+
+export interface ConflictResolutionResult {
+  resolution: "keep_disk" | "keep_memory";
+  chapter: ChapterRecord;
+  quarantinedFiles: string[];
+  preservedFiles: string[];
+  readOnly: boolean;
+  readOnlyReasons: string[];
 }
 
 export interface ShellBootstrap {

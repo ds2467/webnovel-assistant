@@ -28,8 +28,8 @@ const RECOVERY_CODE_PREFIX = "RECOVERY_";
 
 const MESSAGES: Record<FailureKind, { title: string; message: string }> = {
   conflict: {
-    title: "不会覆盖其他版本",
-    message: "检测到其他版本修改了正文，草稿已保留，自动写入已停止。请人工比对后再继续。",
+    title: "不会悄悄覆盖任何一版",
+    message: "检测到其他版本修改了正文。你这版仍在编辑器里并已留档到冲突区，自动写入已停止。请选择用哪一版继续。",
   },
   readonly: {
     title: "项目当前只读",

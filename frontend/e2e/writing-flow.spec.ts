@@ -98,7 +98,7 @@ test("开书、建章、Unicode 编辑与保存形成真实闭环", async ({ pag
     await installShell(page, [root]);
     await openProject(page, "雨夜测试");
     await createChapter(page, "雨夜来信", "雨夜😀来信");
-    await expect(page.locator(".editor-footer")).toContainText("本章 4 字");
+    await expect(page.locator(".title-wordcount")).toContainText("4");
     const editorColumn = page.locator(".editor-column");
     const columnWidth = (await editorColumn.boundingBox())!.width;
     await page.getByRole("button", { name: "收起右侧状态栏" }).click();
@@ -120,7 +120,7 @@ test("导出 Markdown 在真实后端写入目标文件", async ({ page }) => {
     await installShell(page, [root, exportDir]);
     await openProject(page, "闭环测试");
     await createChapter(page, "首章", "闭环正文");
-    await expect(page.locator(".editor-footer")).toContainText("本章 4 字");
+    await expect(page.locator(".title-wordcount")).toContainText("4");
 
     await page.getByRole("button", { name: /导出 Markdown/ }).click();
     await page.getByRole("button", { name: /点击选择导出目录/ }).click();
@@ -187,7 +187,7 @@ test("快照创建前保存失败时保留草稿并禁用创建", async ({ page 
     await page.getByRole("button", { name: /版本快照/ }).click();
     await page.getByPlaceholder(/快照说明/).fill("不应创建");
 
-    await expect(page.getByText("检测到其他版本，草稿已保留，自动写入已停止。").first()).toBeVisible();
+    await expect(page.getByText("检测到其他版本修改了正文", { exact: false }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "创建", exact: true })).toBeDisabled();
     await expect(page.getByLabel("章节正文")).toHaveValue("未保存草稿");
     expect(snapshotRequests).toHaveLength(0);

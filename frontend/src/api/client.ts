@@ -14,6 +14,9 @@ import type {
   Project,
   ProjectSummary,
   ConflictCopy,
+  ConflictCopyContent,
+  ConflictResolutionResult,
+  QuarantineItem,
   RecoveryCandidate,
   RecoveryDisposeRequest,
   RecoveryDisposeResult,
@@ -175,6 +178,50 @@ export class WorkbenchApi {
 
   listConflictCopies(projectId: string): Promise<ConflictCopy[]> {
     return this.request(`/api/v1/projects/${projectId}/conflict-copies`);
+  }
+
+  readConflictCopy(projectId: string, name: string): Promise<ConflictCopyContent> {
+    return this.request(
+      `/api/v1/projects/${projectId}/conflict-copies/${encodeURIComponent(name)}`,
+    );
+  }
+
+  /** Exit a chapter frozen by an external change without losing either side. */
+  resolveConflict(
+    projectId: string,
+    chapterId: string,
+    resolution: "keep_disk" | "keep_memory",
+    expectedFileHash = "",
+  ): Promise<ConflictResolutionResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/conflict-resolutions`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({
+          resolution,
+          expectedFileHash,
+          confirmation: resolution === "keep_memory" ? "确认以内存稿覆盖" : "",
+        }),
+      },
+      true,
+    );
+  }
+
+  listQuarantine(projectId: string): Promise<QuarantineItem[]> {
+    return this.request(`/api/v1/projects/${projectId}/recovery-quarantine`);
+  }
+
+  disposeQuarantine(projectId: string, confirmation: string, folders?: string[]) {
+    return this.request(
+      `/api/v1/projects/${projectId}/recovery-quarantine/disposal`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ confirmation, folders: folders ?? null }),
+      },
+      true,
+    );
   }
 
   disposeConflictCopies(projectId: string, confirmation: string, names?: string[]) {

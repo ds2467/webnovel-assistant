@@ -315,4 +315,114 @@ describe("Workbench", () => {
     expect(dialog).toHaveTextContent("初稿");
     expect(within(dialog).getByRole("button", { name: "知道了" })).toBeInTheDocument();
   });
+
+  it("test_冲突与留档入口_打开面板并读取留档目录", async () => {
+    const api = fakeApi({
+      listConflictCopies: vi.fn().mockResolvedValue([]),
+      listQuarantine: vi.fn().mockResolvedValue([]),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: /冲突与留档/ }));
+
+    expect(await screen.findByRole("dialog", { name: "冲突与留档" })).toBeInTheDocument();
+    await waitFor(() => expect(api.listConflictCopies).toHaveBeenCalledWith("project-1"));
+    expect(api.listQuarantine).toHaveBeenCalledWith("project-1");
+  });
+
+  it("test_版本冲突_以磁盘为准_带当前哈希提交并重新加载正文", async () => {
+    const resolveConflict = vi.fn().mockResolvedValue({
+      resolution: "keep_disk", chapter: record, quarantinedFiles: [], preservedFiles: [],
+      readOnly: false, readOnlyReasons: [],
+    });
+    const api = fakeApi({
+      saveChapter: vi.fn().mockRejectedValue(new ApiError("磁盘已更新", "STALE_FILE", 409)),
+      appendEdit: vi.fn().mockResolvedValue(editAck), resolveConflict,
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "我的版本" } });
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
+    fireEvent.blur(screen.getByLabelText("章节正文"));
+
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent("不会悄悄覆盖任何一版");
+    // 冲突态必须给出明确出口，不能只有一个英文错误码
+    await userEvent.click(within(notice).getByRole("button", { name: /以磁盘为准/ }));
+    await userEvent.click(within(notice).getByRole("button", { name: "确认以磁盘为准" }));
+
+    await waitFor(() => expect(resolveConflict)
+      .toHaveBeenCalledWith("project-1", "c-1", "keep_disk", record.fileHash));
+    await waitFor(() => expect(screen.queryByText("不会悄悄覆盖任何一版")).not.toBeInTheDocument());
+    // 处理后回到干净的磁盘正文，而不是停在只读状态
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    expect(screen.getByLabelText("章节正文")).not.toHaveAttribute("readonly");
+  });
+
+  it("test_版本冲突_用我的版本覆盖_提交 keep_memory", async () => {
+    const resolveConflict = vi.fn().mockResolvedValue({
+      resolution: "keep_memory", chapter: { ...record, body: "我的版本" },
+      quarantinedFiles: [], preservedFiles: ["conflict-disk.md"],
+      readOnly: false, readOnlyReasons: [],
+    });
+    // 冲突处置前会重新读一次磁盘哈希，必须用这个最新值提交
+    let resolved = false;
+    const fresh = { ...record, body: "我的版本", fileHash: "b".repeat(64) };
+    const api = fakeApi({
+      saveChapter: vi.fn().mockRejectedValue(new ApiError("磁盘已更新", "STALE_FILE", 409)),
+      appendEdit: vi.fn().mockResolvedValue(editAck),
+      resolveConflict: resolveConflict.mockImplementation(async () => {
+        resolved = true;
+        return {
+          resolution: "keep_memory", chapter: fresh, quarantinedFiles: [],
+          preservedFiles: ["conflict-disk.md"], readOnly: false, readOnlyReasons: [],
+        };
+      }),
+      getChapter: vi.fn(() => Promise.resolve(resolved ? fresh : record)),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "我的版本" } });
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
+    fireEvent.blur(screen.getByLabelText("章节正文"));
+
+    const notice = await screen.findByRole("alert");
+    await userEvent.click(within(notice).getByRole("button", { name: /用我的版本覆盖/ }));
+    await userEvent.click(within(notice).getByRole("button", { name: "确认覆盖" }));
+
+    await waitFor(() => expect(resolveConflict)
+      .toHaveBeenCalledWith("project-1", "c-1", "keep_memory", record.fileHash));
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("我的版本"));
+  });
+  it("test_冲突章节_可直接换章且离开前保留磁盘版", async () => {
+    const second = { ...record, id: "c-2", title: "晴窗", relativePath: "05-正文/卷一/晴窗.md",
+      body: "第二章正文", fileHash: "f".repeat(64),
+      metadata: { ...record.metadata, id: "c-2", title: "晴窗", order: 2 } };
+    const resolveConflict = vi.fn().mockResolvedValue({
+      resolution: "keep_disk", chapter: record, quarantinedFiles: [], preservedFiles: [],
+      readOnly: false, readOnlyReasons: [],
+    });
+    const api = fakeApi({
+      listChapters: vi.fn().mockResolvedValue([record.metadata, second.metadata]),
+      getChapter: vi.fn((_, chapterId: string) => Promise.resolve(chapterId === "c-2" ? second : record)),
+      saveChapter: vi.fn().mockRejectedValue(new ApiError("磁盘已更新", "STALE_FILE", 409)),
+      appendEdit: vi.fn().mockResolvedValue(editAck), resolveConflict,
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "我的版本" } });
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
+    fireEvent.blur(screen.getByLabelText("章节正文"));
+    await screen.findByRole("alert");
+
+    await userEvent.click(screen.getByRole("button", { name: /晴窗/ }));
+
+    // 不能带着未处置的冲突日志切走，否则下次打开整本书只读
+    await waitFor(() => expect(resolveConflict).toHaveBeenCalledWith("project-1", "c-1", "keep_disk"));
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("第二章正文"));
+  });
 });

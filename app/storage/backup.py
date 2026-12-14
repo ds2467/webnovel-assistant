@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import threading
 from typing import Literal
 from uuid import UUID, uuid4
@@ -36,6 +37,10 @@ from app.storage.repositories import (
 
 BACKUP_INDEX = "backup-index.json"
 MANIFEST_NAME = "backup-manifest.json"
+
+# Chapter conflicts write ``-disk.md`` / ``-memory.md``; journal preflight writes
+# ``-<index>.bin``. Only these generated names are treated as evidence payload.
+_CONFLICT_ARTIFACT = re.compile(r"^[0-9a-f]{32}-((disk|memory)\.md|\d+\.bin)$")
 
 
 class BackupEntry(ContractModel):
@@ -247,9 +252,17 @@ def _is_authoritative(relative: Path) -> bool:
     if parts[0] == "export":
         return False
     if parts[0] == ".recovery":
-        return len(parts) == 2 and (
-            relative.suffix == ".log" or relative.name.endswith(".checkpoint.json")
-        )
+        if len(parts) == 2:
+            return relative.suffix == ".log" or relative.name.endswith(".checkpoint.json")
+        # Conflict copies and quarantined logs are the only surviving evidence of
+        # an interrupted or externally-modified write. Leaving them outside the
+        # backup authority set meant a single disk failure destroyed the very
+        # copies that exist to prevent data loss.
+        if len(parts) == 3 and parts[1] == "conflicts":
+            return bool(_CONFLICT_ARTIFACT.match(parts[2]))
+        if len(parts) == 4 and parts[1] == "quarantine":
+            return relative.suffix == ".log" or relative.name.endswith(".checkpoint.json")
+        return False
     return parts[0] == "08-素材" or relative.suffix.lower() in {".md", ".json"}
 
 

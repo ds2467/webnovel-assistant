@@ -3,6 +3,7 @@ import { ApiError, type WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
 import type { Project, Snapshot } from "../types";
 import { RELEASE_SCOPE } from "../scope";
+import { ArchivePanel } from "./ArchivePanel";
 import { BackupDialog } from "./BackupDialog";
 import { BiblePanel } from "./BiblePanel";
 import { ChapterSidebar } from "./ChapterSidebar";
@@ -32,6 +33,7 @@ export function Workbench({
   const [chapters, setChapters] = useState<Awaited<ReturnType<WorkbenchApi["listChapters"]>>>([]);
   const [exportOpen, setExportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [bibleOpen, setBibleOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -177,10 +179,56 @@ export function Workbench({
     if (chapterId === selectedId || navigationBusy) return;
     setNavigationBusy(true);
     setActionError("");
-    const canLeave = !selected || editor.status === "recovery" || await editor.save();
-    if (canLeave) setSelectedId(chapterId);
-    else setActionError("当前章节尚未安全保存，请先处理上方状态提示。");
-    setNavigationBusy(false);
+    try {
+      const canLeave = !selected
+        || editor.status === "recovery"
+        || editor.status === "conflict"
+        || await editor.save();
+      if (!canLeave) {
+        setActionError("当前章节尚未安全保存，请先处理上方状态提示。");
+        return;
+      }
+      // A conflicted chapter must not be left with an unreplayable log behind:
+      // that log would turn the whole project read-only on the next open. Keep
+      // the disk version, archive the draft, then move on.
+      if (editor.status === "conflict") {
+        await api.resolveConflict(project.projectId, selected!.id, "keep_disk");
+        await refresh();
+      }
+      setSelectedId(chapterId);
+    } catch {
+      setActionError("冲突留档失败，请先在上方提示中处置后再切换章节。");
+    } finally {
+      setNavigationBusy(false);
+    }
+  };
+
+  /** Resolve a conflict explicitly: keep the disk text or overwrite with the draft. */
+  const resolveConflict = async (choice: "keep_disk" | "keep_memory") => {
+    if (!selected || navigationBusy) return;
+    setNavigationBusy(true);
+    setActionError("");
+    try {
+      const fresh = await api.getChapter(project.projectId, selected.id);
+      const result = await api.resolveConflict(
+        project.projectId, selected.id, choice, fresh.fileHash,
+      );
+      setReloadNonce((value) => value + 1);
+      await refresh();
+      if (onRefreshSession && (readOnly || result.readOnly !== readOnly)) {
+        await onRefreshSession();
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setActionError("书库又发生了变化，请重新加载本章后再选择一次。");
+      } else if (error instanceof ApiError && error.status === 422) {
+        setActionError(error.message || "这一步没有生效，请重试。");
+      } else {
+        setActionError("冲突处置失败，请检查书库目录后重试。");
+      }
+    } finally {
+      setNavigationBusy(false);
+    }
   };
 
   const createChapter = async (title: string, volume: string): Promise<boolean> => {
@@ -321,8 +369,11 @@ export function Workbench({
             <span className="title-wordcount"><strong>{editor.wordCount.toLocaleString("zh-CN")}</strong>字
               {["pending", "dirty", "saving"].includes(editor.status) && <em>· 保存后更新</em>}</span></div>
           <EditorNotice status={editor.status} message={editor.message} title={editor.title}
+            busy={navigationBusy}
             onRetry={editor.retry} onAdoptRecovery={() => void adoptRecovery()}
-            onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined} />
+            onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined}
+            onResolveConflict={(choice) => void resolveConflict(choice)}
+            onOpenArchive={() => setArchiveOpen(true)} />
           <div className="editor-scroll"><textarea aria-label="章节正文" value={editor.body}
             readOnly={editor.readOnly} onChange={(event) => editor.changeBody(event.target.value)}
             onCompositionStart={editor.startComposition}
@@ -347,6 +398,7 @@ export function Workbench({
         onCreateSnapshot={createSnapshot}
         onRollbackSnapshot={(id) => void rollbackSnapshot(id)} onOpenExport={() => setExportOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
+        onOpenArchive={() => setArchiveOpen(true)}
         onOpenBible={() => setBibleOpen(true)}
         onOpenOutline={() => setOutlineOpen(true)}
         onOpenTools={() => setToolsOpen(true)} /></div>
@@ -356,6 +408,8 @@ export function Workbench({
     <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} project={project} api={api}
       selectDirectory={onSelectDirectory} prepareBackup={saveBeforeExternalAction}
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
+    <ArchivePanel open={archiveOpen} onClose={() => setArchiveOpen(false)} project={project} api={api}
+      focusChapterId={selectedId} />
     <BiblePanel open={bibleOpen} onClose={() => setBibleOpen(false)} project={project} api={api}
       readOnly={readOnly} />
     <OutlinePanel open={outlineOpen} onClose={() => setOutlineOpen(false)} project={project} api={api}

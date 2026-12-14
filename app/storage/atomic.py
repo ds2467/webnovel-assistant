@@ -82,9 +82,12 @@ class AtomicFileWriter:
             raise ConflictError("Target hash does not match the expected before-state")
 
     def _write_temporary(self, path: Path, data: bytes) -> Path:
+        # A short staged name keeps the whole path under the Windows limit: the
+        # staging name used to repeat the target file name, which overflowed
+        # MAX_PATH for deeply nested evidence (quarantine folders, backups).
         with tempfile.NamedTemporaryFile(
             mode="wb",
-            prefix=f".{path.name}.",
+            prefix=".write-",
             suffix=".tmp",
             dir=path.parent,
             delete=False,
