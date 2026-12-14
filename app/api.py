@@ -25,6 +25,7 @@ from app.models import (
     ChapterDeleteRequest,
     ChapterRecord,
     ChapterUpdateRequest,
+    ColdStartApplyRequest,
     ConfirmationRequest,
     ConflictDisposeRequest,
     ConflictDisposeResult,
@@ -602,6 +603,31 @@ def register_routes(app: FastAPI) -> None:
         context = project_context(request, project_id, write=True)
         result = request.app.state.setting_service.regenerate_derivatives(
             context, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/bible/cold-start")
+    def scan_cold_start(
+        project_id: str,
+        request: Request,
+        min_count: int = Query(default=2, ge=1, le=50),
+        limit: int = Query(default=120, ge=1, le=500),
+    ):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        result = request.app.state.cold_start_service.scan(
+            context, min_count=min_count, limit=limit
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/bible/cold-start")
+    def apply_cold_start(
+        project_id: str, payload: ColdStartApplyRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.cold_start_service.apply(
+            context, payload, required_header(request, "Idempotency-Key")
         )
         return success(result)
 

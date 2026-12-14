@@ -240,6 +240,38 @@ export interface SettingEntryInput {
   body?: string;
 }
 
+// 1.2 T1-4: setting cold-start candidates (suggestions only until adopted).
+export type ColdStartCategory = "character" | "place" | "faction" | "skill";
+
+export interface NameCandidate {
+  key: string;
+  name: string;
+  category: ColdStartCategory;
+  type: SettingEntryType;
+  count: number;
+  samples: string[];
+}
+
+export interface ColdStartScanResult {
+  candidates: NameCandidate[];
+  chaptersScanned: number;
+  wordsScanned: number;
+  ignoredCount: number;
+}
+
+export interface ColdStartPick {
+  key: string;
+  name: string;
+  type: SettingEntryType;
+}
+
+export interface ColdStartApplyResult {
+  bible: BibleDocumentResponse;
+  adopted: string[];
+  ignored: string[];
+  skipped: string[];
+}
+
 // S1: outline & chapter-card domain
 export interface OutlineChapter {
   title: string;

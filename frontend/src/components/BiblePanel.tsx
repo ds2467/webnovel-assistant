@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
   BibleDocumentResponse,
+  ColdStartPick,
   DerivativeInfo,
   HealthReport,
+  NameCandidate,
   Project,
   SettingEntry,
   SettingEntryType,
@@ -23,6 +25,13 @@ const TYPE_LABELS: Record<SettingEntryType, string> = {
 const TYPE_ORDER: SettingEntryType[] = [
   "worldview", "storyline", "ending", "character", "relationship", "timeline", "rule",
 ];
+
+const CATEGORY_LABELS: Record<NameCandidate["category"], string> = {
+  character: "人名",
+  place: "地名",
+  faction: "势力",
+  skill: "功法",
+};
 
 interface BiblePanelProps {
   open: boolean;
@@ -44,6 +53,14 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
   const [formName, setFormName] = useState("");
   const [formBody, setFormBody] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Cold-start wizard state: suggestions are read-only until explicitly adopted.
+  const [coldOpen, setColdOpen] = useState(false);
+  const [candidates, setCandidates] = useState<NameCandidate[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [types, setTypes] = useState<Record<string, SettingEntryType>>({});
+  const [coldInfo, setColdInfo] = useState("");
+  const [coldNotice, setColdNotice] = useState("");
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -117,6 +134,65 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
     }
   };
 
+  const runScan = async () => {
+    setBusy(true);
+    setError("");
+    setColdNotice("");
+    try {
+      const result = await api.scanColdStart(project.projectId);
+      setCandidates(result.candidates);
+      setSelected(new Set(result.candidates.map((item) => item.key)));
+      setTypes(Object.fromEntries(result.candidates.map((item) => [item.key, item.type])));
+      setColdInfo(
+        `扫描 ${result.chaptersScanned} 章 / ${result.wordsScanned.toLocaleString("zh-CN")} 字，` +
+        `发现 ${result.candidates.length} 个候选（已忽略 ${result.ignoredCount} 个）。`,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "冷启动扫描失败。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleCandidate = (key: string) => {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  };
+
+  const applyDecisions = async (mode: "adopt" | "ignore") => {
+    if (readOnly) return;
+    setBusy(true);
+    setError("");
+    setColdNotice("");
+    let notice = "";
+    try {
+      if (mode === "adopt") {
+        const adopt: ColdStartPick[] = candidates
+          .filter((item) => selected.has(item.key))
+          .map((item) => ({ key: item.key, name: item.name, type: types[item.key] ?? item.type }));
+        if (adopt.length === 0) { setError("请先勾选要入库的候选。"); setBusy(false); return; }
+        const result = await api.applyColdStart(project.projectId, { adopt, ignore: [] });
+        notice = `已入库 ${result.adopted.length} 条${result.skipped.length ? `，跳过 ${result.skipped.length} 条重复` : ""}。`;
+      } else {
+        const ignore = candidates.filter((item) => selected.has(item.key)).map((item) => item.name);
+        if (ignore.length === 0) { setError("请先勾选要忽略的候选。"); setBusy(false); return; }
+        const result = await api.applyColdStart(project.projectId, { adopt: [], ignore });
+        notice = `已忽略 ${result.ignored.length} 个候选。`;
+      }
+      await reload();
+      await runScan();
+      // runScan clears the notice to prep a fresh scan; restore the decision result.
+      setColdNotice(notice);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "冷启动提交失败。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!open) return null;
   const entries = bible?.entries ?? [];
   const staleCount = derivatives.filter((item) => item.stale).length;
@@ -139,6 +215,47 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
             ))}
           </ul>
         )}
+
+        <section className="cold-start" aria-label="冷启动向导">
+          <button type="button" className="secondary-button cold-start-toggle"
+            aria-expanded={coldOpen} onClick={() => setColdOpen((value) => !value)}>
+            {coldOpen ? "收起冷启动" : "从正文扫描设定（冷启动）"}
+          </button>
+          {coldOpen && <>
+            <p className="cold-start-hint">扫描已保存章节，按词频与规则推测人名 / 地名 / 势力 / 功法。只生成候选，采纳才写入圣经，可随时忽略。</p>
+            <button type="button" className="primary-button" disabled={busy || loading}
+              onClick={() => void runScan()}>{busy ? "扫描中…" : "扫描已保存章节"}</button>
+            {coldInfo && <p className="cold-start-info" role="status">{coldInfo}</p>}
+            {candidates.length > 0 && <>
+              <div className="cold-start-actions">
+                <button type="button" className="primary-button" disabled={busy || readOnly || selected.size === 0}
+                  onClick={() => void applyDecisions("adopt")}>采纳勾选（{selected.size}）</button>
+                <button type="button" className="secondary-button" disabled={busy || readOnly || selected.size === 0}
+                  onClick={() => void applyDecisions("ignore")}>忽略勾选（{selected.size}）</button>
+              </div>
+              <ul className="cold-start-list">
+                {candidates.map((item) => (
+                  <li key={item.key} className="cold-start-item">
+                    <label className="cold-start-pick">
+                      <input type="checkbox" checked={selected.has(item.key)}
+                        aria-label={`选择候选 ${item.name}`}
+                        onChange={() => toggleCandidate(item.key)} />
+                      <strong>{item.name}</strong>
+                      <span className="cold-start-cat">{CATEGORY_LABELS[item.category]}</span>
+                      <span className="cold-start-count">{item.count} 次</span>
+                    </label>
+                    <select aria-label={`${item.name} 的条目类型`} value={types[item.key] ?? item.type}
+                      onChange={(event) => setTypes((current) => ({ ...current, [item.key]: event.target.value as SettingEntryType }))}>
+                      {TYPE_ORDER.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
+                    </select>
+                    {item.samples[0] && <p className="cold-start-sample">{item.samples[0]}</p>}
+                  </li>
+                ))}
+              </ul>
+            </>}
+            {coldNotice && <p className="cold-start-notice" role="status">{coldNotice}</p>}
+          </>}
+        </section>
 
         <div className="bible-create">
           <select aria-label="条目类型" value={formType} onChange={(event) => setFormType(event.target.value as SettingEntryType)}>
@@ -185,7 +302,7 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
               </section>
             );
           })}
-          {!loading && entries.length === 0 && <p className="bible-empty">还没有设定条目，从上方新增第一条开始。</p>}
+          {!loading && entries.length === 0 && <p className="bible-empty">还没有设定条目，从上方新增第一条开始，或用冷启动扫描正文。</p>}
         </div>
 
         <div className="bible-derivatives">

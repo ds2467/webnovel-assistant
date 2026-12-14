@@ -1055,3 +1055,70 @@ class VersionComparison(ContractModel):
     right: ComparisonSide
     operations: list[ParagraphDiff]
     stats: ComparisonStats
+
+
+# ---------------------------------------------------------------------------
+# 1.2 T1-4: setting cold start — extract proper-name candidates from prose.
+# Candidates are always suggestions; only an explicit adopt writes the bible.
+# ---------------------------------------------------------------------------
+
+
+class ColdStartCategory(str, Enum):
+    """The four candidate kinds named in the 1.2 plan; mapped to entry types."""
+
+    CHARACTER = "character"  # 人名
+    PLACE = "place"  # 地名
+    FACTION = "faction"  # 势力
+    SKILL = "skill"  # 功法 / 规则
+
+
+COLD_START_CATEGORY_TYPE: dict[ColdStartCategory, SettingEntryType] = {
+    ColdStartCategory.CHARACTER: SettingEntryType.CHARACTER,
+    ColdStartCategory.PLACE: SettingEntryType.WORLDVIEW,
+    ColdStartCategory.FACTION: SettingEntryType.WORLDVIEW,
+    ColdStartCategory.SKILL: SettingEntryType.RULE,
+}
+
+
+class NameCandidate(ContractModel):
+    """One proper-name suggestion derived from saved chapter prose."""
+
+    key: str = Field(min_length=1, max_length=300)
+    name: str = Field(min_length=1, max_length=200)
+    category: ColdStartCategory
+    type: SettingEntryType
+    count: int = Field(ge=1)
+    samples: list[str] = Field(default_factory=list)
+
+
+class ColdStartScanResult(ContractModel):
+    """Read-only scan result; nothing here has been written to the bible."""
+
+    candidates: list[NameCandidate] = Field(default_factory=list)
+    chapters_scanned: int = Field(ge=0)
+    words_scanned: int = Field(ge=0)
+    ignored_count: int = Field(ge=0)
+
+
+class ColdStartPick(ContractModel):
+    """A single candidate the author chose to adopt, with its confirmed type."""
+
+    key: str = Field(min_length=1, max_length=300)
+    name: str = Field(min_length=1, max_length=200)
+    type: SettingEntryType
+
+
+class ColdStartApplyRequest(ContractModel):
+    """Explicit adopt / ignore decisions; both lists are optional."""
+
+    adopt: list[ColdStartPick] = Field(default_factory=list)
+    ignore: list[str] = Field(default_factory=list)
+
+
+class ColdStartApplyResult(ContractModel):
+    """Authoritative bible after adoption, plus what took effect."""
+
+    bible: BibleDocumentResponse
+    adopted: list[str] = Field(default_factory=list)
+    ignored: list[str] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)

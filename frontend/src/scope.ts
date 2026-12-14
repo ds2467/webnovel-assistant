@@ -20,14 +20,15 @@ export type ToolKey = typeof TOOL_TABS[number][0];
 export type ToolHost = typeof TOOL_TABS[number][3];
 
 export const RELEASE_SCOPE = {
-  bible: false,
-  outline: false,
+  bible: true,
+  outline: true,
   tools: {
     materials: true,
-    summaries: false,
-    foreshadows: false,
+    summaries: true,
+    foreshadows: true,
+    // 一致性检查仍关闭：四类输入不齐时只会输出噪音，规划 1.3 T2-4 明确本期不开。
     consistency: false,
-    comparison: false,
+    comparison: true,
   },
   snapshots: true,
   backups: true,

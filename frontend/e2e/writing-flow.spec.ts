@@ -88,7 +88,19 @@ function chapterMarkdownPath(root: string) {
 }
 
 async function cleanup(...roots: string[]) {
-  await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
+  // Windows can briefly keep a just-closed chapter file locked; retry the
+  // recursive removal a few times instead of failing the whole test in teardown.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
+      return;
+    } catch (error) {
+      const retryable = error instanceof Error
+        && /EBUSY|ENOTEMPTY|EPERM|EEXIST/i.test(error.message);
+      if (!retryable || attempt === 4) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+    }
+  }
 }
 
 test("开书、建章、Unicode 编辑与保存形成真实闭环", async ({ page }) => {

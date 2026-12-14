@@ -44,6 +44,11 @@ class SettingService:
         document = self._load_document(context)
         return self._to_response(document)
 
+    def get_bible_document(self, context: ProjectContext):
+        """Return the parsed authoritative document for read-only inspection."""
+
+        return self._load_document(context)
+
     def create_entry(
         self,
         context: ProjectContext,

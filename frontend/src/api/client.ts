@@ -2,6 +2,9 @@ import type {
   BackupResult,
   BibleDocumentResponse,
   ChapterCard,
+  ColdStartApplyResult,
+  ColdStartPick,
+  ColdStartScanResult,
   ChapterCardInput,
   ChapterMetadata,
   ChapterRecord,
@@ -329,6 +332,25 @@ export class WorkbenchApi {
   // S1: bible single-source setting domain
   getBible(projectId: string): Promise<BibleDocumentResponse> {
     return this.request(`/api/v1/projects/${projectId}/bible`);
+  }
+
+  scanColdStart(projectId: string): Promise<ColdStartScanResult> {
+    return this.request(`/api/v1/projects/${projectId}/bible/cold-start`);
+  }
+
+  applyColdStart(
+    projectId: string,
+    payload: { adopt: ColdStartPick[]; ignore: string[] },
+  ): Promise<ColdStartApplyResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/bible/cold-start`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
   }
 
   createBibleEntry(projectId: string, payload: SettingEntryInput): Promise<BibleDocumentResponse> {

@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from app.api import register_error_handlers, register_routes
 from app.logging_config import configure_logging
 from app.use_cases.chapters import ChapterService
+from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
 from app.use_cases.foreshadows import ForeshadowService
 from app.use_cases.outlines import OutlineService
@@ -44,6 +45,7 @@ def create_app(
     app.state.chapter_service = ChapterService()
     app.state.search_service = SearchService()
     app.state.setting_service = SettingService()
+    app.state.cold_start_service = ColdStartService(app.state.setting_service)
     app.state.summary_service = SummaryService()
     app.state.foreshadow_service = ForeshadowService()
     app.state.consistency_service = ConsistencyService()

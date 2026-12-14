@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
 import type {
   BibleDocumentResponse,
+  ColdStartScanResult,
   DerivativeInfo,
   HealthReport,
   Project,
@@ -76,4 +77,59 @@ it("test_派生物过期_显示重新生成按钮并调用重建", async () => {
   const button = await screen.findByRole("button", { name: "重新生成派生物" });
   await userEvent.click(button);
   await waitFor(() => expect(api.regenerateDerivatives).toHaveBeenCalledWith("project-1"));
+});
+
+const scanResult: ColdStartScanResult = {
+  candidates: [
+    { key: "n-1", name: "林澈", category: "character", type: "character", count: 6, samples: ["林澈走出青云宗"] },
+    { key: "n-2", name: "青云宗", category: "faction", type: "worldview", count: 2, samples: ["走出青云宗"] },
+  ],
+  chaptersScanned: 3,
+  wordsScanned: 1200,
+  ignoredCount: 1,
+};
+
+it("test_冷启动_扫描展示候选并可选择采纳", async () => {
+  const api = fakeApi({
+    scanColdStart: vi.fn().mockResolvedValue(scanResult),
+    applyColdStart: vi.fn().mockResolvedValue({
+      bible, adopted: ["林澈", "青云宗"], ignored: [], skipped: [],
+    }),
+  });
+  mount(api);
+  await waitFor(() => expect(screen.getByText("雾都")).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole("button", { name: "从正文扫描设定（冷启动）" }));
+  await userEvent.click(screen.getByRole("button", { name: "扫描已保存章节" }));
+
+  await waitFor(() => expect(screen.getByText("林澈")).toBeInTheDocument());
+  expect(screen.getByText(/扫描 3 章/)).toBeInTheDocument();
+  expect(screen.getByText("人名")).toBeInTheDocument();
+  expect(screen.getByText("势力")).toBeInTheDocument();
+
+  // Default: all candidates selected; unselect one then adopt the rest.
+  await userEvent.click(screen.getByLabelText("选择候选 青云宗"));
+  await userEvent.click(screen.getByRole("button", { name: /采纳勾选/ }));
+  await waitFor(() => expect(api.applyColdStart).toHaveBeenCalledWith(
+    "project-1",
+    expect.objectContaining({ adopt: [expect.objectContaining({ name: "林澈" })] }),
+  ));
+});
+
+it("test_冷启动_忽略候选走ignore分支", async () => {
+  const api = fakeApi({
+    scanColdStart: vi.fn().mockResolvedValue(scanResult),
+    applyColdStart: vi.fn().mockResolvedValue({
+      bible, adopted: [], ignored: ["林澈", "青云宗"], skipped: [],
+    }),
+  });
+  mount(api);
+  await waitFor(() => expect(screen.getByText("雾都")).toBeInTheDocument());
+  await userEvent.click(screen.getByRole("button", { name: "从正文扫描设定（冷启动）" }));
+  await userEvent.click(screen.getByRole("button", { name: "扫描已保存章节" }));
+  await waitFor(() => expect(screen.getByText("林澈")).toBeInTheDocument());
+  await userEvent.click(screen.getByRole("button", { name: /忽略勾选/ }));
+  await waitFor(() => expect(api.applyColdStart).toHaveBeenCalledWith(
+    "project-1", { adopt: [], ignore: ["林澈", "青云宗"] },
+  ));
 });

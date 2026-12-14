@@ -211,7 +211,7 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("第二正文"));
   });
 
-  it("test_范围门禁_检索落在右栏且弹窗入口不出现", async () => {
+  it("test_放开范围_检索在右栏且设定大纲数据回看入口均可见", async () => {
     const api = fakeApi();
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -219,9 +219,11 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.getByLabelText("检索关键词")).toBeInTheDocument());
     expect(screen.getByLabelText("章节正文")).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /数据与回看/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /作品设定/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /大纲与章卡/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /数据与回看/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /作品设定/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /大纲与章卡/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /查设定/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "章卡" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /版本快照/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /备份与恢复/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /导出 Markdown/ })).toBeInTheDocument();
