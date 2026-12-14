@@ -182,7 +182,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .loading-mark { @apply h-8 w-8 animate-spin rounded-full border border-line border-t-accent; }
 
   .modal-overlay { @apply fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-6; }
-  .modal-panel { @apply relative w-full max-w-md rounded-lg border border-line bg-paper p-5 shadow-xl; }
+  .modal-overlay.is-minimized { @apply pointer-events-none items-end justify-start bg-transparent p-4; }
+  .modal-panel { @apply relative flex w-full max-w-md flex-col rounded-lg border border-line bg-paper p-5 shadow-xl; }
+  .modal-panel.is-maximized { @apply h-[calc(100vh-3rem)] w-[calc(100vw-3rem)] max-w-none overflow-y-auto rounded-none; }
+  .modal-panel.is-minimized { @apply pointer-events-auto w-auto max-w-xs rounded-md p-2 shadow-lg; }
+  .modal-panel.is-minimized .window-titlebar { @apply border-b-0 p-0; }
+  .modal-panel.is-minimized > :not(.window-titlebar) { @apply hidden; }
+  /* 常规窗口标题栏：左侧标题，右侧最小化 / 最大化 / 关闭三按钮 */
+  .window-titlebar { @apply flex shrink-0 items-center justify-between gap-4 border-b border-line/70 pb-3; }
+  .window-title { @apply truncate font-manuscript text-lg text-ink; }
+  .window-controls { @apply flex shrink-0 items-center gap-1; }
+  .window-control { @apply inline-flex h-7 w-7 items-center justify-center rounded text-muted transition hover:bg-black/5 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent; }
+  .window-control svg { @apply h-3.5 w-3.5; }
+  .window-control.is-close { @apply hover:bg-accent/10 hover:text-accent; }
   .modal-title { @apply font-manuscript text-lg text-ink; }
   .modal-subtitle { @apply mt-1 text-[11px] leading-5 text-muted; }
   .modal-close { @apply absolute right-3 top-3 text-muted hover:text-ink; }

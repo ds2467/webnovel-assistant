@@ -10,7 +10,7 @@ import type {
   SettingEntry,
   SettingEntryType,
 } from "../types";
-import { Icon } from "./Icon";
+import { ModalWindow } from "./ModalWindow";
 
 const TYPE_LABELS: Record<SettingEntryType, string> = {
   worldview: "世界观",
@@ -198,12 +198,7 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
   const staleCount = derivatives.filter((item) => item.stale).length;
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="作品设定">
-      <div className="modal-panel bible-panel">
-        <button type="button" className="modal-close" aria-label="关闭" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-        <h3 className="modal-title">作品设定</h3>
+    <ModalWindow label="作品设定" title="作品设定" panelClassName="bible-panel" onClose={onClose}>
         <p className="modal-subtitle">圣经.md 是设定唯一事实源；派生物由系统同事务生成，只读。</p>
 
         {health && health.issues.length > 0 && (
@@ -321,8 +316,7 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </ModalWindow>
   );
 }
 

@@ -3,6 +3,7 @@ import { ApiError, type WorkbenchApi } from "../api/client";
 import { joinPath, sanitizeFilename } from "../lib/path";
 import type { ChapterMetadata, Project } from "../types";
 import { Icon } from "./Icon";
+import { ModalWindow } from "./ModalWindow";
 
 const OVERWRITE_CONFIRMATION = "确认覆盖";
 
@@ -94,12 +95,7 @@ export function ExportDialog({
   if (!open) return null;
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="导出 Markdown">
-      <div className="modal-panel">
-        <button type="button" className="modal-close" aria-label="关闭" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-        <h3 className="modal-title">导出 Markdown</h3>
+    <ModalWindow label="导出 Markdown" title="导出 Markdown" onClose={onClose}>
         <p className="modal-subtitle">将所选章节合并导出为单个 Markdown 文件。</p>
 
         <label className="form-label">选择章节</label>
@@ -145,7 +141,6 @@ export function ExportDialog({
             {busy ? "导出中…" : "导出"}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalWindow>
   );
 }

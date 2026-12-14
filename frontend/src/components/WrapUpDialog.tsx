@@ -1,6 +1,6 @@
 import { RELEASE_SCOPE } from "../scope";
 import type { Snapshot } from "../types";
-import { Icon } from "./Icon";
+import { ModalWindow } from "./ModalWindow";
 
 interface WrapUpDialogProps {
   open: boolean;
@@ -32,12 +32,7 @@ export function WrapUpDialog(props: WrapUpDialogProps) {
   const hasPending = props.recoveryChapters > 0;
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="今日收工">
-      <div className="modal-panel wrapup-panel">
-        <button type="button" className="modal-close" aria-label="关闭" onClick={props.onClose}>
-          <Icon name="close" />
-        </button>
-        <h3 className="modal-title">今日收工</h3>
+    <ModalWindow label="今日收工" title="今日收工" panelClassName="wrapup-panel" onClose={props.onClose}>
         <p className="modal-subtitle">
           {props.chapterTitle
             ? `《${props.chapterTitle}》已经落盘，可以关掉这一章了。`
@@ -98,7 +93,6 @@ export function WrapUpDialog(props: WrapUpDialogProps) {
             {props.readOnly ? "知道了" : "收工"}
           </button>
         </div>
-      </div>
-    </div>
+    </ModalWindow>
   );
 }

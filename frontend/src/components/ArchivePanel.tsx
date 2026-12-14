@@ -3,7 +3,7 @@ import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
   ConflictCopy, ConflictCopyContent, Project, QuarantineItem,
 } from "../types";
-import { Icon } from "./Icon";
+import { ModalWindow } from "./ModalWindow";
 
 interface ArchivePanelProps {
   open: boolean;
@@ -124,12 +124,7 @@ export function ArchivePanel({ open, onClose, project, api, focusChapterId }: Ar
     }
   };
 
-  return <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="冲突与留档">
-    <div className="modal-panel archive-panel">
-      <button type="button" className="modal-close" aria-label="关闭" onClick={onClose}>
-        <Icon name="close" />
-      </button>
-      <h3 className="modal-title">冲突与留档</h3>
+  return <ModalWindow label="冲突与留档" title="冲突与留档" panelClassName="archive-panel" onClose={onClose}>
       <p className="modal-subtitle">
         写入无法继续时，被覆盖的一侧和损坏的恢复日志都会留在这里。清理是永久删除，请先确认内容。
       </p>
@@ -211,6 +206,5 @@ export function ArchivePanel({ open, onClose, project, api, focusChapterId }: Ar
             </div>
           </>}
       </section>}
-    </div>
-  </div>;
+  </ModalWindow>;
 }

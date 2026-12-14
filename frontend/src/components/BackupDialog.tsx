@@ -3,6 +3,7 @@ import { ApiError, type WorkbenchApi } from "../api/client";
 import { joinPath, sanitizeFilename } from "../lib/path";
 import type { BackupResult, Project, RestoreResult } from "../types";
 import { Icon } from "./Icon";
+import { ModalWindow } from "./ModalWindow";
 
 type Mode = "create" | "restore";
 type Feedback = { tone: "error" | "success"; text: string } | null;
@@ -29,12 +30,7 @@ export function BackupDialog({ open, onClose, project, api, selectDirectory, pre
   const [mode, setMode] = useState<Mode>("create");
   if (!open) return null;
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="备份与恢复">
-      <div className="modal-panel">
-        <button type="button" className="modal-close" aria-label="关闭" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-        <h3 className="modal-title">备份与恢复</h3>
+    <ModalWindow label="备份与恢复" title="备份与恢复" onClose={onClose}>
         <p className="modal-subtitle">把整部书库打包为不可变备份，或从备份恢复到新目录。</p>
         <div className="mt-4 flex gap-1 border-b border-line">
           {(["create", "restore"] as Mode[]).map((value) => (
@@ -48,8 +44,7 @@ export function BackupDialog({ open, onClose, project, api, selectDirectory, pre
         {mode === "create"
           ? <CreateBackupPanel project={project} api={api} selectDirectory={selectDirectory} prepareBackup={prepareBackup} />
           : <RestoreBackupPanel project={project} api={api} selectDirectory={selectDirectory} onOpenRestored={onOpenRestored} />}
-      </div>
-    </div>
+    </ModalWindow>
   );
 }
 

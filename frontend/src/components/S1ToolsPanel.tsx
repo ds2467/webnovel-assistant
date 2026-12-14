@@ -5,7 +5,7 @@ import type { ChapterMetadata, Project, Snapshot } from "../types";
 import { ComparisonWorkspace } from "./ComparisonWorkspace";
 import { ConsistencyWorkspace } from "./ConsistencyWorkspace";
 import { ForeshadowWorkspace } from "./ForeshadowWorkspace";
-import { Icon } from "./Icon";
+import { ModalWindow } from "./ModalWindow";
 import { SummaryWorkspace } from "./SummaryWorkspace";
 
 interface S1ToolsPanelProps {
@@ -28,10 +28,7 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
 
   const active = picked && tabs.includes(picked) ? picked : tabs[0];
 
-  return <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="数据与回看">
-    <div className="modal-panel s1-panel">
-      <button type="button" className="modal-close" aria-label="关闭" onClick={props.onClose}><Icon name="close" /></button>
-      <h3 className="modal-title">数据与回看</h3>
+  return <ModalWindow label="数据与回看" title="数据与回看" panelClassName="s1-panel" onClose={props.onClose}>
       <p className="modal-subtitle">管理创作资料，回看已保存内容；写操作仍受项目只读门禁约束。</p>
       {tabs.length > 1 && <div className="s1-tabs" role="tablist" aria-label="数据与回看工具">
         {tabs.map((value) => <button key={value} type="button" role="tab" aria-selected={active === value}
@@ -43,6 +40,5 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
         {active === "consistency" && <ConsistencyWorkspace project={props.project} api={props.api} chapter={props.chapter} />}
         {active === "comparison" && <ComparisonWorkspace project={props.project} api={props.api} chapter={props.chapter} snapshots={props.snapshots} />}
       </div>
-    </div>
-  </div>;
+  </ModalWindow>;
 }

@@ -8,7 +8,7 @@ import type {
   OutlineDocument,
   Project,
 } from "../types";
-import { Icon } from "./Icon";
+import { ModalWindow } from "./ModalWindow";
 
 const STATUS_OPTIONS: ChapterCardStatus[] = ["规划中", "写作中", "已完成"];
 
@@ -73,12 +73,7 @@ export function OutlinePanel({
   if (!open) return null;
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="大纲与章卡">
-      <div className="modal-panel bible-panel outline-panel">
-        <button type="button" className="modal-close" aria-label="关闭" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-        <h3 className="modal-title">大纲与章卡</h3>
+    <ModalWindow label="大纲与章卡" title="大纲与章卡" panelClassName="bible-panel outline-panel" onClose={onClose}>
         <p className="modal-subtitle">大纲规划全书结构；章卡绑定章节，人物/场景填写圣经条目 id（逗号分隔）。</p>
         <div className="outline-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "outline"}
@@ -94,8 +89,7 @@ export function OutlinePanel({
           <CardEditor project={project} api={api} chapters={chapters} cards={cards}
             onChanged={reload} readOnly={readOnly} />
         )}
-      </div>
-    </div>
+    </ModalWindow>
   );
 }
 
