@@ -1,6 +1,7 @@
 import type {
   BackupResult,
   BackupStatus,
+  BannedTermInput,
   CandidateAdoptResult,
   CandidateCreateInput,
   CandidateMode,
@@ -52,6 +53,9 @@ import type {
   ForeshadowInput,
   ForeshadowView,
   ConsistencyReport,
+  FilterPreviewResult,
+  StyleProfileView,
+  StyleSampleInput,
   VersionComparison,
 } from "../types";
 
@@ -651,6 +655,52 @@ export class WorkbenchApi {
     const params = new URLSearchParams({ leftSnapshotId });
     if (rightSnapshotId) params.set("rightSnapshotId", rightSnapshotId);
     return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/comparisons?${params}`);
+  }
+
+  // 2.0 A10: local style profile (deterministic; no model call)
+  getStyleProfile(projectId: string): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile`);
+  }
+
+  createStyleSample(projectId: string, payload: StyleSampleInput): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/samples`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deleteStyleSample(projectId: string, sampleId: string): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/samples/${sampleId}`, {
+      method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
+  createBannedTerm(projectId: string, payload: BannedTermInput): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/banned`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deleteBannedTerm(projectId: string, termId: string): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/banned/${termId}`, {
+      method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
+  updateStyleTargets(projectId: string, payload: { avgSentenceChars?: number | null; dialogueRatio?: number | null }): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/targets`, {
+      method: "PATCH", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  filterStyleText(projectId: string, text: string): Promise<FilterPreviewResult> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/filter-preview`, {
+      method: "POST", body: JSON.stringify({ text }),
+    });
   }
 
   private async request<T>(path: string, init: RequestInit = {}, write = false): Promise<T> {

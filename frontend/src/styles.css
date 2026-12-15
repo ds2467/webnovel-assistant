@@ -377,6 +377,32 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-readiness-list li { @apply flex items-center justify-between gap-2 rounded border border-line/70 px-2.5 py-1.5 text-[11px] text-muted; }
   .s1-readiness-list li.is-ready { @apply bg-black/[0.02] text-ink; }
   .s1-readiness-list li span { @apply text-[10px] text-muted; }
+  .s1-readiness.is-ready { @apply border-[#6e8973]/40 bg-[#6e8973]/5; }
+  .s1-readiness.is-ready .s1-readiness-title { @apply text-[#4f6a54]; }
+  /* A10 style profile */
+  .s1-style-grid { @apply grid grid-cols-2 gap-5; }
+  .s1-style-card, .s1-style-block { @apply space-y-2 rounded border border-line/70 bg-white/40 p-4; }
+  .s1-style-card h5, .s1-style-block h5 { @apply flex items-center justify-between text-xs font-medium text-ink; }
+  .s1-style-card h5 em, .s1-style-block h5 em { @apply not-italic text-[10px] text-muted; }
+  .s1-style-metrics { @apply grid grid-cols-2 gap-2; }
+  .s1-style-metrics li { @apply flex items-baseline gap-1 rounded bg-black/[0.02] px-2 py-1.5 text-[11px] text-muted; }
+  .s1-style-metrics li strong { @apply text-sm text-ink; }
+  .s1-style-metrics li em { @apply text-[10px] not-italic; }
+  .s1-style-targets { @apply grid grid-cols-[1fr_1fr_auto] items-end gap-2 border-t border-line/70 pt-3; }
+  .s1-style-targets label > span { @apply mb-1 block text-[10px] text-muted; }
+  .s1-style-targets input { @apply w-full; }
+  .s1-style-targets .secondary-button { @apply h-9 px-3 text-xs; }
+  .s1-style-inline { @apply flex gap-2; }
+  .s1-style-inline input { @apply min-w-0 flex-1; }
+  .s1-style-inline .secondary-button { @apply h-9 shrink-0 px-3 text-xs; }
+  .s1-style-list, .s1-style-samples { @apply max-h-64 space-y-2 overflow-y-auto; }
+  .s1-style-list li { @apply flex items-center justify-between gap-2 rounded border border-line/60 px-2.5 py-1.5 text-[11px]; }
+  .s1-style-list li em { @apply text-[10px] not-italic text-muted; }
+  .s1-style-samples li { @apply rounded border border-line/60 px-3 py-2; }
+  .s1-style-samples header { @apply flex items-center justify-between gap-2 text-[11px]; }
+  .s1-style-samples header span { @apply text-[10px] text-muted; }
+  .s1-style-samples pre { @apply mt-1 whitespace-pre-wrap break-words font-manuscript text-[11px] leading-5 text-ink/75; }
+  .s1-filter-result { @apply space-y-2 border-t border-line/70 pt-3; }
   .s1-compare-controls { @apply grid grid-cols-[1fr_1fr_auto] items-end gap-2; }
   .s1-compare-controls label > span { @apply mb-1 block text-[10px] text-muted; }
   .s1-compare-controls select { @apply w-full; }
@@ -443,5 +469,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .volume-title { @apply px-3; }
   .chapter-item { @apply gap-1.5 px-2; }
   .chapter-recovery { @apply px-1; }
+  /* 弹窗在窄屏也要放得下：风格档案的目标值与双栏改为单列 */
+  .s1-style-grid { @apply grid-cols-1; }
+  .s1-style-targets { @apply grid-cols-1; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }

@@ -20,6 +20,7 @@ from app.models import (
     BackupLookupRequest,
     BackupRequest,
     BackupRestoreRequest,
+    BannedTermCreateRequest,
     CandidateAdoptRequest,
     CandidateCreateRequest,
     CandidateRollbackRequest,
@@ -37,6 +38,7 @@ from app.models import (
     EditBatch,
     HealthIssue,
     ExportRequest,
+    FilterPreviewRequest,
     ForeshadowCreateRequest,
     ForeshadowResolutionRequest,
     ForeshadowUpdateRequest,
@@ -57,6 +59,8 @@ from app.models import (
     SettingEntryDeleteRequest,
     SettingEntryUpdateRequest,
     SnapshotRequest,
+    StyleSampleCreateRequest,
+    StyleTargetsUpdateRequest,
     SummaryCandidateAdoptionRequest,
     SummaryGenerateRequest,
     SummaryManualUpdateRequest,
@@ -575,6 +579,85 @@ def register_routes(app: FastAPI) -> None:
         logging.getLogger("writing_workbench").info(
             "audit operation=candidate_rollback project_id=%s chapter_id=%s candidate_id=%s",
             context.project_id, chapter_id, candidate_id,
+        )
+        return success(result)
+
+    # --- 2.0 A10: local style profile (deterministic; no model call) ---
+
+    @app.get("/api/v1/projects/{project_id}/style-profile")
+    def get_style_profile(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.style_profile_service.view(context))
+
+    @app.post("/api/v1/projects/{project_id}/style-profile/filter-preview")
+    def style_filter_preview(
+        project_id: str, payload: FilterPreviewRequest, request: Request
+    ):
+        """Non-destructive banned-word scan of an arbitrary local text."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.style_profile_service.filter_preview(context, payload))
+
+    @app.post(
+        "/api/v1/projects/{project_id}/style-profile/samples", status_code=201
+    )
+    def create_style_sample(
+        project_id: str, payload: StyleSampleCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.style_profile_service.create_sample(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.delete("/api/v1/projects/{project_id}/style-profile/samples/{sample_id}")
+    def delete_style_sample(
+        project_id: str, sample_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.style_profile_service.delete_sample(
+            context, sample_id, payload.confirmation,
+            required_header(request, "Idempotency-Key"),
+        )
+        return success(result)
+
+    @app.post(
+        "/api/v1/projects/{project_id}/style-profile/banned", status_code=201
+    )
+    def create_banned_term(
+        project_id: str, payload: BannedTermCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.style_profile_service.create_banned(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.delete("/api/v1/projects/{project_id}/style-profile/banned/{term_id}")
+    def delete_banned_term(
+        project_id: str, term_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.style_profile_service.delete_banned(
+            context, term_id, payload.confirmation,
+            required_header(request, "Idempotency-Key"),
+        )
+        return success(result)
+
+    @app.patch("/api/v1/projects/{project_id}/style-profile/targets")
+    def update_style_targets(
+        project_id: str, payload: StyleTargetsUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.style_profile_service.update_targets(
+            context, payload, required_header(request, "Idempotency-Key")
         )
         return success(result)
 

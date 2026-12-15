@@ -70,7 +70,9 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
 
   await page.getByRole("button", { name: /数据与回看/ }).click();
   const tools = page.getByRole("dialog", { name: "数据与回看" });
-  await expect(tools.getByRole("tab", { name: "摘要" })).toBeVisible();
+  await expect(tools.getByRole("tab", { name: "风格" })).toBeVisible();
+  await expect(tools.getByText("依据不足，参数仅供参考", { exact: true })).toBeVisible();
+  await tools.getByRole("tab", { name: "摘要" }).click();
   await expect(tools.getByText("尚无摘要，请先保存正文后生成本章摘要。")).toBeVisible();
   await tools.getByRole("tab", { name: "伏笔" }).click();
   await expect(tools.getByText("尚未登记伏笔。")).toBeVisible();

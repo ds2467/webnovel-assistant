@@ -158,6 +158,44 @@ const api = {
   createChapter: async () => ({ id: "c-9", metadata: chapters[0] }),
   renameChapter: async () => ({ id: "c-1", metadata: chapters[0] }),
   deleteChapter: async () => undefined,
+  getStyleProfile: async () => ({
+    document: {
+      samples: {
+        "st-111111111111": {
+          sampleId: "st-111111111111", label: "雨夜对白", text: "「你走。」他说。她没有回头，雪落了一肩。",
+          sourceChapterId: "c-1", wordCount: 18, textHash: "h-st", createdAt: "2026-12-14T02:00:00Z",
+        },
+      },
+      banned: {
+        "bt-222222222222": {
+          termId: "bt-222222222222", term: "突然", note: "出场太偷懒", createdAt: "2026-12-14T02:00:00Z",
+        },
+      },
+      targets: { avgSentenceChars: null, dialogueRatio: null },
+      updatedAt: "2026-12-14T02:00:00Z",
+    },
+    parameters: {
+      sampleCount: 1, totalSampleWords: 18, avgSentenceChars: 9, medianSentenceChars: 9,
+      dialogueRatio: 0.3, avgParagraphChars: 18, exclamationPer1k: 0, ellipsisPer1k: 0,
+      sourceHash: "e".repeat(64),
+    },
+    readiness: {
+      level: "insufficient", ready: false, sampleCount: 1, corpusWords: 9700,
+      minSamples: 10, minCorpusWords: 200000, missing: ["风格样本", "真实正文"],
+      note: "依据不足，参数仅供参考，暂不建议据此生成草稿。",
+    },
+    corpusWords: 9700, corpusChapters: 8,
+  }),
+  createStyleSample: async () => ({ document: {}, parameters: {}, readiness: {} }) as never,
+  deleteStyleSample: async () => ({ document: {}, parameters: {}, readiness: {} }) as never,
+  createBannedTerm: async () => ({ document: {}, parameters: {}, readiness: {} }) as never,
+  deleteBannedTerm: async () => ({ document: {}, parameters: {}, readiness: {} }) as never,
+  updateStyleTargets: async () => ({ document: {}, parameters: {}, readiness: {} }) as never,
+  filterStyleText: async (_p: string, text: string) => ({
+    textLength: text.length,
+    hitCount: text.includes("突然") ? 1 : 0,
+    hits: text.includes("突然") ? [{ termId: "bt-222222222222", term: "突然", start: text.indexOf("突然"), end: text.indexOf("突然") + 2, excerpt: text.slice(0, 12) }] : [],
+  }),
 } as unknown as WorkbenchApi;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

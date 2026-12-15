@@ -10,6 +10,7 @@
  */
 export const TOOL_TABS = [
   ["materials", "素材", "创作资料与全文检索", "rail"],
+  ["style", "风格", "禁用词·句式·样本", "dialog"],
   ["summaries", "摘要", "章节摘要回看", "dialog"],
   ["foreshadows", "伏笔", "埋点与回收台账", "dialog"],
   ["consistency", "检查", "只报不判的一致性", "dialog"],
@@ -24,6 +25,8 @@ export const RELEASE_SCOPE = {
   outline: true,
   tools: {
     materials: true,
+    // A10 风格档案为纯本地确定性能力，不调用模型；样本不足时只作中性提示。
+    style: true,
     summaries: true,
     foreshadows: true,
     // 一致性检查已补数据就绪度门禁：四类输入不全时只提示“依据不足”，不出报告。

@@ -17,6 +17,7 @@ from app.use_cases.outlines import OutlineService
 from app.use_cases.projects import ProjectService
 from app.use_cases.search import SearchService
 from app.use_cases.settings import SettingService
+from app.use_cases.style_profile import StyleProfileService
 from app.use_cases.summaries import SummaryService
 from app.use_cases.transfers import TransferService
 from app.use_cases.versions import VersionService
@@ -55,6 +56,7 @@ def create_app(
     app.state.candidate_service = CandidateService(
         app.state.chapter_service, app.state.version_service
     )
+    app.state.style_profile_service = StyleProfileService()
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,

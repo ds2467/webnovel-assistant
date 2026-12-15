@@ -6,6 +6,7 @@ import { ComparisonWorkspace } from "./ComparisonWorkspace";
 import { ConsistencyWorkspace } from "./ConsistencyWorkspace";
 import { ForeshadowWorkspace } from "./ForeshadowWorkspace";
 import { ModalWindow } from "./ModalWindow";
+import { StyleProfileWorkspace } from "./StyleProfileWorkspace";
 import { SummaryWorkspace } from "./SummaryWorkspace";
 
 interface S1ToolsPanelProps {
@@ -35,6 +36,7 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
           className={active === value ? "is-active" : ""} onClick={() => setPicked(value)}>{toolLabel(value)}</button>)}
       </div>}
       <div className="s1-workspace" role="tabpanel" aria-label={toolLabel(active)}>
+        {active === "style" && <StyleProfileWorkspace project={props.project} api={props.api} readOnly={props.readOnly} />}
         {active === "summaries" && <SummaryWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "foreshadows" && <ForeshadowWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "consistency" && <ConsistencyWorkspace project={props.project} api={props.api} chapter={props.chapter} />}

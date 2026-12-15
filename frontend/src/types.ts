@@ -596,3 +596,91 @@ export interface VersionComparison {
   operations: ParagraphDiff[];
   stats: ComparisonStats;
 }
+
+// 2.0 A10: local, deterministic style profile
+export interface StyleSample {
+  sampleId: string;
+  label: string;
+  text: string;
+  sourceChapterId: string | null;
+  wordCount: number;
+  textHash: string;
+  createdAt: string;
+}
+
+export interface BannedTerm {
+  termId: string;
+  term: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface StyleTargets {
+  avgSentenceChars: number | null;
+  dialogueRatio: number | null;
+}
+
+export interface StyleDocument {
+  samples: Record<string, StyleSample>;
+  banned: Record<string, BannedTerm>;
+  targets: StyleTargets;
+  updatedAt: string;
+}
+
+export interface StyleParameters {
+  sampleCount: number;
+  totalSampleWords: number;
+  avgSentenceChars: number;
+  medianSentenceChars: number;
+  dialogueRatio: number;
+  avgParagraphChars: number;
+  exclamationPer1k: number;
+  ellipsisPer1k: number;
+  sourceHash: string;
+}
+
+export type StyleReadinessLevel = "insufficient" | "provisional" | "ready";
+
+export interface StyleReadiness {
+  level: StyleReadinessLevel;
+  ready: boolean;
+  sampleCount: number;
+  corpusWords: number;
+  minSamples: number;
+  minCorpusWords: number;
+  missing: string[];
+  note: string;
+}
+
+export interface StyleProfileView {
+  document: StyleDocument;
+  parameters: StyleParameters;
+  readiness: StyleReadiness;
+  corpusWords: number;
+  corpusChapters: number;
+}
+
+export interface StyleSampleInput {
+  label: string;
+  text: string;
+  sourceChapterId?: string | null;
+}
+
+export interface BannedTermInput {
+  term: string;
+  note?: string;
+}
+
+export interface BannedHit {
+  termId: string;
+  term: string;
+  start: number;
+  end: number;
+  excerpt: string;
+}
+
+export interface FilterPreviewResult {
+  textLength: number;
+  hitCount: number;
+  hits: BannedHit[];
+}

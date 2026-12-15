@@ -172,3 +172,19 @@ it("test_素材归属右栏_弹窗内不出现素材页签", () => {
   expect(screen.queryByRole("tab", { name: "素材" })).not.toBeInTheDocument();
   expect(ALL_TABS).not.toContain("materials");
 });
+
+it("test_风格页签_挂载本地风格档案工作面", async () => {
+  const getStyleProfile = vi.fn().mockResolvedValue({
+    document: { samples: {}, banned: {}, targets: { avgSentenceChars: null, dialogueRatio: null }, updatedAt: "2026-01-01T00:00:00Z" },
+    parameters: { sampleCount: 0, totalSampleWords: 0, avgSentenceChars: 0, medianSentenceChars: 0,
+      dialogueRatio: 0, avgParagraphChars: 0, exclamationPer1k: 0, ellipsisPer1k: 0, sourceHash: "a".repeat(64) },
+    readiness: { level: "insufficient", ready: false, sampleCount: 0, corpusWords: 0,
+      minSamples: 10, minCorpusWords: 200000, missing: ["风格样本", "真实正文"], note: "依据不足。" },
+    corpusWords: 0, corpusChapters: 0,
+  });
+  const api = fakeApi({ getStyleProfile });
+  mount(api);
+  await userEvent.click(screen.getByRole("tab", { name: "风格" }));
+  await waitFor(() => expect(getStyleProfile).toHaveBeenCalledWith("project-1"));
+  expect(screen.getByRole("heading", { name: /风格档案/ })).toBeInTheDocument();
+});
