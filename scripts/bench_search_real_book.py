@@ -205,7 +205,7 @@ def measure(client: TestClient, library: Library, terms: list[str], rounds: int)
 
 
 def profile_phases(client: TestClient, library: Library, term: str, rounds: int = 5) -> dict:
-    """Split one query into authoritative reload, cache sync, and FTS match."""
+    """Split one steady-state query into fingerprint sync and FTS match."""
 
     authorize(client, library)
     from uuid import UUID
@@ -217,22 +217,49 @@ def profile_phases(client: TestClient, library: Library, term: str, rounds: int 
         UUID(library.project_id), library.headers["X-Page-Token"]
     )
     index = SearchIndex(context.root)
-    read_ms, sync_ms, fts_ms = [], [], []
+    sync_ms, fts_ms = [], []
     for _ in range(rounds):
         started = time.perf_counter()
-        documents = service._documents(context)
-        after_read = time.perf_counter()
-        index.synchronize(documents)
+        service._synchronize_with_recovery(context)
         after_sync = time.perf_counter()
         index.search(term, None, None, 20)
         after_fts = time.perf_counter()
-        read_ms.append((after_read - started) * 1000)
-        sync_ms.append((after_sync - after_read) * 1000)
+        sync_ms.append((after_sync - started) * 1000)
         fts_ms.append((after_fts - after_sync) * 1000)
     return {
-        "reloadAuthorityMs": round(statistics.median(read_ms), 1),
-        "cacheSyncMs": round(statistics.median(sync_ms), 1),
+        "fingerprintSyncMs": round(statistics.median(sync_ms), 1),
         "ftsMatchMs": round(statistics.median(fts_ms), 1),
+    }
+
+
+def measure_after_edit(client: TestClient, library: Library, term: str) -> dict:
+    """Time the first query after one external chapter edit, then a steady repeat."""
+
+    authorize(client, library)
+    query(client, library, term)
+    records = sorted(
+        ChapterRepository().list(library.root), key=lambda item: item.metadata.order
+    )
+    target = records[0]
+    original = target.body
+    probe = "青冥山新增段落"
+    try:
+        write_chapter_body(
+            library.root, target.relative_path, f"{original}\n\n{probe}：{term}在雨夜出现。"
+        )
+        first_ms, _ = query(client, library, term)
+        second_ms, _ = query(client, library, term)
+        _, probe_hits = query(client, library, probe)
+    finally:
+        write_chapter_body(library.root, target.relative_path, original)
+        query(client, library, term)
+    return {
+        "editedChapter": target.metadata.title,
+        "firstQueryAfterEditMs": round(first_ms, 1),
+        "secondQueryAfterEditMs": round(second_ms, 1),
+        "editedChapterIndexed": any(
+            item["resourceId"] == target.metadata.id for item in probe_hits
+        ),
     }
 
 
@@ -367,6 +394,7 @@ def main() -> int:
         },
         "ifMatch": check_if_match(client, real_library),
         "rebuildParity": check_rebuild_parity(client, scaled_library, terms),
+        "afterEdit": measure_after_edit(client, scaled_library, terms[0]),
     }
     output = workspace / "search-benchmark.json"
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -383,6 +411,8 @@ def main() -> int:
     print(json.dumps(result["ifMatch"], ensure_ascii=False))
     print("=== 重建一致性 ===")
     print(json.dumps(result["rebuildParity"], ensure_ascii=False))
+    print("=== 改一章后首查（增量同步） ===")
+    print(json.dumps(result["afterEdit"], ensure_ascii=False))
     print(f"结果写入 {output}")
     return 0
 

@@ -1,7 +1,10 @@
 """Application workflows for materials, name matching, and rebuildable FTS."""
 
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 import sqlite3
+from stat import S_ISREG
 import threading
 from uuid import uuid4
 
@@ -14,6 +17,7 @@ from app.domain.search import (
 from app.domain.text import body_hash, normalize_text
 from app.models import (
     BusinessRuleError,
+    ChapterRecord,
     ConflictError,
     HealthIssue,
     MaterialCreateRequest,
@@ -29,11 +33,29 @@ from app.models import (
 )
 from app.storage.bible_repository import BibleRepository
 from app.storage.journal import JournalStore
-from app.storage.materials import MaterialRepository
-from app.storage.repositories import ChapterRepository
-from app.storage.search_index import NameDictionaryRepository, SearchIndex
+from app.storage.materials import MATERIAL_INDEX_PATH, MaterialRepository
+from app.storage.repositories import BIBLE_PATH, ChapterRepository
+from app.storage.search_index import (
+    NameDictionaryRepository,
+    SearchIndex,
+    SourceFingerprint,
+)
 from app.use_cases.execution import IdempotentExecutor, request_fingerprint
 from app.use_cases.settings import DELETE_CONFIRMATION
+
+
+@dataclass
+class _SyncPlan:
+    """Documents and source fingerprints one incremental sync must apply."""
+
+    upserts: list[SearchDocument] = field(default_factory=list)
+    deletes: list[str] = field(default_factory=list)
+    source_upserts: list[SourceFingerprint] = field(default_factory=list)
+    source_deletes: list[str] = field(default_factory=list)
+
+    @property
+    def is_empty(self) -> bool:
+        return not (self.upserts or self.deletes or self.source_upserts or self.source_deletes)
 
 
 class SearchService:
@@ -155,7 +177,7 @@ class SearchService:
         volume: str | None = None,
         limit: int = 20,
     ) -> list[SearchResult]:
-        """Synchronize committed sources, then execute a parameterized local FTS query."""
+        """Probe changed sources, then execute a parameterized local FTS query."""
 
         if not search_tokens(query):
             return []
@@ -184,7 +206,10 @@ class SearchService:
         def apply() -> SearchIndexStatus:
             with self._index_lock:
                 try:
-                    count = SearchIndex(context.root).rebuild(self._documents(context))
+                    documents, sources = self._full_documents(context)
+                    index = SearchIndex(context.root)
+                    count = index.rebuild(documents)
+                    index.replace_sources(sources)
                 except (sqlite3.DatabaseError, OSError) as exc:
                     raise BusinessRuleError("Search index rebuild failed") from exc
             return SearchIndexStatus(document_count=count, rebuilt_at=datetime.now(timezone.utc))
@@ -214,23 +239,65 @@ class SearchService:
             )]
         return []
 
-    def _documents(self, context: ProjectContext) -> list[SearchDocument]:
-        documents = [
-            SearchDocument(
-                key=f"chapter:{record.metadata.id}", kind="chapter",
-                resource_id=record.metadata.id, title=record.metadata.title,
-                volume=record.metadata.volume, content_hash=body_hash(record.body),
-                body=record.body,
+    def _full_documents(
+        self, context: ProjectContext
+    ) -> tuple[list[SearchDocument], list[SourceFingerprint]]:
+        """Read every authoritative source; used for cold rebuilds and profiling."""
+
+        root = context.root
+        documents: list[SearchDocument] = []
+        sources: list[SourceFingerprint] = []
+        seen_chapters: set[str] = set()
+        for relative, (mtime_ns, size) in self._chapter_files(root).items():
+            record = self._chapters.read(root, relative)
+            if record.metadata.id in seen_chapters:
+                raise ConflictError("Duplicate chapter ID detected")
+            seen_chapters.add(record.metadata.id)
+            document = _chapter_document(record)
+            documents.append(document)
+            sources.append(
+                SourceFingerprint(relative, mtime_ns, size, "chapter", (document.key,))
             )
-            for record in self._chapters.list(context.root)
-        ]
-        for record in self._materials.list(context.root):
-            material = self._materials.get(context.root, record.id)
-            documents.append(SearchDocument(
-                key=f"material:{record.id}", kind="material", resource_id=record.id,
-                title=record.title, volume="", content_hash=record.content_hash,
-                body=f"{' '.join(record.tags)}\n{material.body}",
-            ))
+        index_stat = _file_stat(root, MATERIAL_INDEX_PATH)
+        if index_stat is not None:
+            material_keys: list[str] = []
+            for record in self._materials.list(root):
+                view = self._materials.get(root, record.id)
+                document = _material_document(record, view.body)
+                documents.append(document)
+                material_keys.append(document.key)
+                stat = _file_stat(root, record.path)
+                if stat is not None:
+                    sources.append(
+                        SourceFingerprint(record.path, stat[0], stat[1], "material", (document.key,))
+                    )
+            sources.append(
+                SourceFingerprint(
+                    MATERIAL_INDEX_PATH, index_stat[0], index_stat[1], "material", tuple(material_keys)
+                )
+            )
+        bible_stat = _file_stat(root, BIBLE_PATH)
+        if bible_stat is not None:
+            setting_documents = self._setting_documents(context)
+            documents.extend(setting_documents)
+            sources.append(
+                SourceFingerprint(
+                    BIBLE_PATH,
+                    bible_stat[0],
+                    bible_stat[1],
+                    "bible",
+                    tuple(document.key for document in setting_documents),
+                )
+            )
+        return documents, sources
+
+    def _documents(self, context: ProjectContext) -> list[SearchDocument]:
+        """Return every document from authoritative files (cold path only)."""
+
+        return self._full_documents(context)[0]
+
+    def _setting_documents(self, context: ProjectContext) -> list[SearchDocument]:
+        documents: list[SearchDocument] = []
         for entry in self._bible.get(context.root).entries:
             body = f"{' '.join([entry.name, *entry.aliases])}\n{entry.body}\n{entry.fields}"
             documents.append(SearchDocument(
@@ -240,13 +307,169 @@ class SearchService:
             ))
         return documents
 
+    def _chapter_files(self, root: Path) -> dict[str, tuple[int, int]]:
+        """Stat chapter files without reading them, keyed by project-relative path.
+
+        No per-file PathGuard resolution here: probing only reads filesystem
+        metadata, while every actual read goes through ChapterRepository.read,
+        which still enforces path containment.
+        """
+
+        chapter_root = root / "05-正文"
+        if not chapter_root.exists():
+            return {}
+        files: dict[str, tuple[int, int]] = {}
+        for path in chapter_root.rglob("*.md"):
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if not S_ISREG(stat.st_mode):
+                continue
+            relative = path.relative_to(root).as_posix()
+            files[relative] = (stat.st_mtime_ns, stat.st_size)
+        return files
+
+    def _plan_changes(
+        self, context: ProjectContext, stored: dict[str, SourceFingerprint]
+    ) -> _SyncPlan:
+        """Compare stat fingerprints with the manifest and plan minimal work."""
+
+        plan = _SyncPlan()
+        self._plan_chapter_changes(context.root, stored, plan)
+        self._plan_material_changes(context, stored, plan)
+        self._plan_bible_changes(context, stored, plan)
+        return plan
+
+    def _plan_chapter_changes(
+        self, root: Path, stored: dict[str, SourceFingerprint], plan: _SyncPlan
+    ) -> None:
+        chapter_files = self._chapter_files(root)
+        stored_chapters = {
+            path: source for path, source in stored.items() if source.kind == "chapter"
+        }
+        owners = {
+            key: path
+            for path, source in stored_chapters.items()
+            for key in source.document_keys
+        }
+        for relative, (mtime_ns, size) in chapter_files.items():
+            previous = stored_chapters.get(relative)
+            if previous and previous.mtime_ns == mtime_ns and previous.size == size:
+                continue
+            record = self._chapters.read(root, relative)
+            document = _chapter_document(record)
+            owner = owners.get(document.key)
+            if owner is not None and owner != relative:
+                raise ConflictError("Duplicate chapter ID detected")
+            owners[document.key] = relative
+            plan.upserts.append(document)
+            plan.source_upserts.append(
+                SourceFingerprint(relative, mtime_ns, size, "chapter", (document.key,))
+            )
+            if previous and previous.document_keys != (document.key,):
+                plan.deletes.extend(previous.document_keys)
+        for relative, previous in stored_chapters.items():
+            if relative in chapter_files:
+                continue
+            plan.deletes.extend(previous.document_keys)
+            plan.source_deletes.append(relative)
+
+    def _plan_material_changes(
+        self, context: ProjectContext, stored: dict[str, SourceFingerprint], plan: _SyncPlan
+    ) -> None:
+        root = context.root
+        material_sources = {
+            path: source for path, source in stored.items() if source.kind == "material"
+        }
+        index_stat = _file_stat(root, MATERIAL_INDEX_PATH)
+        dirty = False
+        if index_stat is None:
+            dirty = bool(material_sources)
+        else:
+            index_source = material_sources.get(MATERIAL_INDEX_PATH)
+            if index_source is None or (index_source.mtime_ns, index_source.size) != index_stat:
+                dirty = True
+            else:
+                for path, source in material_sources.items():
+                    if path == MATERIAL_INDEX_PATH:
+                        continue
+                    stat = _file_stat(root, path)
+                    if stat is None or stat != (source.mtime_ns, source.size):
+                        dirty = True
+                        break
+        if not dirty:
+            return
+        old_keys = [
+            key for source in material_sources.values() for key in source.document_keys
+        ]
+        documents: list[SearchDocument] = []
+        new_sources: list[SourceFingerprint] = []
+        if index_stat is not None:
+            for record in self._materials.list(root):
+                view = self._materials.get(root, record.id)
+                document = _material_document(record, view.body)
+                documents.append(document)
+                stat = _file_stat(root, record.path)
+                if stat is not None:
+                    new_sources.append(
+                        SourceFingerprint(record.path, stat[0], stat[1], "material", (document.key,))
+                    )
+            new_sources.append(
+                SourceFingerprint(
+                    MATERIAL_INDEX_PATH,
+                    index_stat[0],
+                    index_stat[1],
+                    "material",
+                    tuple(document.key for document in documents),
+                )
+            )
+        new_keys = {document.key for document in documents}
+        plan.deletes.extend(key for key in old_keys if key not in new_keys)
+        plan.upserts.extend(documents)
+        plan.source_deletes.extend(material_sources.keys())
+        plan.source_upserts.extend(new_sources)
+
+    def _plan_bible_changes(
+        self, context: ProjectContext, stored: dict[str, SourceFingerprint], plan: _SyncPlan
+    ) -> None:
+        previous = stored.get(BIBLE_PATH)
+        stat = _file_stat(context.root, BIBLE_PATH)
+        if stat is None:
+            if previous is None:
+                return
+        elif previous is not None and (previous.mtime_ns, previous.size) == stat:
+            return
+        documents = self._setting_documents(context)
+        old_keys = previous.document_keys if previous is not None else ()
+        new_keys = {document.key for document in documents}
+        plan.deletes.extend(key for key in old_keys if key not in new_keys)
+        plan.upserts.extend(documents)
+        if previous is not None:
+            plan.source_deletes.append(BIBLE_PATH)
+        if stat is not None:
+            plan.source_upserts.append(
+                SourceFingerprint(
+                    BIBLE_PATH, stat[0], stat[1], "bible",
+                    tuple(document.key for document in documents),
+                )
+            )
+
     def _synchronize_with_recovery(self, context: ProjectContext) -> None:
-        documents = self._documents(context)
+        """Probe stat fingerprints first; only changed sources are re-read."""
+
+        index = SearchIndex(context.root)
         try:
-            SearchIndex(context.root).synchronize(documents)
+            plan = self._plan_changes(context, index.sources())
+            if not plan.is_empty:
+                index.apply_changes(
+                    plan.upserts, plan.deletes, plan.source_upserts, plan.source_deletes
+                )
         except sqlite3.DatabaseError:
             try:
-                SearchIndex(context.root).rebuild(documents)
+                documents, sources = self._full_documents(context)
+                index.rebuild(documents)
+                index.replace_sources(sources)
             except (sqlite3.DatabaseError, OSError) as exc:
                 raise BusinessRuleError("Search index is unavailable; rebuild it explicitly") from exc
 
@@ -265,3 +488,39 @@ class SearchService:
     def _require_current_hash(self, current: MaterialView, expected_file_hash: str) -> None:
         if current.file_hash != expected_file_hash:
             raise ConflictError("Material file hash is stale")
+
+
+def _file_stat(root: Path, relative: str) -> tuple[int, int] | None:
+    """Return (mtime_ns, size) for a project-relative file, or None when absent.
+
+    Uses a plain stat (no PathGuard resolution) because the probe only touches
+    metadata; full reads keep validating containment in the repositories.
+    """
+
+    candidate = Path(relative)
+    if not relative or candidate.is_absolute() or ".." in candidate.parts:
+        return None
+    try:
+        stat = (root / candidate).stat()
+    except OSError:
+        return None
+    if not S_ISREG(stat.st_mode):
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _chapter_document(record: ChapterRecord) -> SearchDocument:
+    return SearchDocument(
+        key=f"chapter:{record.metadata.id}", kind="chapter",
+        resource_id=record.metadata.id, title=record.metadata.title,
+        volume=record.metadata.volume, content_hash=body_hash(record.body),
+        body=record.body,
+    )
+
+
+def _material_document(record: MaterialRecord, body: str) -> SearchDocument:
+    return SearchDocument(
+        key=f"material:{record.id}", kind="material", resource_id=record.id,
+        title=record.title, volume="", content_hash=record.content_hash,
+        body=f"{' '.join(record.tags)}\n{body}",
+    )

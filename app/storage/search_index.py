@@ -1,6 +1,7 @@
 """Disposable SQLite FTS5 cache and authoritative name-dictionary reader."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import sqlite3
@@ -11,22 +12,37 @@ from app.storage.paths import PathGuard
 from app.storage.repositories import NAME_DICT_PATH
 
 
+@dataclass(frozen=True)
+class SourceFingerprint:
+    """Cheap stat fingerprint of one authoritative file feeding the cache."""
+
+    path: str
+    mtime_ns: int
+    size: int
+    kind: str
+    document_keys: tuple[str, ...]
+
+
 class SearchIndex:
-    """Mirror authoritative projections into a delete-and-rebuild SQLite cache."""
+    """Mirror authoritative projections into a disposable SQLite cache.
+
+    ``documents``/``search_fts`` hold indexed content; ``sources`` maps each
+    authoritative file to its ``(mtime_ns, size)`` and the document keys it
+    produced. Queries probe ``sources`` first and only re-read files whose
+    stat fingerprint changed, so steady-state latency no longer grows with
+    manuscript length.
+    """
 
     def __init__(self, root: Path):
         self._root = root
         self._path = PathGuard.resolve_relative(root, ".index.db")
 
     def synchronize(self, documents: list[SearchDocument]) -> None:
-        """Apply changed hashes inside one SQLite transaction after authority commits."""
+        """Full prune-and-upsert sync used by rebuilds and unit tests."""
 
         with self._connect() as connection:
             self._ensure_schema(connection)
-            existing = {
-                row[1]: (row[0], row[2])
-                for row in connection.execute("SELECT id, document_key, content_hash FROM documents")
-            }
+            existing = self._existing_documents(connection)
             wanted = {document.key: document for document in documents}
             self._delete_stale(connection, existing, wanted)
             for document in documents:
@@ -39,6 +55,57 @@ class SearchIndex:
             Path(f"{self._path}{suffix}").unlink(missing_ok=True)
         self.synchronize(documents)
         return len(documents)
+
+    def sources(self) -> dict[str, SourceFingerprint]:
+        """Return stored per-file fingerprints keyed by project-relative path."""
+
+        with self._connect() as connection:
+            self._ensure_schema(connection)
+            rows = connection.execute(
+                "SELECT path, mtime_ns, size, kind, document_keys FROM sources"
+            ).fetchall()
+        return {
+            row[0]: SourceFingerprint(
+                row[0], row[1], row[2], row[3], tuple(json.loads(row[4]))
+            )
+            for row in rows
+        }
+
+    def apply_changes(
+        self,
+        upserts: list[SearchDocument],
+        deletes: list[str],
+        source_upserts: list[SourceFingerprint] | tuple = (),
+        source_deletes: list[str] | tuple = (),
+    ) -> None:
+        """Apply one incremental plan inside a single SQLite transaction."""
+
+        with self._connect() as connection:
+            self._ensure_schema(connection)
+            existing = self._existing_documents(connection)
+            for key in deletes:
+                row = existing.pop(key, None)
+                if row is None:
+                    continue
+                connection.execute(
+                    "DELETE FROM search_fts WHERE document_id = ?", (str(row[0]),)
+                )
+                connection.execute("DELETE FROM documents WHERE id = ?", (row[0],))
+            for document in upserts:
+                self._upsert(connection, existing.get(document.key), document)
+            for path in source_deletes:
+                connection.execute("DELETE FROM sources WHERE path = ?", (path,))
+            for source in source_upserts:
+                self._write_source(connection, source)
+
+    def replace_sources(self, sources: list[SourceFingerprint]) -> None:
+        """Replace the whole fingerprint manifest after a full rebuild."""
+
+        with self._connect() as connection:
+            self._ensure_schema(connection)
+            connection.execute("DELETE FROM sources")
+            for source in sources:
+                self._write_source(connection, source)
 
     def search(
         self,
@@ -98,37 +165,70 @@ class SearchIndex:
             "CREATE VIRTUAL TABLE IF NOT EXISTS search_fts "
             "USING fts5(document_id UNINDEXED, tokens)"
         )
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS sources ("
+            "path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL, "
+            "kind TEXT NOT NULL, document_keys TEXT NOT NULL)"
+        )
+
+    def _existing_documents(self, connection: sqlite3.Connection) -> dict[str, tuple]:
+        return {
+            row[1]: row
+            for row in connection.execute(
+                "SELECT id, document_key, kind, resource_id, title, volume, content_hash, body "
+                "FROM documents"
+            )
+        }
 
     def _delete_stale(self, connection, existing: dict, wanted: dict) -> None:
-        for key, (document_id, _) in existing.items():
+        for key, row in existing.items():
             if key in wanted:
                 continue
-            connection.execute("DELETE FROM search_fts WHERE document_id = ?", (str(document_id),))
-            connection.execute("DELETE FROM documents WHERE id = ?", (document_id,))
+            connection.execute("DELETE FROM search_fts WHERE document_id = ?", (str(row[0]),))
+            connection.execute("DELETE FROM documents WHERE id = ?", (row[0],))
 
     def _upsert(self, connection, existing, document: SearchDocument) -> None:
-        tokens = " ".join(search_tokens(f"{document.title} {document.body}"))
+        values = _document_values(document)
         if existing is None:
             cursor = connection.execute(
                 "INSERT INTO documents "
                 "(document_key, kind, resource_id, title, volume, content_hash, body) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                _document_values(document),
+                values,
             )
-            document_id = cursor.lastrowid
-        else:
-            document_id, previous_hash = existing
-            if previous_hash == document.content_hash:
-                return
-            connection.execute(
-                "UPDATE documents SET kind = ?, resource_id = ?, title = ?, volume = ?, "
-                "content_hash = ?, body = ? WHERE id = ?",
-                (*_document_values(document)[1:], document_id),
-            )
-            connection.execute("DELETE FROM search_fts WHERE document_id = ?", (str(document_id),))
+            self._write_tokens(connection, cursor.lastrowid, document)
+            return
+        document_id = existing[0]
+        # Compare every indexed field, not only content_hash: renaming a chapter
+        # or retagging a material keeps the body hash but must refresh the index.
+        if tuple(existing[2:]) == values[1:]:
+            return
+        connection.execute(
+            "UPDATE documents SET kind = ?, resource_id = ?, title = ?, volume = ?, "
+            "content_hash = ?, body = ? WHERE id = ?",
+            (*values[1:], document_id),
+        )
+        connection.execute("DELETE FROM search_fts WHERE document_id = ?", (str(document_id),))
+        self._write_tokens(connection, document_id, document)
+
+    def _write_tokens(self, connection, document_id: int, document: SearchDocument) -> None:
+        tokens = " ".join(search_tokens(f"{document.title} {document.body}"))
         connection.execute(
             "INSERT INTO search_fts (document_id, tokens) VALUES (?, ?)",
             (str(document_id), tokens),
+        )
+
+    def _write_source(self, connection, source: SourceFingerprint) -> None:
+        connection.execute(
+            "INSERT OR REPLACE INTO sources (path, mtime_ns, size, kind, document_keys) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (
+                source.path,
+                source.mtime_ns,
+                source.size,
+                source.kind,
+                json.dumps(list(source.document_keys)),
+            ),
         )
 
 

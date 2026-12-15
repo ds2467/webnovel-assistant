@@ -220,7 +220,7 @@ class ChapterRepository:
         for path in chapter_root.rglob("*.md"):
             relative = path.relative_to(root).as_posix()
             PathGuard.resolve_relative(root, relative)
-            chapter = self._read(root, relative)
+            chapter = self.read(root, relative)
             if chapter.metadata.id in seen_ids:
                 raise ConflictError("Duplicate chapter ID detected")
             seen_ids.add(chapter.metadata.id)
@@ -244,7 +244,9 @@ class ChapterRepository:
             after_hash=normalized_file_hash(markdown),
         )
 
-    def _read(self, root: Path, relative_path: str) -> ChapterRecord:
+    def read(self, root: Path, relative_path: str) -> ChapterRecord:
+        """Read and validate one chapter file by project-relative path."""
+
         path = PathGuard.resolve_relative(root, relative_path)
         try:
             raw = path.read_text("utf-8")
