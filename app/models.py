@@ -438,6 +438,88 @@ class RollbackRequest(ContractModel):
     confirmation: str
 
 
+CandidateSource = Literal["manual", "ai"]
+CandidateStatus = Literal["pending", "adopted", "dismissed", "rolled_back"]
+CandidateMode = Literal["replace", "append"]
+
+
+class CandidateAdoption(ContractModel):
+    """Record of one adoption so the pre-adoption state can be restored."""
+
+    mode: CandidateMode
+    adopted_at: datetime
+    snapshot_id: str = Field(pattern=r"^snapshot-[0-9a-f]{32}$")
+    before_file_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    after_file_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    before_body_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    after_body_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class TextCandidate(ContractModel):
+    """A proposed chapter text that never touches the manuscript until adopted.
+
+    Candidates live outside the chapter file so a suggestion can be kept,
+    compared, dismissed, or adopted without risking the authoritative body.
+    """
+
+    candidate_id: str = Field(pattern=r"^cand-[0-9a-f]{32}$")
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    title: str = Field(default="", max_length=200)
+    source: CandidateSource = "manual"
+    text: str = Field(min_length=1, max_length=200_000)
+    base_file_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    status: CandidateStatus = "pending"
+    created_at: datetime
+    updated_at: datetime
+    adoption: CandidateAdoption | None = None
+    rolled_back_at: datetime | None = None
+
+
+class CandidateDocument(ContractModel):
+    """The sole candidate authority; chapter files never embed candidates."""
+
+    candidates: dict[str, TextCandidate] = Field(default_factory=dict)
+
+
+class CandidateView(ContractModel):
+    candidate: TextCandidate
+    stale: bool = False
+
+
+class CandidateCreateRequest(ContractModel):
+    text: str = Field(min_length=1, max_length=200_000)
+    title: str = Field(default="", max_length=200)
+    source: CandidateSource = "manual"
+
+    @model_validator(mode="after")
+    def validate_nonblank_text(self):
+        if not self.text.strip():
+            raise ValueError("Candidate text must not be blank")
+        return self
+
+
+class CandidateAdoptRequest(ContractModel):
+    mode: CandidateMode = "replace"
+    confirmation: str = Field(min_length=1)
+
+
+class CandidateRollbackRequest(ContractModel):
+    confirmation: str = Field(min_length=1)
+
+
+class CandidateAdoptResult(ContractModel):
+    candidate: TextCandidate
+    snapshot_id: str
+    file_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class CandidateRollbackResult(ContractModel):
+    candidate: TextCandidate
+    file_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class GrantIssueRequest(ContractModel):
     kind: Literal["export", "backup", "restore"]
     root: str = Field(min_length=1)

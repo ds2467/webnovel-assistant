@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
-import type { Project, Snapshot } from "../types";
+import type { CandidateMode, CandidateView, Project, Snapshot } from "../types";
 import { RELEASE_SCOPE } from "../scope";
 import { ArchivePanel } from "./ArchivePanel";
 import { BackupDialog } from "./BackupDialog";
@@ -48,14 +48,15 @@ export function Workbench({
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotError, setSnapshotError] = useState("");
+  const [candidates, setCandidates] = useState<CandidateView[]>([]);
+  const [candidateLoading, setCandidateLoading] = useState(false);
+  const [candidateError, setCandidateError] = useState("");
+  const [candidateBusy, setCandidateBusy] = useState(false);
+  const adoptionBases = useRef<Record<string, string>>({});
   const [reloadNonce, setReloadNonce] = useState(0);
   const selected = useMemo(() => chapters.find((item) => item.id === selectedId) ?? null, [chapters, selectedId]);
   const recoveryChapterCount = useMemo(
     () => chapters.filter((item) => item.hasRecoveryCandidate).length,
-    [chapters],
-  );
-  const bookWords = useMemo(
-    () => chapters.reduce((sum, item) => sum + (item.wordCount || 0), 0),
     [chapters],
   );
   const editor = useChapterEditor({
@@ -79,6 +80,29 @@ export function Workbench({
     if (!selectedId) { setSnapshots([]); return; }
     void refreshSnapshots(selectedId);
   }, [refreshSnapshots, selectedId]);
+
+  const refreshCandidates = useCallback(async (chapterId: string) => {
+    setCandidateLoading(true);
+    try {
+      setCandidates(await api.listCandidates(project.projectId, chapterId));
+      setCandidateError("");
+    } catch {
+      setCandidateError("候选列表读取失败。");
+    } finally {
+      setCandidateLoading(false);
+    }
+  }, [api, project.projectId]);
+
+  useEffect(() => {
+    if (!selectedId) { setCandidates([]); return; }
+    void refreshCandidates(selectedId);
+  }, [refreshCandidates, selectedId]);
+
+  // Saving changes the chapter file hash, so pending candidates may become stale.
+  useEffect(() => {
+    if (!selectedId || !["clean", "saved"].includes(editor.status)) return;
+    void refreshCandidates(selectedId);
+  }, [editor.status, selectedId, refreshCandidates]);
 
   const saveBeforeExternalAction = async () => {
     if (navigationBusy) return false;
@@ -134,6 +158,76 @@ export function Workbench({
     }
   };
   const rollbackDisabled = editor.readOnly || !["clean", "saved"].includes(editor.status) || !editor.fileHash;
+
+  // A9: suggestions live in the candidate inbox; only an explicit adoption writes.
+  const createCandidate = async (title: string, text: string): Promise<boolean> => {
+    if (!selected || editor.readOnly || candidateBusy) return false;
+    setCandidateBusy(true);
+    setCandidateError("");
+    try {
+      // Bind the candidate to the latest saved version so it is not stale at birth.
+      if (!["clean", "saved", "recovery"].includes(editor.status) && !await editor.save()) {
+        setCandidateError("正文尚未安全保存，未存入候选。");
+        return false;
+      }
+      await api.createCandidate(project.projectId, selected.id, { title, text, source: "manual" });
+      await refreshCandidates(selected.id);
+      return true;
+    } catch (error) {
+      setCandidateError(candidateErrorMessage(error, "存入候选失败"));
+      return false;
+    } finally {
+      setCandidateBusy(false);
+    }
+  };
+
+  const adoptCandidate = async (candidateId: string, mode: CandidateMode) => {
+    if (!selected || rollbackDisabled || candidateBusy) return;
+    setCandidateBusy(true);
+    setCandidateError("");
+    adoptionBases.current[candidateId] = editor.body;
+    try {
+      await api.adoptCandidate(
+        project.projectId, selected.id, candidateId, mode, "确认采纳", editor.fileHash,
+      );
+      setReloadNonce((value) => value + 1);
+      await Promise.all([refreshCandidates(selected.id), refreshSnapshots(selected.id)]);
+    } catch (error) {
+      delete adoptionBases.current[candidateId];
+      setCandidateError(candidateErrorMessage(error, "采纳候选失败"));
+    } finally {
+      setCandidateBusy(false);
+    }
+  };
+
+  const dismissCandidate = async (candidateId: string) => {
+    if (!selected || editor.readOnly || candidateBusy) return;
+    setCandidateBusy(true);
+    setCandidateError("");
+    try {
+      await api.dismissCandidate(project.projectId, selected.id, candidateId);
+      await refreshCandidates(selected.id);
+    } catch (error) {
+      setCandidateError(candidateErrorMessage(error, "忽略候选失败"));
+    } finally {
+      setCandidateBusy(false);
+    }
+  };
+
+  const rollbackCandidate = async (candidateId: string) => {
+    if (!selected || rollbackDisabled || candidateBusy) return;
+    setCandidateBusy(true);
+    setCandidateError("");
+    try {
+      await api.rollbackCandidate(project.projectId, selected.id, candidateId, editor.fileHash);
+      setReloadNonce((value) => value + 1);
+      await Promise.all([refreshCandidates(selected.id), refreshSnapshots(selected.id)]);
+    } catch (error) {
+      setCandidateError(candidateErrorMessage(error, "回滚候选失败"));
+    } finally {
+      setCandidateBusy(false);
+    }
+  };
 
   // 收工是所有检查的汇总点：在这里保存、汇总，绝不打断正在打的字。
   const openWrapUp = async () => {
@@ -396,7 +490,16 @@ export function Workbench({
         onAdoptRecovery={() => void adoptRecovery()}
         onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined}
         onCreateSnapshot={createSnapshot}
-        onRollbackSnapshot={(id) => void rollbackSnapshot(id)} onOpenExport={() => setExportOpen(true)}
+        onRollbackSnapshot={(id) => void rollbackSnapshot(id)}
+        chapterId={selectedId ?? ""} chapterBody={editor.body}
+        candidates={candidates} candidateLoading={candidateLoading} candidateError={candidateError}
+        candidateBusy={candidateBusy} candidateAdoptDisabled={rollbackDisabled}
+        candidateBaselineFor={(id) => adoptionBases.current[id] ?? null}
+        onCreateCandidate={createCandidate}
+        onAdoptCandidate={(id, mode) => void adoptCandidate(id, mode)}
+        onDismissCandidate={(id) => void dismissCandidate(id)}
+        onRollbackCandidate={(id) => void rollbackCandidate(id)}
+        onOpenExport={() => setExportOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
         onOpenArchive={() => setArchiveOpen(true)}
         onOpenBible={() => setBibleOpen(true)}
@@ -418,7 +521,7 @@ export function Workbench({
       chapter={selected} snapshots={snapshots} readOnly={readOnly} />
     <WrapUpDialog open={wrapupOpen} onClose={() => setWrapupOpen(false)}
       chapterTitle={selected?.title ?? null} chapterWords={editor.wordCount}
-      chapterTotal={chapters.length} bookWords={bookWords} lastSavedAt={editor.lastSavedAt}
+      lastSavedAt={editor.lastSavedAt}
       recoveryChapters={recoveryChapterCount} snapshots={snapshots}
       readOnly={editor.readOnly} note={wrapupNote} />
   </div>;
@@ -433,6 +536,23 @@ function EmptyCatalog({ loading }: { loading: boolean }) {
 function formatSavedAt(value: Date | null): string {
   if (!value) return "尚未保存";
   return `最后保存 ${new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(value)}`;
+}
+
+/** Map candidate write failures to actionable text; server Chinese messages pass through. */
+function candidateErrorMessage(error: unknown, action: string): string {
+  if (error instanceof ApiError) {
+    const chinese = /[\u4e00-\u9fff]/.test(error.message);
+    if (error.status === 409) {
+      return chinese ? `${action}：${error.message}` : `${action}：章节已变化或存在未处置内容，请刷新后重试。`;
+    }
+    if (error.status === 422) {
+      return chinese ? error.message : `${action}：这一步没有生效，请重试。`;
+    }
+    if (error.status === 404) return `${action}：候选不存在，请刷新候选列表。`;
+    if (error.status === 401 || error.status === 403) return `${action}：会话已失效，请重新打开项目后重试。`;
+  }
+  if (error instanceof TypeError) return `${action}：本地服务连接中断，请确认服务仍在运行。`;
+  return `${action}，请检查本地书库后重试。`;
 }
 
 /** Route write failures by machine code instead of a blanket 409 message. */

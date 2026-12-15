@@ -1,5 +1,10 @@
 import type {
   BackupResult,
+  CandidateAdoptResult,
+  CandidateCreateInput,
+  CandidateMode,
+  CandidateRollbackResult,
+  CandidateView,
   BibleDocumentResponse,
   ChapterCard,
   ColdStartApplyResult,
@@ -252,6 +257,62 @@ export class WorkbenchApi {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ reason }),
+      },
+      true,
+    );
+  }
+
+  // A9: chapter text candidates (propose -> adopt -> roll back)
+  listCandidates(projectId: string, chapterId: string): Promise<CandidateView[]> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/candidates`);
+  }
+
+  createCandidate(projectId: string, chapterId: string, payload: CandidateCreateInput): Promise<CandidateView> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/candidates`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
+  }
+
+  adoptCandidate(
+    projectId: string, chapterId: string, candidateId: string,
+    mode: CandidateMode, confirmation: string, fileHash: string,
+  ): Promise<CandidateAdoptResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/candidates/${candidateId}/adoptions`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+        body: JSON.stringify({ mode, confirmation }),
+      },
+      true,
+    );
+  }
+
+  dismissCandidate(projectId: string, chapterId: string, candidateId: string): Promise<CandidateView> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/candidates/${candidateId}/dismissals`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: "{}",
+      },
+      true,
+    );
+  }
+
+  rollbackCandidate(projectId: string, chapterId: string, candidateId: string, fileHash: string): Promise<CandidateRollbackResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/candidates/${candidateId}/rollbacks`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+        body: JSON.stringify({ confirmation: "确认回滚" }),
       },
       true,
     );

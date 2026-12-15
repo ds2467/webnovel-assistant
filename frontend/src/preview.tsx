@@ -43,6 +43,17 @@ const snaps: Snapshot[] = [
     wordCount: 1180, spanCount: 10, contentHash: "h1", fileHash: "a".repeat(64), snapshotFile: "s-1.json" },
 ];
 
+const previewCandidate = {
+  candidate: {
+    candidateId: `cand-${"1".repeat(32)}`, chapterId: "c-5", title: "第三场雪 · 候选开头",
+    source: "ai" as const, text: "雪停之后，山道上多了一行脚印，浅浅的，一直伸向山门。",
+    baseFileHash: "a".repeat(64), status: "pending" as const,
+    createdAt: "2026-12-14T06:30:00Z", updatedAt: "2026-12-14T06:30:00Z",
+    adoption: null, rolledBackAt: null,
+  },
+  stale: false,
+};
+
 const api = {
   listChapters: async () => chapters,
   getChapter: async (_p: string, id: string): Promise<ChapterRecord> => {
@@ -58,6 +69,27 @@ const api = {
   listSnapshots: async () => snaps,
   createSnapshot: async () => snaps[0],
   rollbackSnapshot: async () => ({ fileHash: "a".repeat(64), contentHash: "h1", lastAppliedSeq: 1 }),
+  listCandidates: async (_p: string, chapterId: string) => chapterId === "c-5" ? [previewCandidate] : [],
+  createCandidate: async (_p: string, chapterId: string, payload: { title?: string; text: string }) => ({
+    candidate: { ...previewCandidate.candidate, candidateId: `cand-${"2".repeat(32)}`, chapterId,
+      title: payload.title ?? "", text: payload.text, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+    stale: false,
+  }),
+  adoptCandidate: async (_p: string, _c: string, candidateId: string, mode: "replace" | "append") => ({
+    candidate: { ...previewCandidate.candidate, candidateId, status: "adopted" as const,
+      adoption: { mode, adoptedAt: new Date().toISOString(), snapshotId: `snapshot-${"3".repeat(32)}`,
+        beforeFileHash: "a".repeat(64), afterFileHash: "b".repeat(64),
+        beforeBodyHash: "c".repeat(64), afterBodyHash: "d".repeat(64) } },
+    snapshotId: `snapshot-${"3".repeat(32)}`, fileHash: "b".repeat(64), contentHash: "h1",
+  }),
+  dismissCandidate: async (_p: string, _c: string, candidateId: string) => ({
+    candidate: { ...previewCandidate.candidate, candidateId, status: "dismissed" as const }, stale: false,
+  }),
+  rollbackCandidate: async (_p: string, _c: string, candidateId: string) => ({
+    candidate: { ...previewCandidate.candidate, candidateId, status: "rolled_back" as const,
+      rolledBackAt: new Date().toISOString() },
+    fileHash: "a".repeat(64), contentHash: "h1",
+  }),
   issueGrant: async () => ({ token: "preview" }),
   listMaterials: async () => [
     { id: "m-1", title: "霜落的来历", path: "08-素材/files/m-1.md", tags: [],

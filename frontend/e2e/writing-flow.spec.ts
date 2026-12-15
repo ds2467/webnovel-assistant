@@ -137,7 +137,7 @@ test("导出 Markdown 在真实后端写入目标文件", async ({ page }) => {
     await page.getByRole("button", { name: /导出 Markdown/ }).click();
     await page.getByRole("button", { name: /点击选择导出目录/ }).click();
     await page.getByRole("button", { name: "导出", exact: true }).click();
-    await expect(page.getByText(/已导出/)).toBeVisible();
+    await expect(page.getByText(/已导出到/)).toBeVisible();
     const exported = await readFile(join(exportDir, "闭环测试.md"), "utf-8");
     expect(exported).toContain("闭环正文");
     await page.getByRole("button", { name: "关闭" }).last().click();

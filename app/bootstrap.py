@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from app.api import register_error_handlers, register_routes
 from app.logging_config import configure_logging
+from app.use_cases.candidates import CandidateService
 from app.use_cases.chapters import ChapterService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
@@ -51,6 +52,9 @@ def create_app(
     app.state.consistency_service = ConsistencyService()
     app.state.outline_service = OutlineService()
     app.state.version_service = VersionService(app.state.chapter_service)
+    app.state.candidate_service = CandidateService(
+        app.state.chapter_service, app.state.version_service
+    )
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,

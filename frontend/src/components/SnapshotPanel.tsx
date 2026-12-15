@@ -54,7 +54,7 @@ export function SnapshotPanel({
         <li key={snapshot.snapshotId} className="snapshot-item">
           <div className="flex-1">
             <p className="text-[11px] text-ink">{snapshot.reason || "未命名快照"}</p>
-            <p className="text-[9px] text-muted">{formatTime(snapshot.timestamp)} · {snapshot.wordCount} 字</p>
+            <p className="text-[9px] text-muted">{formatTime(snapshot.timestamp)}</p>
           </div>
           {confirmingId === snapshot.snapshotId ? (
             <div className="flex gap-1">

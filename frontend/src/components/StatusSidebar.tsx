@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
 import { DIALOG_TOOLS, DIALOG_VISIBLE, RAIL_TOOLS, RELEASE_SCOPE, toolLabel } from "../scope";
-import type { Project, Snapshot } from "../types";
+import type { CandidateMode, CandidateView, Project, Snapshot } from "../types";
+import { CandidatePanel } from "./CandidatePanel";
 import { Icon, type IconName } from "./Icon";
 import { MaterialWorkspace } from "./MaterialWorkspace";
 import { SnapshotPanel } from "./SnapshotPanel";
@@ -18,6 +19,19 @@ interface StatusSidebarProps {
   snapshotLoading: boolean;
   snapshotError?: string;
   rollbackDisabled: boolean;
+  /** A9 candidate inbox for the open chapter. */
+  chapterId: string;
+  chapterBody: string;
+  candidates: CandidateView[];
+  candidateLoading: boolean;
+  candidateError?: string;
+  candidateBusy: boolean;
+  candidateAdoptDisabled: boolean;
+  candidateBaselineFor?: (candidateId: string) => string | null;
+  onCreateCandidate: (title: string, text: string) => Promise<boolean>;
+  onAdoptCandidate: (candidateId: string, mode: CandidateMode) => void;
+  onDismissCandidate: (candidateId: string) => void;
+  onRollbackCandidate: (candidateId: string) => void;
   readOnly?: boolean;
   /** Server-reported reason codes that keep the project read-only. */
   readOnlyReasons?: string[];
@@ -108,6 +122,15 @@ export function StatusSidebar(props: StatusSidebarProps) {
             {DIALOG_VISIBLE && props.onOpenTools && (
               <ActiveAction icon="backup" label="数据与回看" detail={DIALOG_TOOLS.map(toolLabel).join(" · ")}
                 onClick={props.onOpenTools} />
+            )}
+            {props.chapterId && (
+              <CandidatePanel key={props.chapterId} candidates={props.candidates}
+                loading={props.candidateLoading} error={props.candidateError} busy={props.candidateBusy}
+                readOnly={!!props.readOnly} adoptDisabled={props.candidateAdoptDisabled}
+                rollbackDisabled={props.rollbackDisabled} chapterBody={props.chapterBody}
+                baselineFor={props.candidateBaselineFor} onCreate={props.onCreateCandidate}
+                onAdopt={props.onAdoptCandidate} onDismiss={props.onDismissCandidate}
+                onRollback={props.onRollbackCandidate} />
             )}
             {RELEASE_SCOPE.snapshots && (
               <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}

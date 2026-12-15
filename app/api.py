@@ -20,6 +20,9 @@ from app.models import (
     BackupLookupRequest,
     BackupRequest,
     BackupRestoreRequest,
+    CandidateAdoptRequest,
+    CandidateCreateRequest,
+    CandidateRollbackRequest,
     ChapterCardUpsertRequest,
     ChapterCreateRequest,
     ChapterDeleteRequest,
@@ -486,6 +489,92 @@ def register_routes(app: FastAPI) -> None:
             required_header(request, "If-Match"),
             payload.confirmation,
             required_header(request, "Idempotency-Key"),
+        )
+        return success(result)
+
+    # --- chapter text candidates: propose, adopt, dismiss, roll back ---
+
+    @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}/candidates")
+    def list_candidates(project_id: str, chapter_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.candidate_service.list(context, chapter_id))
+
+    @app.post(
+        "/api/v1/projects/{project_id}/chapters/{chapter_id}/candidates", status_code=201
+    )
+    def create_candidate(
+        project_id: str, chapter_id: str, payload: CandidateCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.candidate_service.create(
+            context, chapter_id, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.post(
+        "/api/v1/projects/{project_id}/chapters/{chapter_id}/candidates/{candidate_id}/adoptions"
+    )
+    def adopt_candidate(
+        project_id: str,
+        chapter_id: str,
+        candidate_id: str,
+        payload: CandidateAdoptRequest,
+        request: Request,
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.candidate_service.adopt(
+            context,
+            chapter_id,
+            candidate_id,
+            payload,
+            required_header(request, "If-Match"),
+            required_header(request, "Idempotency-Key"),
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=candidate_adopt project_id=%s chapter_id=%s candidate_id=%s mode=%s",
+            context.project_id, chapter_id, candidate_id, payload.mode,
+        )
+        return success(result)
+
+    @app.post(
+        "/api/v1/projects/{project_id}/chapters/{chapter_id}/candidates/{candidate_id}/dismissals"
+    )
+    def dismiss_candidate(
+        project_id: str, chapter_id: str, candidate_id: str, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.candidate_service.dismiss(
+            context, chapter_id, candidate_id, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.post(
+        "/api/v1/projects/{project_id}/chapters/{chapter_id}/candidates/{candidate_id}/rollbacks"
+    )
+    def rollback_candidate(
+        project_id: str,
+        chapter_id: str,
+        candidate_id: str,
+        payload: CandidateRollbackRequest,
+        request: Request,
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.candidate_service.rollback(
+            context,
+            chapter_id,
+            candidate_id,
+            payload,
+            required_header(request, "If-Match"),
+            required_header(request, "Idempotency-Key"),
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=candidate_rollback project_id=%s chapter_id=%s candidate_id=%s",
+            context.project_id, chapter_id, candidate_id,
         )
         return success(result)
 

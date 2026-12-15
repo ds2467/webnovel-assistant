@@ -40,7 +40,7 @@ it("test_选择目录并导出_签发授权后成功导出", async () => {
   await waitFor(() => expect(api.exportMarkdown).toHaveBeenCalledWith(
     "project-1", ["c-1"], "/out/雾都余烬.md", "grant-token", undefined,
   ));
-  expect(screen.getByText(/已导出 5 字/)).toBeInTheDocument();
+  expect(screen.getByText("已导出到 /out/雾都余烬.md")).toBeInTheDocument();
 });
 
 it("test_导出遇文件已存在_确认覆盖后重试成功", async () => {
@@ -60,7 +60,7 @@ it("test_导出遇文件已存在_确认覆盖后重试成功", async () => {
   await waitFor(() => expect(exportMarkdown).toHaveBeenLastCalledWith(
     "project-1", ["c-1"], "/out/雾都余烬.md", "grant-token", "确认覆盖",
   ));
-  expect(screen.getByText(/已导出 5 字/)).toBeInTheDocument();
+  expect(screen.getByText("已导出到 /out/雾都余烬.md")).toBeInTheDocument();
 });
 
 it("test_取消目录选择_不签发授权也不导出", async () => {

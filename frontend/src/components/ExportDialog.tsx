@@ -17,7 +17,7 @@ interface ExportDialogProps {
   defaultChapterId: string | null;
   api: WorkbenchApi;
   selectDirectory: () => Promise<string | null>;
-  onExported?: (result: { path: string; wordCount: number }) => void;
+  onExported?: (result: { path: string }) => void;
 }
 
 /** Modal for exporting selected chapters into one Markdown file with overwrite retry. */
@@ -64,9 +64,9 @@ export function ExportDialog({
       const result = await api.exportMarkdown(
         project.projectId, chapterIds, destination, grant.token, confirmation,
       );
-      setFeedback({ tone: "success", text: `已导出 ${result.wordCount} 字到 ${result.path}` });
+      setFeedback({ tone: "success", text: `已导出到 ${result.path}` });
       setOverwrite(null);
-      onExported?.({ path: result.path, wordCount: result.wordCount });
+      onExported?.({ path: result.path });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         setOverwrite({ chapterIds, destination });

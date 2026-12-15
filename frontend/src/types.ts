@@ -505,6 +505,59 @@ export interface ComparisonStats {
   changedParagraphs: number;
 }
 
+// A9: chapter text candidates (suggestions only until adopted)
+export type CandidateSource = "manual" | "ai";
+export type CandidateStatus = "pending" | "adopted" | "dismissed" | "rolled_back";
+export type CandidateMode = "replace" | "append";
+
+export interface CandidateAdoption {
+  mode: CandidateMode;
+  adoptedAt: string;
+  snapshotId: string;
+  beforeFileHash: string;
+  afterFileHash: string;
+  beforeBodyHash: string;
+  afterBodyHash: string;
+}
+
+export interface TextCandidate {
+  candidateId: string;
+  chapterId: string;
+  title: string;
+  source: CandidateSource;
+  text: string;
+  baseFileHash: string;
+  status: CandidateStatus;
+  createdAt: string;
+  updatedAt: string;
+  adoption: CandidateAdoption | null;
+  rolledBackAt: string | null;
+}
+
+export interface CandidateView {
+  candidate: TextCandidate;
+  stale: boolean;
+}
+
+export interface CandidateCreateInput {
+  text: string;
+  title?: string;
+  source?: CandidateSource;
+}
+
+export interface CandidateAdoptResult {
+  candidate: TextCandidate;
+  snapshotId: string;
+  fileHash: string;
+  contentHash: string;
+}
+
+export interface CandidateRollbackResult {
+  candidate: TextCandidate;
+  fileHash: string;
+  contentHash: string;
+}
+
 export interface VersionComparison {
   chapterId: string;
   left: ComparisonSide;

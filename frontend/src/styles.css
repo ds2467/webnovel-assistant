@@ -381,6 +381,44 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-diff-row .is-insert { @apply bg-[#6e8973]/15 text-[#415a46]; }
   .s1-diff-row .is-delete { @apply bg-accent/10 text-accent line-through decoration-accent/40; }
   .s1-diff-row .is-replace { @apply bg-[#a67c00]/10; }
+
+  /* A9 候选区：建议只进候选，采纳才落盘，落盘后可回滚 */
+  .candidate-panel { @apply rounded-md border border-line bg-paper/60 p-3; }
+  .candidate-hint { @apply mt-2 text-[10px] leading-4 text-muted; }
+  .candidate-hint.is-warn { @apply text-accent; }
+  .candidate-create { @apply mt-2 space-y-1.5; }
+  .candidate-create input { @apply h-8 w-full rounded border border-line bg-white/60 px-2 text-[11px] text-ink outline-none focus:border-accent; }
+  .candidate-create textarea { @apply min-h-16 w-full resize-y rounded border border-line bg-white/60 px-2 py-1.5 font-manuscript text-[11px] leading-5 text-ink outline-none focus:border-accent; }
+  .candidate-actions { @apply mt-2 flex flex-wrap items-center gap-1.5; }
+  .candidate-actions .primary-button { @apply h-7 px-2.5 text-[10px]; }
+  .candidate-actions .secondary-button { @apply h-7 px-2.5 text-[10px]; }
+  .candidate-error { @apply mt-2 text-[10px] leading-4 text-accent; }
+  .candidate-list { @apply mt-3 space-y-2; }
+  .candidate-empty { @apply rounded border border-dashed border-line px-3 py-4 text-center text-[10px] text-muted; }
+  .candidate-item { @apply rounded border border-line/70 bg-white/40 px-2.5 py-2; }
+  .candidate-head { @apply flex items-center gap-1.5; }
+  .candidate-head strong { @apply min-w-0 flex-1 truncate text-[11px] font-medium text-ink; }
+  .candidate-badge { @apply shrink-0 rounded-sm px-1.5 py-0.5 text-[9px] leading-3; }
+  .candidate-badge.is-pending { @apply bg-[#a67c00]/[0.12] text-[#8a6600]; }
+  .candidate-badge.is-adopted { @apply bg-[#6e8973]/[0.15] text-[#56705b]; }
+  .candidate-badge.is-dismissed, .candidate-badge.is-rolled_back { @apply bg-black/[0.055] text-muted; }
+  .candidate-badge.is-source { @apply border border-line text-muted; }
+  .candidate-meta { @apply mt-1 text-[9px] text-muted; }
+  .candidate-stale { @apply ml-2 rounded-sm bg-accent/10 px-1 py-0.5 not-italic text-accent; }
+  .candidate-text { @apply mt-1.5 whitespace-pre-wrap break-words text-[11px] leading-5 text-ink/75; }
+  .candidate-text:not(.is-expanded) { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .candidate-note { @apply mt-1.5 text-[10px] leading-4 text-muted; }
+  .candidate-confirm { @apply mt-2 space-y-1.5 rounded border border-accent/30 bg-accent/[0.04] p-2 text-[10px] leading-4 text-ink; }
+  .candidate-mode { @apply flex flex-wrap gap-3 text-[10px] text-muted; }
+  .candidate-mode label { @apply flex items-center gap-1; }
+  .candidate-mode input { @apply h-3 w-3 accent-accent; }
+  .candidate-diff { @apply mt-2 rounded border border-line/70 bg-white/50 p-2; }
+  .candidate-diff-caption { @apply mb-1 text-[9px] text-muted; }
+  .candidate-diff-rows { @apply max-h-48 space-y-0.5 overflow-y-auto; }
+  .candidate-diff-row { @apply flex gap-1 whitespace-pre-wrap break-words font-manuscript text-[10px] leading-4 text-muted; }
+  .candidate-diff-row > span { @apply w-2 shrink-0 text-center font-sans; }
+  .candidate-diff-row.is-insert { @apply bg-[#6e8973]/10 text-[#415a46]; }
+  .candidate-diff-row.is-delete { @apply bg-accent/10 text-accent line-through decoration-accent/40; }
 }
 
 @media (max-width: 1100px) {

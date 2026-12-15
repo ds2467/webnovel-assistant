@@ -25,6 +25,8 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
     renameChapter: vi.fn(), deleteChapter: vi.fn(),
     appendEdit: vi.fn(), saveChapter: vi.fn(), adoptRecovery: vi.fn(),
     listSnapshots: vi.fn().mockResolvedValue([]), createSnapshot: vi.fn(), rollbackSnapshot: vi.fn(),
+    listCandidates: vi.fn().mockResolvedValue([]), createCandidate: vi.fn(),
+    adoptCandidate: vi.fn(), dismissCandidate: vi.fn(), rollbackCandidate: vi.fn(),
     issueGrant: vi.fn(), listMaterials: vi.fn().mockResolvedValue([]), ...overrides,
   } as unknown as WorkbenchApi;
 }
@@ -267,15 +269,17 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: /雨夜/ })).not.toBeInTheDocument());
   });
 
-  it("test_收工清单_汇总本章字数与全书进度", async () => {
+  it("test_收工清单_只报当前章字数不统计全书", async () => {
     render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
 
     await userEvent.click(screen.getByRole("button", { name: "收工" }));
 
     const dialog = await screen.findByRole("dialog", { name: "今日收工" });
-    expect(dialog).toHaveTextContent("这本书");
+    expect(dialog).toHaveTextContent(/当前章\s*2\s*字/);
     expect(dialog).toHaveTextContent("雨夜");
+    expect(dialog).not.toHaveTextContent("这本书");
+    expect(dialog).not.toHaveTextContent(/共\s*\d/);
     expect(within(dialog).getByRole("button", { name: "收工" })).toBeEnabled();
   });
 
@@ -426,5 +430,91 @@ describe("Workbench", () => {
     // 不能带着未处置的冲突日志切走，否则下次打开整本书只读
     await waitFor(() => expect(resolveConflict).toHaveBeenCalledWith("project-1", "c-1", "keep_disk"));
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("第二章正文"));
+  });
+
+  it("test_候选_存入候选不改正文_采纳后写入并可一键回滚", async () => {
+    const candidateId = `cand-${"1".repeat(32)}`;
+    const pendingView = {
+      candidate: {
+        candidateId, chapterId: "c-1", title: "候选开头", source: "manual" as const, text: "候选正文",
+        baseFileHash: record.fileHash, status: "pending" as const,
+        createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+        adoption: null, rolledBackAt: null,
+      },
+      stale: false,
+    };
+    const adoptedView = {
+      candidate: {
+        ...pendingView.candidate, status: "adopted" as const,
+        adoption: {
+          mode: "replace" as const, adoptedAt: "2026-01-01T00:05:00Z",
+          snapshotId: `snapshot-${"3".repeat(32)}`,
+          beforeFileHash: record.fileHash, afterFileHash: "b".repeat(64),
+          beforeBodyHash: "c".repeat(64), afterBodyHash: "d".repeat(64),
+        },
+      },
+      stale: false,
+    };
+    const rolledBackView = {
+      candidate: { ...pendingView.candidate, status: "rolled_back" as const, rolledBackAt: "2026-01-01T00:10:00Z" },
+      stale: false,
+    };
+    const adoptedRecord = {
+      ...record, body: "候选正文", fileHash: "b".repeat(64),
+      metadata: { ...record.metadata, wordCount: 4, updatedAt: "2026-01-01T00:05:00Z" },
+    };
+    const rolledBackRecord = {
+      ...record, body: "正文", fileHash: "e".repeat(64),
+      metadata: { ...record.metadata, wordCount: 2, updatedAt: "2026-01-01T00:10:00Z" },
+    };
+    let phase = 0;
+    let listed: unknown[] = [pendingView];
+    const listCandidates = vi.fn(() => Promise.resolve(listed));
+    const createCandidate = vi.fn().mockResolvedValue(pendingView);
+    const adoptCandidate = vi.fn().mockImplementation(async () => {
+      phase = 1;
+      listed = [adoptedView];
+      return { candidate: adoptedView.candidate, snapshotId: adoptedView.candidate.adoption.snapshotId,
+        fileHash: adoptedRecord.fileHash, contentHash: "x" };
+    });
+    const rollbackCandidate = vi.fn().mockImplementation(async () => {
+      phase = 2;
+      listed = [rolledBackView];
+      return { candidate: rolledBackView.candidate, fileHash: rolledBackRecord.fileHash, contentHash: "x" };
+    });
+    const getChapter = vi.fn(() => Promise.resolve(phase === 0 ? record : phase === 1 ? adoptedRecord : rolledBackRecord));
+    const api = fakeApi({ listCandidates, createCandidate, adoptCandidate, rollbackCandidate, getChapter });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: /候选/ }));
+    await userEvent.type(screen.getByLabelText("候选标题"), "候选开头");
+    await userEvent.type(screen.getByLabelText("候选正文"), "候选正文");
+    await userEvent.click(screen.getByRole("button", { name: "存入候选" }));
+    await waitFor(() => expect(createCandidate).toHaveBeenCalledWith(
+      "project-1", "c-1", { title: "候选开头", text: "候选正文", source: "manual" }));
+    // 不采纳就不写正文
+    expect(screen.getByLabelText("章节正文")).toHaveValue("正文");
+    expect(screen.getByLabelText("候选标题")).toHaveValue("");
+
+    await userEvent.click(screen.getByRole("button", { name: "采纳" }));
+    await userEvent.click(screen.getByRole("button", { name: "确认采纳" }));
+    await waitFor(() => expect(adoptCandidate).toHaveBeenCalledWith(
+      "project-1", "c-1", candidateId, "replace", "确认采纳", record.fileHash));
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("候选正文"));
+    await waitFor(() => expect(screen.getByText("已采纳")).toBeInTheDocument());
+
+    // 落盘后可见采纳前后的 diff
+    await userEvent.click(screen.getByRole("button", { name: "看差异" }));
+    const diff = screen.getByLabelText("候选差异");
+    expect(diff).toHaveTextContent("采纳前 → 当前正文的差异");
+    expect(diff).toHaveTextContent("新增 1 行，删除 1 行");
+
+    await userEvent.click(screen.getByRole("button", { name: "回滚采纳" }));
+    await userEvent.click(screen.getByRole("button", { name: "确认回滚" }));
+    await waitFor(() => expect(rollbackCandidate).toHaveBeenCalledWith(
+      "project-1", "c-1", candidateId, adoptedRecord.fileHash));
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    await waitFor(() => expect(screen.getByText("已回滚")).toBeInTheDocument());
   });
 });

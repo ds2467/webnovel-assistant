@@ -7,8 +7,6 @@ interface WrapUpDialogProps {
   onClose: () => void;
   chapterTitle: string | null;
   chapterWords: number;
-  chapterTotal: number;
-  bookWords: number;
   lastSavedAt: Date | null;
   recoveryChapters: number;
   snapshots: Snapshot[];
@@ -36,16 +34,15 @@ export function WrapUpDialog(props: WrapUpDialogProps) {
         <p className="modal-subtitle">
           {props.chapterTitle
             ? `《${props.chapterTitle}》已经落盘，可以关掉这一章了。`
-            : "还没有打开的章节，可以先看今天的整体进度。"}
+            : "还没有打开的章节，可以先看下面的收工清单。"}
         </p>
 
-        <div className="wrapup-summary">
-          这本书 <strong>{props.chapterTotal}</strong> 章，共 <strong>{props.bookWords.toLocaleString("zh-CN")}</strong> 字。
-          {props.chapterTitle && <>
-            <br />当前章 <strong>{props.chapterWords.toLocaleString("zh-CN")}</strong> 字，
+        {props.chapterTitle && (
+          <div className="wrapup-summary">
+            当前章 <strong>{props.chapterWords.toLocaleString("zh-CN")}</strong> 字，
             {props.lastSavedAt ? `${formatClock(props.lastSavedAt)} 已保存` : "尚未保存"}。
-          </>}
-        </div>
+          </div>
+        )}
 
         {props.note && <p className="wrapup-note" role="status">{props.note}</p>}
 
@@ -64,7 +61,7 @@ export function WrapUpDialog(props: WrapUpDialogProps) {
               <span className="wrapup-tag is-info">快照</span>
               <div className="wrapup-body">
                 <strong>本章有 {props.snapshots.length} 个快照，最近一个 {formatClock(latest.timestamp)}</strong>
-                <p>原因：{latest.reason}，{latest.wordCount.toLocaleString("zh-CN")} 字。想回到那时的版本，右栏可以回滚。</p>
+                <p>原因：{latest.reason}。想回到那时的版本，右栏可以回滚。</p>
               </div>
             </div>
           )}
