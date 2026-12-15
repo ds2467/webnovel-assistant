@@ -21,3 +21,4 @@ frontend/.tmp-vitest/
 .tmp-pytest/
 
 .tmp-bench/
+frontend/.accept-auth.json

@@ -1,0 +1,115 @@
+import { existsSync } from "node:fs";
+import { cp, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+const LIBRARY = process.env.SHIMO_LIBRARY ?? "E:/网文创作";
+
+/** Install the native shell contract, pointing the folder picker at the copy. */
+async function installShell(page: Page, directory: string) {
+  const startupToken = process.env.WORKBENCH_TEST_STARTUP_TOKEN!;
+  const csrfToken = process.env.WORKBENCH_TEST_CSRF_TOKEN!;
+  await page.addInitScript(({ startupToken, csrfToken, directory }) => {
+    Object.assign(window, { pywebview: { api: {
+      get_bootstrap: async () => ({ startupToken, csrfToken }),
+      select_directory: async () => directory,
+    } } });
+  }, { startupToken, csrfToken, directory });
+  await page.goto("/workbench.html");
+}
+
+test("test_真书库副本_章节编辑检索面板快照对比候选与收工", async ({ page }) => {
+  test.skip(!existsSync(join(LIBRARY, "project.json")), `未找到真实书库：${LIBRARY}`);
+
+  const workspace = await mkdtemp(join(tmpdir(), "shimo-accept-"));
+  const copy = join(workspace, "书库副本");
+  await cp(LIBRARY, copy, { recursive: true });
+
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+
+  await installShell(page, copy);
+  await page.getByLabel("作品名称").fill("真书库验收");
+  await page.getByRole("button", { name: /选择本地文件夹/ }).click();
+  const opening = page.waitForResponse((response) =>
+    response.url().endsWith("/api/v1/projects") && response.request().method() === "POST");
+  await page.getByRole("button", { name: /进入工作台/ }).click();
+  expect([200, 201]).toContain((await opening).status());
+  await expect(page.getByRole("button", { name: "新建章节" })).toBeVisible();
+
+  const rows = page.locator(".chapter-item");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.nth(0).locator(".chapter-meta")).toHaveText("7");
+  await expect(rows.nth(1).locator(".chapter-meta")).toHaveText("26");
+
+  await rows.nth(0).click();
+  const editor = page.getByLabel("章节正文");
+  await expect(editor).toHaveValue(/今天从这里开始/);
+  await expect(page.locator(".editor-heading .title-wordcount strong")).toHaveText("7");
+
+  await page.getByLabel("检索关键词").fill("老乡鸡");
+  await page.getByLabel("检索关键词").press("Enter");
+  await expect(page.locator(".rail-results li").first()).toContainText("第二");
+  await expect(page.locator(".rail-results li").first()).toContainText("章节 · 卷一");
+
+  await page.getByRole("button", { name: /作品设定/ }).click();
+  const bible = page.getByRole("dialog", { name: "作品设定" });
+  await expect(bible).toBeVisible();
+  await bible.getByRole("button", { name: "从正文扫描设定（冷启动）" }).click();
+  await bible.getByRole("button", { name: "扫描已保存章节" }).click();
+  await expect(bible.getByRole("status")).toContainText(/扫描 4 章.*发现 \d+ 个候选/);
+  await bible.getByRole("button", { name: "关闭" }).click();
+  await expect(bible).toHaveCount(0);
+
+  await page.getByRole("button", { name: /大纲与章卡/ }).click();
+  const outline = page.getByRole("dialog", { name: "大纲与章卡" });
+  await expect(outline).toBeVisible();
+  await outline.getByRole("button", { name: "关闭" }).click();
+  await expect(outline).toHaveCount(0);
+
+  await page.getByRole("button", { name: /数据与回看/ }).click();
+  const tools = page.getByRole("dialog", { name: "数据与回看" });
+  await expect(tools.getByRole("tab", { name: "摘要" })).toBeVisible();
+  await expect(tools.getByText("尚无摘要，请先保存正文后生成本章摘要。")).toBeVisible();
+  await tools.getByRole("tab", { name: "伏笔" }).click();
+  await expect(tools.getByText("尚未登记伏笔。")).toBeVisible();
+  await tools.getByRole("tab", { name: "对比" }).click();
+  await expect(tools.getByText("请先在右侧状态栏创建版本快照。")).toBeVisible();
+  await tools.getByRole("button", { name: "关闭" }).click();
+  await expect(tools).toHaveCount(0);
+
+  await page.getByRole("button", { name: /版本快照/ }).click();
+  await page.getByPlaceholder("快照说明（如：第三章定稿）").fill("真书库验收快照");
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  await expect(page.locator(".snapshot-item")).toHaveCount(1);
+  await expect(page.locator(".snapshot-item").first()).toContainText("真书库验收快照");
+
+  await page.getByRole("button", { name: /数据与回看/ }).click();
+  const toolsAgain = page.getByRole("dialog", { name: "数据与回看" });
+  await toolsAgain.getByRole("tab", { name: "对比" }).click();
+  await toolsAgain.getByRole("button", { name: "开始对比" }).click();
+  await expect(toolsAgain.getByText("新增 0 · 删除 0 · 修改 0 · 未变 1")).toBeVisible();
+  await toolsAgain.getByRole("button", { name: "关闭" }).click();
+
+  await page.getByRole("button", { name: /^候选/ }).click();
+  const candidates = page.locator("section.candidate-panel");
+  await expect(candidates.getByText("还没有候选。建议先存在这里，确认后再采纳。")).toBeVisible();
+  await candidates.getByLabel("候选标题").fill("验收候选");
+  await candidates.getByLabel("候选正文").fill("今天从这里开始，明天也继续。");
+  await candidates.getByRole("button", { name: "存入候选" }).click();
+  await expect(candidates.locator(".candidate-item")).toHaveCount(1);
+  await expect(candidates.locator(".candidate-item").first()).toContainText("待定");
+  await expect(editor).toHaveValue(/^今天从这里开始，$/);
+  await candidates.getByRole("button", { name: "忽略" }).click();
+  await expect(candidates.locator(".candidate-item").first()).toContainText("已忽略");
+  await expect(editor).toHaveValue(/^今天从这里开始，$/);
+
+  await page.getByRole("button", { name: "收工" }).click();
+  const wrapUp = page.getByRole("dialog", { name: "今日收工" });
+  await expect(wrapUp).toContainText("当前章");
+  await expect(wrapUp).not.toContainText("这本书");
+  await wrapUp.getByRole("button", { name: "关闭" }).click();
+
+  expect(errors).toEqual([]);
+});

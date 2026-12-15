@@ -9,7 +9,8 @@
     "test": "vitest run --no-file-parallelism",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:layout": "playwright test -c playwright.layout.config.ts"
+    "test:layout": "playwright test -c playwright.layout.config.ts",
+    "test:accept": "playwright test -c playwright.acceptance.config.ts"
   },
   "dependencies": {
     "react": "^18.3.1",
