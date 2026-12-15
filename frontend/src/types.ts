@@ -158,6 +158,8 @@ export interface GrantToken {
   token: string;
 }
 
+export type ExportFormat = "markdown" | "txt";
+
 export interface ExportResult {
   path: string;
   fileHash: string;

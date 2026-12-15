@@ -91,6 +91,9 @@ const api = {
     fileHash: "a".repeat(64), contentHash: "h1",
   }),
   issueGrant: async () => ({ token: "preview" }),
+  exportChapters: async (_p: string, chapterIds: string[], destination: string) => ({
+    path: destination, fileHash: "a".repeat(64), wordCount: 0, chapterIds,
+  }),
   listMaterials: async () => [
     { id: "m-1", title: "霜落的来历", path: "08-素材/files/m-1.md", tags: [],
       contentHash: "h1", updatedAt: "2026-12-14T02:00:00Z" },

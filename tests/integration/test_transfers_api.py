@@ -61,6 +61,7 @@ def export_payload(
     destination: Path,
     grant: str,
     overwrite_confirmation: str | None = None,
+    export_format: str | None = None,
 ) -> dict:
     payload = {
         "chapterIds": chapter_ids,
@@ -69,6 +70,8 @@ def export_payload(
     }
     if overwrite_confirmation is not None:
         payload["overwriteConfirmation"] = overwrite_confirmation
+    if export_format is not None:
+        payload["format"] = export_format
     return payload
 
 
@@ -106,6 +109,135 @@ def save_body(
         0,
         key,
     )
+
+
+def test_export_txt_whole_book_has_toc_volume_chapters_in_list_order(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project_root = tmp_path / "作品"
+    project, headers = open_project(client, auth_headers, project_root)
+    first = create_volume_chapter(
+        client, headers, project["projectId"], "开篇", "卷一", "create-txt-first"
+    )
+    second = create_volume_chapter(
+        client, headers, project["projectId"], "第2章 发展", "卷一", "create-txt-second"
+    )
+    third = create_volume_chapter(
+        client, headers, project["projectId"], "终章", "卷二", "create-txt-third"
+    )
+    empty = create_volume_chapter(
+        client, headers, project["projectId"], "待续", "卷二", "create-txt-empty"
+    )
+    bodies = {
+        first["id"]: "雨落在旧城的屋檐上。",
+        second["id"]: "她推开了那扇门。",
+        third["id"]: "尾声。",
+        empty["id"]: "",
+    }
+    for chapter in (first, second, third, empty):
+        save_body(
+            client,
+            headers,
+            project["projectId"],
+            chapter,
+            bodies[chapter["id"]],
+            f"save-txt-{chapter['id']}",
+        )
+    source_before = {
+        chapter["id"]: (project_root / chapter["relativePath"]).read_bytes()
+        for chapter in (first, second, third, empty)
+    }
+    destination = tmp_path / "导出" / "整书.txt"
+    grant = issue_export_grant(client, headers, project["projectId"], destination)
+
+    response = post_export(
+        client,
+        headers,
+        project["projectId"],
+        export_payload(
+            [third["id"], empty["id"], second["id"], first["id"]],
+            destination,
+            grant,
+            export_format="txt",
+        ),
+        "export-txt-whole-book",
+    )
+
+    assert response.status_code == 201, response.text
+    result = response.json()["data"]
+    exported = destination.read_text("utf-8")
+    ordered_ids = [first["id"], second["id"], third["id"], empty["id"]]
+    assert result["chapterIds"] == ordered_ids
+    assert result["wordCount"] == sum(count_words(bodies[key]) for key in ordered_ids)
+    assert result["fileHash"] == file_hash(destination)
+    assert "\r" not in exported
+    assert exported.startswith("《测试作品》\n\n目录\n")
+    assert "  第1章 开篇\n  第2章 发展\n卷二\n  第1章 终章\n  第2章 待续\n" in exported
+    assert exported.count("卷二") == 2
+    assert "## " not in exported and "# " not in exported
+    assert exported.count("第2章 发展") == 2
+    assert exported.index("  第1章 开篇") < exported.index("  第2章 发展") < exported.index("  第1章 终章")
+    body_positions = [
+        exported.index(bodies[chapter["id"]])
+        for chapter in (first, second, third)
+    ]
+    assert body_positions == sorted(body_positions)
+    assert exported.index("第1章 开篇\n\n雨落在旧城的屋檐上。") > exported.index("----------------------------------------")
+    assert exported.rstrip().endswith("第2章 待续")
+    assert all(
+        (project_root / chapter["relativePath"]).read_bytes() == source_before[chapter["id"]]
+        for chapter in (first, second, third, empty)
+    )
+
+
+def test_export_format_must_match_destination_suffix(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_volume_chapter(
+        client, headers, project["projectId"], "开篇", "卷一", "create-format-chapter"
+    )
+    save_body(client, headers, project["projectId"], chapter, "正文", "save-format-body")
+
+    txt_with_md = tmp_path / "导出甲" / "作品.md"
+    md_with_txt = tmp_path / "导出乙" / "作品.txt"
+    unknown_format = tmp_path / "导出丙" / "作品.docx"
+    txt_grant = issue_export_grant(client, headers, project["projectId"], txt_with_md)
+    md_grant = issue_export_grant(client, headers, project["projectId"], md_with_txt)
+    docx_grant = issue_export_grant(client, headers, project["projectId"], unknown_format)
+
+    mismatch_txt = post_export(
+        client,
+        headers,
+        project["projectId"],
+        export_payload([chapter["id"]], txt_with_md, txt_grant, export_format="txt"),
+        "export-txt-md-suffix",
+    )
+    mismatch_md = post_export(
+        client,
+        headers,
+        project["projectId"],
+        export_payload([chapter["id"]], md_with_txt, md_grant, export_format="markdown"),
+        "export-md-txt-suffix",
+    )
+    rejected_format = post_export(
+        client,
+        headers,
+        project["projectId"],
+        export_payload([chapter["id"]], unknown_format, docx_grant, export_format="docx"),
+        "export-docx",
+    )
+
+    assert mismatch_txt.status_code == 422
+    assert mismatch_md.status_code == 422
+    assert rejected_format.status_code == 400
+    assert not txt_with_md.exists()
+    assert not md_with_txt.exists()
+    assert not unknown_format.exists()
 
 
 def test_export_markdown_unordered_ids_returns_volume_order_and_word_count(

@@ -228,7 +228,7 @@ describe("Workbench", () => {
     expect(screen.getByRole("button", { name: "章卡" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /版本快照/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: /备份与恢复/ })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /导出 Markdown/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /导出作品/ })).toBeInTheDocument();
     await waitFor(() => expect(api.listSnapshots).toHaveBeenCalledWith("project-1", "c-1"));
   });
 

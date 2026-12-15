@@ -579,16 +579,21 @@ def register_routes(app: FastAPI) -> None:
         return success(result)
 
     @app.post("/api/v1/projects/{project_id}/exports", status_code=201)
-    def export_markdown(project_id: str, payload: ExportRequest, request: Request):
+    def export_chapters(project_id: str, payload: ExportRequest, request: Request):
         require_write(request)
         context = project_context(request, project_id)
-        result = request.app.state.transfer_service.export_markdown(
+        result = request.app.state.transfer_service.export_chapters(
             context,
             payload.chapter_ids,
             payload.destination,
             payload.one_time_grant,
+            payload.format,
             payload.overwrite_confirmation,
             required_header(request, "Idempotency-Key"),
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=export project_id=%s format=%s chapter_count=%s",
+            context.project_id, payload.format, len(result.chapter_ids),
         )
         return success(result, 201)
 

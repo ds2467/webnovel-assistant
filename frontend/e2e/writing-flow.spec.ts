@@ -124,7 +124,7 @@ test("开书、建章、Unicode 编辑与保存形成真实闭环", async ({ pag
   }
 });
 
-test("导出 Markdown 在真实后端写入目标文件", async ({ page }) => {
+test("导出整书 TXT 与 Markdown 在真实后端写入目标文件", async ({ page }) => {
   test.setTimeout(E2E_TIMEOUT_MS);
   const root = await mkdtemp(join(tmpdir(), "writing-workbench-e2e-"));
   const exportDir = await mkdtemp(join(tmpdir(), "writing-workbench-export-"));
@@ -134,12 +134,21 @@ test("导出 Markdown 在真实后端写入目标文件", async ({ page }) => {
     await createChapter(page, "首章", "闭环正文");
     await expect(page.locator(".title-wordcount")).toContainText("4");
 
-    await page.getByRole("button", { name: /导出 Markdown/ }).click();
+    await page.getByRole("button", { name: /导出作品/ }).click();
     await page.getByRole("button", { name: /点击选择导出目录/ }).click();
     await page.getByRole("button", { name: "导出", exact: true }).click();
     await expect(page.getByText(/已导出到/)).toBeVisible();
-    const exported = await readFile(join(exportDir, "闭环测试.md"), "utf-8");
-    expect(exported).toContain("闭环正文");
+    const exportedTxt = await readFile(join(exportDir, "闭环测试.txt"), "utf-8");
+    expect(exportedTxt).toContain("《闭环测试》");
+    expect(exportedTxt).toContain("目录");
+    expect(exportedTxt).toContain("第1章 首章");
+    expect(exportedTxt).toContain("闭环正文");
+
+    await page.getByRole("radio", { name: "Markdown" }).check();
+    await page.getByRole("button", { name: "导出", exact: true }).click();
+    await expect(page.getByText(/已导出到 .*闭环测试\.md/)).toBeVisible();
+    const exportedMd = await readFile(join(exportDir, "闭环测试.md"), "utf-8");
+    expect(exportedMd).toContain("闭环正文");
     await page.getByRole("button", { name: "关闭" }).last().click();
   } finally {
     await cleanup(root, exportDir);

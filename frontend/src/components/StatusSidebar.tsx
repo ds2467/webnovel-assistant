@@ -145,7 +145,7 @@ export function StatusSidebar(props: StatusSidebarProps) {
               <ActiveAction icon="shield" label="冲突与留档" detail="副本 · 隔离区"
                 onClick={props.onOpenArchive} />
             )}
-            <ActiveAction icon="export" label="导出 Markdown" detail="合并章节" onClick={props.onOpenExport} />
+            <ActiveAction icon="export" label="导出作品" detail="整书 TXT" onClick={props.onOpenExport} />
             {RELEASE_SCOPE.backups && (props.onOpenBackup
               ? <ActiveAction icon="backup" label="备份与恢复" detail="全量备份" onClick={props.onOpenBackup} />
               : <FutureAction icon="backup" label="备份与恢复" />)}

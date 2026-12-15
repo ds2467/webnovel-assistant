@@ -202,6 +202,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .form-input { @apply mt-1 h-9 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none transition focus:border-accent; }
   .chapter-pick { @apply flex items-center gap-2 rounded border border-line/70 bg-white/40 px-2 py-2 text-xs text-ink; }
   .chapter-pick input { @apply h-3.5 w-3.5 accent-accent; }
+  .export-format { @apply mt-1 flex gap-4 text-xs text-ink; }
+  .export-format label { @apply flex items-center gap-1.5; }
+  .export-format input { @apply h-3.5 w-3.5 accent-accent; }
+  .export-pick-head { @apply flex items-end justify-between; }
+  .export-pick-actions { @apply flex gap-3 pb-0.5 text-[11px]; }
+  .export-quick { @apply text-muted underline-offset-2 hover:text-ink hover:underline; }
   .modal-actions { @apply mt-5 flex items-center justify-end gap-2; }
   .modal-actions .primary-button { @apply h-9 text-xs; }
   .modal-actions .secondary-button { @apply h-9 text-xs; }

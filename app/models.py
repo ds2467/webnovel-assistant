@@ -529,10 +529,14 @@ class GrantToken(ContractModel):
     token: str = Field(min_length=1)
 
 
+ExportFormat = Literal["markdown", "txt"]
+
+
 class ExportRequest(ContractModel):
     chapter_ids: list[str] = Field(min_length=1)
     destination: str = Field(min_length=1)
     one_time_grant: str = Field(min_length=1)
+    format: ExportFormat = "markdown"
     overwrite_confirmation: str | None = None
 
 

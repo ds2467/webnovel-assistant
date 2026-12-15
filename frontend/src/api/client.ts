@@ -15,6 +15,7 @@ import type {
   ChapterRecord,
   DerivativeInfo,
   EditBatch,
+  ExportFormat,
   ExportResult,
   GrantToken,
   HealthReport,
@@ -342,13 +343,13 @@ export class WorkbenchApi {
     );
   }
 
-  exportMarkdown(projectId: string, chapterIds: string[], destination: string, oneTimeGrant: string, overwriteConfirmation?: string): Promise<ExportResult> {
+  exportChapters(projectId: string, chapterIds: string[], destination: string, oneTimeGrant: string, format: ExportFormat, overwriteConfirmation?: string): Promise<ExportResult> {
     return this.request(
       `/api/v1/projects/${projectId}/exports`,
       {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ chapterIds, destination, oneTimeGrant, overwriteConfirmation }),
+        body: JSON.stringify({ chapterIds, destination, oneTimeGrant, format, overwriteConfirmation }),
       },
       true,
     );
