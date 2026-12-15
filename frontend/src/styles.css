@@ -427,5 +427,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .status-sidebar { width: 270px; }
   .editor-heading, .manuscript-editor { @apply px-10; }
   .opening-card { @apply px-8; }
+  /* 窄屏左栏只有 226px：收紧行内间距与徽标内边距，把宽度还给标题（6–7 字标题 + 字数 + 待恢复不再被挤断） */
+  .chapter-nav { @apply px-2; }
+  .volume-title { @apply px-3; }
+  .chapter-item { @apply gap-1.5 px-2; }
+  .chapter-recovery { @apply px-1; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }

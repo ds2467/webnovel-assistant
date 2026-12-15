@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --no-file-parallelism",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:layout": "playwright test -c playwright.layout.config.ts"
   },
   "dependencies": {
     "react": "^18.3.1",
