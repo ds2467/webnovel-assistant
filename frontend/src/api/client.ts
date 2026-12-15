@@ -1,5 +1,6 @@
 import type {
   BackupResult,
+  BackupStatus,
   CandidateAdoptResult,
   CandidateCreateInput,
   CandidateMode,
@@ -353,6 +354,10 @@ export class WorkbenchApi {
       },
       true,
     );
+  }
+
+  getBackupStatus(projectId: string): Promise<BackupStatus> {
+    return this.request(`/api/v1/projects/${projectId}/backup-status`);
   }
 
   createBackup(projectId: string, target: string, oneTimeGrant: string): Promise<BackupResult> {

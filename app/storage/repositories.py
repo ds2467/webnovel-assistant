@@ -14,6 +14,7 @@ from app.domain.text import (
     split_frontmatter,
 )
 from app.models import (
+    BackupSettings,
     CURRENT_SCHEMA_VERSION,
     ChapterMetadata,
     ChapterProvenance,
@@ -156,6 +157,24 @@ class ProjectRepository:
         root = root.expanduser().resolve(strict=False)
         for directory in PROJECT_DIRECTORIES:
             (root / directory).mkdir(parents=True, exist_ok=True)
+
+    def save_backup_settings(
+        self, root: Path, grant, settings: BackupSettings
+    ) -> ProjectConfig:
+        """Persist the last successful backup summary inside project.json."""
+
+        root = root.expanduser().resolve(strict=False)
+        config = self.load(root)
+        updated = config.model_copy(update={"backup": settings})
+        path = PathGuard.resolve(root, "project.json", grant)
+        payload = (
+            json.dumps(updated.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2)
+            + "\n"
+        )
+        AtomicFileWriter().write_text(
+            path, payload, FileState.PRESENT, file_hash(path)
+        )
+        return updated
 
 
 def _write_new_json(path: Path, value: dict) -> None:

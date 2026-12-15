@@ -17,6 +17,10 @@ const backup: BackupResult = {
 function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   return {
     issueGrant: vi.fn().mockResolvedValue({ token: "grant-token" }),
+    getBackupStatus: vi.fn().mockResolvedValue({
+      lastSuccessAt: null, lastBackupId: null, lastKind: null, lastTarget: null,
+      targets: [], faultDomain: null, independentFaultDomain: false, rpoVerified: false,
+    }),
     createBackup: vi.fn().mockResolvedValue(backup),
     listBackups: vi.fn().mockResolvedValue([backup]),
     restoreBackup: vi.fn().mockResolvedValue({
@@ -62,6 +66,39 @@ it("test_创建备份_保存后签发授权并成功写入目标目录", async (
   expect(screen.getByText(backup.backupId)).toBeInTheDocument();
   expect(screen.getByText(/仅同盘快照，不能抵御整盘故障/)).toBeInTheDocument();
   expect(screen.getByText(/磁盘故障 RPO 未达标/)).toBeInTheDocument();
+});
+
+it("test_创建备份_显示上次成功时间并验证独立故障域", async () => {
+  const previous = {
+    lastSuccessAt: "2025-12-31T08:00:00Z", lastBackupId: backup.backupId, lastKind: "full",
+    lastTarget: "/old-bk", targets: ["/old-bk"], faultDomain: "same-disk",
+    independentFaultDomain: false, rpoVerified: false,
+  };
+  const independent: BackupResult = {
+    ...backup, backupId: `backup-${"2".repeat(32)}`, target: "/bk2",
+    timestamp: "2026-01-02T00:00:00Z", faultDomain: "independent-disk",
+    independentFaultDomain: true, rpoVerified: true,
+  };
+  const onBackupCreated = vi.fn();
+  const api = fakeApi({
+    getBackupStatus: vi.fn().mockResolvedValue(previous),
+    createBackup: vi.fn().mockResolvedValue(independent),
+  });
+  render(<BackupDialog open project={project} api={api}
+    selectDirectory={vi.fn().mockResolvedValue("/bk2")}
+    prepareBackup={vi.fn().mockResolvedValue(true)}
+    onBackupCreated={onBackupCreated} onClose={() => {}} />);
+
+  expect(await screen.findByText(/上次成功备份：/)).toHaveTextContent("/old-bk");
+  expect(screen.getByText(/同一物理磁盘的不同分区/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByText("点击选择备份存放目录…"));
+  await clickPrimaryButton("创建备份");
+
+  await waitFor(() => expect(api.createBackup).toHaveBeenCalledWith("project-1", "/bk2", "grant-token"));
+  expect(screen.getByText(/独立故障域已验证（不同物理磁盘）/)).toBeInTheDocument();
+  expect(screen.getByText(/磁盘故障 RPO 已验证/)).toBeInTheDocument();
+  expect(onBackupCreated).toHaveBeenCalledTimes(1);
 });
 
 it("test_创建备份_保存失败时阻断授权与写入", async () => {

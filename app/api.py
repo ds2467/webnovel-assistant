@@ -597,6 +597,12 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(result, 201)
 
+    @app.get("/api/v1/projects/{project_id}/backup-status")
+    def get_backup_status(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.project_service.backup_status(context))
+
     @app.post("/api/v1/projects/{project_id}/backups", status_code=201)
     def create_backup(project_id: str, payload: BackupRequest, request: Request):
         require_write(request)

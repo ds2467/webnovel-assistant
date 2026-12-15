@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
-import type { CandidateMode, CandidateView, Project, Snapshot } from "../types";
+import type { BackupStatus, CandidateMode, CandidateView, Project, Snapshot } from "../types";
 import { RELEASE_SCOPE } from "../scope";
 import { ArchivePanel } from "./ArchivePanel";
 import { BackupDialog } from "./BackupDialog";
@@ -33,6 +33,7 @@ export function Workbench({
   const [chapters, setChapters] = useState<Awaited<ReturnType<WorkbenchApi["listChapters"]>>>([]);
   const [exportOpen, setExportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [bibleOpen, setBibleOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
@@ -62,6 +63,19 @@ export function Workbench({
   const editor = useChapterEditor({
     api, projectId: project.projectId, chapter: selected, reloadNonce, projectReadOnly: readOnly,
   });
+
+  const refreshBackupStatus = useCallback(async () => {
+    if (!RELEASE_SCOPE.backups) return;
+    try {
+      setBackupStatus(await api.getBackupStatus(project.projectId));
+    } catch {
+      // 备份状态只是提示信息，读取失败不应阻塞写作主链路。
+    }
+  }, [api, project.projectId]);
+
+  useEffect(() => {
+    void refreshBackupStatus();
+  }, [refreshBackupStatus]);
 
   const refreshSnapshots = useCallback(async (chapterId: string) => {
     setSnapshotLoading(true);
@@ -485,7 +499,7 @@ export function Workbench({
         recoveryBody={editor.recoveryBody} message={editor.message} snapshots={snapshots}
         snapshotLoading={snapshotLoading} snapshotError={snapshotError} rollbackDisabled={rollbackDisabled}
         readOnly={editor.readOnly} readOnlyReasons={readOnlyReasons}
-        project={project} api={api}
+        project={project} api={api} backupStatus={backupStatus}
         onClose={() => setRightOpen(false)} onRetry={editor.retry}
         onAdoptRecovery={() => void adoptRecovery()}
         onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined}
@@ -510,6 +524,7 @@ export function Workbench({
       defaultChapterId={selectedId} api={api} selectDirectory={onSelectDirectory} />
     <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} project={project} api={api}
       selectDirectory={onSelectDirectory} prepareBackup={saveBeforeExternalAction}
+      onBackupCreated={() => void refreshBackupStatus()}
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
     <ArchivePanel open={archiveOpen} onClose={() => setArchiveOpen(false)} project={project} api={api}
       focusChapterId={selectedId} />

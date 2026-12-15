@@ -365,13 +365,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-report { @apply space-y-3; }
   .s1-report-meta { @apply flex flex-wrap items-center justify-between gap-2 rounded bg-black/[0.025] px-3 py-2 text-[10px] text-muted; }
   .s1-issue-list { @apply space-y-2; }
-  .s1-issue-list li { @apply rounded border-l-2 bg-white/40 p-3; }
-  .s1-issue-list li.is-error { @apply border-accent; }
-  .s1-issue-list li.is-warning { @apply border-[#a67c00]; }
+  .s1-issue-list li { @apply rounded border-l-2 border-line bg-white/40 p-3; }
   .s1-issue-list header { @apply flex items-center justify-between gap-2 text-[11px]; }
   .s1-issue-list header span { @apply text-[10px] text-muted; }
   .s1-issue-list p { @apply mt-2 text-xs leading-5; }
   .s1-issue-list blockquote { @apply mt-2 border-l border-line pl-3 font-manuscript text-xs leading-6 text-muted; }
+  .s1-readiness { @apply space-y-3 rounded border border-dashed border-line bg-white/40 p-4; }
+  .s1-readiness-title { @apply text-sm font-semibold text-ink; }
+  .s1-readiness-hint { @apply text-[11px] leading-5 text-muted; }
+  .s1-readiness-list { @apply grid grid-cols-2 gap-2; }
+  .s1-readiness-list li { @apply flex items-center justify-between gap-2 rounded border border-line/70 px-2.5 py-1.5 text-[11px] text-muted; }
+  .s1-readiness-list li.is-ready { @apply bg-black/[0.02] text-ink; }
+  .s1-readiness-list li span { @apply text-[10px] text-muted; }
   .s1-compare-controls { @apply grid grid-cols-[1fr_1fr_auto] items-end gap-2; }
   .s1-compare-controls label > span { @apply mb-1 block text-[10px] text-muted; }
   .s1-compare-controls select { @apply w-full; }

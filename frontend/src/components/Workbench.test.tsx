@@ -27,7 +27,11 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
     listSnapshots: vi.fn().mockResolvedValue([]), createSnapshot: vi.fn(), rollbackSnapshot: vi.fn(),
     listCandidates: vi.fn().mockResolvedValue([]), createCandidate: vi.fn(),
     adoptCandidate: vi.fn(), dismissCandidate: vi.fn(), rollbackCandidate: vi.fn(),
-    issueGrant: vi.fn(), listMaterials: vi.fn().mockResolvedValue([]), ...overrides,
+    issueGrant: vi.fn(), listMaterials: vi.fn().mockResolvedValue([]),
+    getBackupStatus: vi.fn().mockResolvedValue({
+      lastSuccessAt: null, lastBackupId: null, lastKind: null, lastTarget: null,
+      targets: [], faultDomain: null, independentFaultDomain: false, rpoVerified: false,
+    }), ...overrides,
   } as unknown as WorkbenchApi;
 }
 
@@ -133,6 +137,19 @@ describe("Workbench", () => {
     expect(saveChapter).toHaveBeenCalled();
     expect(createSnapshot).not.toHaveBeenCalled();
     expect(screen.getByLabelText("章节正文")).toHaveValue("未保存正文");
+  });
+
+  it("test_备份状态_侧栏显示上次成功时间", async () => {
+    const getBackupStatus = vi.fn().mockResolvedValue({
+      lastSuccessAt: "2026-01-01T00:00:00Z", lastBackupId: "backup-1", lastKind: "full",
+      lastTarget: "/bk", targets: ["/bk"], faultDomain: "independent-disk",
+      independentFaultDomain: true, rpoVerified: true,
+    });
+    render(<Workbench api={fakeApi({ getBackupStatus })} project={project}
+      onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: /备份与恢复/ }))
+      .toHaveTextContent(/上次/));
+    expect(getBackupStatus).toHaveBeenCalledWith("project-1");
   });
 
   it("test_创建备份_先保存当前正文再签发授权", async () => {

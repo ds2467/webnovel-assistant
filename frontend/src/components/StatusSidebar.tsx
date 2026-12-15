@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
 import { DIALOG_TOOLS, DIALOG_VISIBLE, RAIL_TOOLS, RELEASE_SCOPE, toolLabel } from "../scope";
-import type { CandidateMode, CandidateView, Project, Snapshot } from "../types";
+import type { BackupStatus, CandidateMode, CandidateView, Project, Snapshot } from "../types";
 import { CandidatePanel } from "./CandidatePanel";
 import { Icon, type IconName } from "./Icon";
 import { MaterialWorkspace } from "./MaterialWorkspace";
@@ -38,6 +38,7 @@ interface StatusSidebarProps {
   /** 右栏查询区所需；缺失时（例如单测只渲染状态栏）不渲染查询。 */
   project?: Project;
   api?: WorkbenchApi;
+  backupStatus?: BackupStatus | null;
   onClose: () => void;
   onRetry: () => void;
   onAdoptRecovery: () => void;
@@ -147,7 +148,11 @@ export function StatusSidebar(props: StatusSidebarProps) {
             )}
             <ActiveAction icon="export" label="导出作品" detail="整书 TXT" onClick={props.onOpenExport} />
             {RELEASE_SCOPE.backups && (props.onOpenBackup
-              ? <ActiveAction icon="backup" label="备份与恢复" detail="全量备份" onClick={props.onOpenBackup} />
+              ? <ActiveAction icon="backup" label="备份与恢复"
+                  detail={props.backupStatus?.lastSuccessAt
+                    ? `上次 ${formatBackupTime(props.backupStatus.lastSuccessAt)}`
+                    : "全量备份"}
+                  onClick={props.onOpenBackup} />
               : <FutureAction icon="backup" label="备份与恢复" />)}
           </div>
         </section>
@@ -158,6 +163,12 @@ export function StatusSidebar(props: StatusSidebarProps) {
       </div>
     </aside>
   );
+}
+
+function formatBackupTime(iso: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  }).format(new Date(iso));
 }
 
 function FutureAction({ icon, label, detail }: { icon: IconName; label: string; detail?: string }) {

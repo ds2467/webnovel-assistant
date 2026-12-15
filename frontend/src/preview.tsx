@@ -91,6 +91,19 @@ const api = {
     fileHash: "a".repeat(64), contentHash: "h1",
   }),
   issueGrant: async () => ({ token: "preview" }),
+  getBackupStatus: async () => ({
+    lastSuccessAt: "2026-12-14T05:05:00Z", lastBackupId: `backup-${"1".repeat(32)}`,
+    lastKind: "full" as const, lastTarget: "D:/备份/霜落长河",
+    targets: ["D:/备份/霜落长河"], faultDomain: "independent-disk" as const,
+    independentFaultDomain: true, rpoVerified: true,
+  }),
+  createBackup: async (_p: string, target: string) => ({
+    backupId: `backup-${"2".repeat(32)}`, baseBackupId: null, projectId: "preview",
+    kind: "full" as const, timestamp: new Date().toISOString(), target,
+    manifestPath: `${target}/backup-manifest.json`, fileCount: 12,
+    faultDomain: "independent-disk" as const, independentFaultDomain: true, rpoVerified: true,
+  }),
+  listBackups: async () => [],
   exportChapters: async (_p: string, chapterIds: string[], destination: string) => ({
     path: destination, fileHash: "a".repeat(64), wordCount: 0, chapterIds,
   }),
@@ -125,6 +138,23 @@ const api = {
       snippet: "黑市所得，剑脊有旧痕。", score: 1, contentHash: "h3" },
   ],
   rebuildSearchIndex: async () => ({ documentCount: 10 }),
+  checkConsistency: async () => ({
+    chapterId: null, sourceHashes: { "c-1": "h1" },
+    generatedAt: new Date().toISOString(), mode: "rules" as const, checkedChapterCount: 8,
+    readiness: {
+      ready: true, missing: [],
+      inputs: [
+        { key: "settings" as const, label: "设定圣经", count: 6, ready: true },
+        { key: "cards" as const, label: "章卡", count: 8, ready: true },
+        { key: "foreshadows" as const, label: "伏笔", count: 3, ready: true },
+        { key: "summaries" as const, label: "摘要", count: 8, ready: true },
+      ],
+    },
+    issues: [
+      { severity: "warning" as const, code: "SUMMARY_STALE", message: "章摘要与当前正文哈希不一致",
+        chapterId: "c-5", entityId: "s-3", quote: "" },
+    ],
+  }),
   createChapter: async () => ({ id: "c-9", metadata: chapters[0] }),
   renameChapter: async () => ({ id: "c-1", metadata: chapters[0] }),
   deleteChapter: async () => undefined,

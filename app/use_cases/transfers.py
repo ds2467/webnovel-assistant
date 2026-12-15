@@ -115,6 +115,8 @@ class TransferService:
         )
         cached = self._cached_result(context.project_id, idempotency_key, fingerprint)
         if cached:
+            if isinstance(cached, BackupResult):
+                self._projects.record_backup_success(context, cached)
             return cached
         grant = self._projects.one_time_grant_for(
             context, one_time_grant, GrantKind.BACKUP
@@ -130,6 +132,7 @@ class TransferService:
         self._projects.consume_one_time_grant(
             context, one_time_grant, GrantKind.BACKUP
         )
+        self._projects.record_backup_success(context, result)
         self._remember_result(context.project_id, idempotency_key, fingerprint, result)
         return result
 
@@ -183,7 +186,7 @@ class TransferService:
 
         grant = self._projects.one_time_grant_for(context, one_time_grant, GrantKind.RESTORE)
         authorized_target = PathGuard.resolve(Path(target), ".", grant)
-        return self._backups.list_backups(authorized_target, context.project_id)
+        return self._backups.list_backups(authorized_target, context.project_id, context.root)
 
     def _authorized_target(
         self, context: ProjectContext, destination: str, token: str, export_format: str

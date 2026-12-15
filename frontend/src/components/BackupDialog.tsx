@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import { joinPath, sanitizeFilename } from "../lib/path";
-import type { BackupResult, Project, RestoreResult } from "../types";
+import type { BackupResult, BackupStatus, Project, RestoreResult } from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
 
@@ -16,6 +16,7 @@ interface BackupDialogProps {
   selectDirectory: () => Promise<string | null>;
   prepareBackup: () => Promise<boolean>;
   onOpenRestored?: (destination: string) => Promise<boolean>;
+  onBackupCreated?: () => void;
 }
 
 /** Format a backup timestamp as a compact local date and time. */
@@ -25,8 +26,29 @@ function formatBackupTime(iso: string): string {
   }).format(new Date(iso));
 }
 
+/** Human label for a detected fault-domain relationship. */
+function faultDomainLabel(domain: BackupResult["faultDomain"]): string {
+  if (domain === "independent-disk") return "独立故障域已验证";
+  if (domain === "same-disk") return "同一物理磁盘的不同分区";
+  if (domain === "same-volume") return "仅同盘快照";
+  return "故障域未验证";
+}
+
+/** Two-line explanation of whether a backup survives one disk failure. */
+function faultDomainNotes(result: BackupResult): [string, string] {
+  if (result.faultDomain === "independent-disk" && result.independentFaultDomain) {
+    return ["独立故障域已验证（不同物理磁盘）", "磁盘故障 RPO 已验证"];
+  }
+  const domainText = result.faultDomain === "same-disk"
+    ? "备份与书库在同一物理磁盘的不同分区，不能抵御整盘故障"
+    : result.faultDomain === "same-volume"
+      ? "仅同盘快照，不能抵御整盘故障"
+      : "备份故障域未验证，不能确认可抵御整盘故障";
+  return [domainText, "磁盘故障 RPO 未达标，请配置并验证独立备份目标"];
+}
+
 /** Modal for creating full backups and restoring them into a brand-new directory. */
-export function BackupDialog({ open, onClose, project, api, selectDirectory, prepareBackup, onOpenRestored }: BackupDialogProps) {
+export function BackupDialog({ open, onClose, project, api, selectDirectory, prepareBackup, onOpenRestored, onBackupCreated }: BackupDialogProps) {
   const [mode, setMode] = useState<Mode>("create");
   if (!open) return null;
   return (
@@ -42,21 +64,31 @@ export function BackupDialog({ open, onClose, project, api, selectDirectory, pre
           ))}
         </div>
         {mode === "create"
-          ? <CreateBackupPanel project={project} api={api} selectDirectory={selectDirectory} prepareBackup={prepareBackup} />
+          ? <CreateBackupPanel project={project} api={api} selectDirectory={selectDirectory}
+              prepareBackup={prepareBackup} onBackupCreated={onBackupCreated} />
           : <RestoreBackupPanel project={project} api={api} selectDirectory={selectDirectory} onOpenRestored={onOpenRestored} />}
     </ModalWindow>
   );
 }
 
 /** Create a full backup into a user-selected target directory. */
-function CreateBackupPanel({ project, api, selectDirectory, prepareBackup }: {
+function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBackupCreated }: {
   project: Project; api: WorkbenchApi; selectDirectory: () => Promise<string | null>;
-  prepareBackup: () => Promise<boolean>;
+  prepareBackup: () => Promise<boolean>; onBackupCreated?: () => void;
 }) {
   const [target, setTarget] = useState("");
   const [result, setResult] = useState<BackupResult | null>(null);
+  const [status, setStatus] = useState<BackupStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+
+  useEffect(() => {
+    let active = true;
+    void api.getBackupStatus(project.projectId).then((next) => {
+      if (active) setStatus(next);
+    }).catch(() => { /* 上次成功时间只是辅助信息，读取失败不阻塞备份 */ });
+    return () => { active = false; };
+  }, [api, project.projectId]);
 
   const pickTarget = async () => {
     const directory = await selectDirectory();
@@ -75,7 +107,13 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup }: {
       const grant = await api.issueGrant(project.projectId, "backup", target);
       const backup = await api.createBackup(project.projectId, target, grant.token);
       setResult(backup);
+      setStatus({
+        lastSuccessAt: backup.timestamp, lastBackupId: backup.backupId, lastKind: backup.kind,
+        lastTarget: backup.target, targets: [backup.target], faultDomain: backup.faultDomain,
+        independentFaultDomain: backup.independentFaultDomain, rpoVerified: backup.rpoVerified,
+      });
       setFeedback({ tone: "success", text: `已创建备份（${backup.fileCount} 个文件）。` });
+      onBackupCreated?.();
     } catch (error) {
       const forbidden = error instanceof ApiError && error.status === 403;
       setFeedback({ tone: "error", text: forbidden ? "备份目录与书库重叠或无写入权限。" : "备份创建失败，请更换目录后重试。" });
@@ -93,20 +131,24 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup }: {
         <span className="directory-action">选择</span>
       </button>
       <p className="mt-2 text-[10px] leading-4 text-muted">创建前会保存当前章节。备份包含已落盘的正文、配置、素材和恢复日志，不包含仍在输入法组词中的内容。</p>
-      {result && (
-        <p className="mt-3 text-[11px] leading-5 text-muted">
-          备份编号：<span className="text-ink">{result.backupId}</span>
-          <br />时间：{formatBackupTime(result.timestamp)}
-          <br />{result.independentFaultDomain
-            ? "独立故障域已验证"
-            : result.faultDomain === "same-volume"
-              ? "仅同盘快照，不能抵御整盘故障"
-              : "备份故障域未验证，不能确认可抵御整盘故障"}
-          <br />{result.rpoVerified
-            ? "独立故障域与磁盘故障 RPO 已验证"
-            : "磁盘故障 RPO 未达标，请配置并验证独立备份目标"}
-        </p>
-      )}
+      <p className="mt-2 text-[10px] leading-4 text-muted">
+        {status?.lastSuccessAt
+          ? <>上次成功备份：{formatBackupTime(status.lastSuccessAt)}
+              {status.lastTarget && ` · ${status.lastTarget}`}
+              {status.faultDomain && ` · ${faultDomainLabel(status.faultDomain)}`}</>
+          : "还没有成功备份记录。"}
+      </p>
+      {result && (() => {
+        const [domainText, rpoText] = faultDomainNotes(result);
+        return (
+          <p className="mt-3 text-[11px] leading-5 text-muted">
+            备份编号：<span className="text-ink">{result.backupId}</span>
+            <br />时间：{formatBackupTime(result.timestamp)}
+            <br />{domainText}
+            <br />{rpoText}
+          </p>
+        );
+      })()}
       {feedback && <p className={`modal-feedback ${feedback.tone === "error" ? "is-error" : "is-success"}`}>{feedback.text}</p>}
       <div className="modal-actions">
         <button type="button" className="primary-button" disabled={busy} onClick={runCreate}>

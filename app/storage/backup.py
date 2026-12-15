@@ -2,10 +2,12 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import threading
 from typing import Literal
 from uuid import UUID, uuid4
@@ -15,7 +17,9 @@ from pydantic import Field, model_validator
 from app.domain.text import file_hash, hash_bytes
 from app.models import (
     AuthorizationError,
+    BackupFaultDomain,
     BackupResult,
+    BackupSettings,
     BusinessRuleError,
     ConflictError,
     ContractModel,
@@ -172,10 +176,17 @@ class BackupStore:
         except OSError as exc:
             raise ConflictError("Restore storage operation failed") from exc
 
-    def list_backups(self, target: Path, project_id: UUID) -> list[BackupResult]:
+    def list_backups(
+        self, target: Path, project_id: UUID, project_root: Path | None = None
+    ) -> list[BackupResult]:
         """List checksum-validated backups for one project under a target root."""
 
         target = _absolute_directory(target, "Backup target")
+        domain, independent, rpo = (
+            _fault_domain_profile(project_root, target)
+            if project_root is not None
+            else ("unverified", False, False)
+        )
         results: list[BackupResult] = []
         if not target.is_dir():
             return results
@@ -191,9 +202,9 @@ class BackupStore:
                     **manifest.model_dump(exclude={"entries"}),
                     target=str(target),
                     manifest_path=str(entry / MANIFEST_NAME),
-                    fault_domain="unverified",
-                    independent_fault_domain=False,
-                    rpo_verified=False,
+                    fault_domain=domain,
+                    independent_fault_domain=independent,
+                    rpo_verified=rpo,
                 )
             )
         results.sort(key=lambda item: item.timestamp, reverse=True)
@@ -219,13 +230,14 @@ class BackupStore:
         _write_package(target, manifest, current, grant, self._writer)
         _load_chain(target, project_id, manifest.backup_id)
         _register_success(target, manifest, grant, self._writer)
+        domain, independent, rpo = _fault_domain_profile(project_root, target)
         return BackupResult(
             **manifest.model_dump(exclude={"entries"}),
             target=str(target),
             manifest_path=str(target / manifest.backup_id / MANIFEST_NAME),
-            fault_domain=_fault_domain(project_root, target),
-            independent_fault_domain=False,
-            rpo_verified=False,
+            fault_domain=domain,
+            independent_fault_domain=independent,
+            rpo_verified=rpo,
         )
 
 
@@ -471,7 +483,9 @@ def _fork_project_identity(
     """Give the verified restore its own identity without touching the source root."""
 
     restored_id = uuid4()
-    restored = config.model_copy(update={"project_id": restored_id})
+    restored = config.model_copy(
+        update={"project_id": restored_id, "backup": BackupSettings()}
+    )
     payload = json.dumps(
         restored.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2
     ) + "\n"
@@ -515,7 +529,84 @@ def _contains(root: Path, candidate: Path) -> bool:
         return False
 
 
-def _fault_domain(project_root: Path, target: Path) -> Literal["same-volume", "unverified"]:
-    if project_root.drive and project_root.drive.casefold() != target.drive.casefold():
-        return "unverified"
-    return "same-volume"
+def _fault_domain_profile(
+    project_root: Path, target: Path
+) -> tuple[BackupFaultDomain, bool, bool]:
+    """Classify whether a backup target survives a single physical disk failure.
+
+    Returns (fault_domain, independent_fault_domain, rpo_verified). Only a
+    confirmed different physical disk counts as an independent fault domain;
+    different volumes on the same disk must not be reported as safe.
+    """
+
+    try:
+        project_volume = _volume_key(project_root)
+        target_volume = _volume_key(target)
+    except OSError:
+        return "unverified", False, False
+    if project_volume and project_volume == target_volume:
+        return "same-volume", False, False
+    project_disk = _physical_disk_id(project_root)
+    target_disk = _physical_disk_id(target)
+    if project_disk is not None and target_disk is not None:
+        if project_disk == target_disk:
+            return "same-disk", False, False
+        return "independent-disk", True, True
+    return "unverified", False, False
+
+
+def _volume_key(path: Path) -> str:
+    resolved = path.expanduser().resolve(strict=False)
+    if os.name == "nt" and resolved.drive:
+        return resolved.drive.upper()
+    try:
+        return f"dev:{resolved.stat().st_dev}"
+    except OSError:
+        return ""
+
+
+def _physical_disk_id(path: Path) -> int | None:
+    if os.name != "nt":
+        return None
+    drive = path.expanduser().resolve(strict=False).drive
+    if len(drive) != 2 or drive[1] != ":":
+        return None
+    return _windows_disk_map().get(drive[0].upper())
+
+
+@lru_cache(maxsize=1)
+def _windows_disk_map() -> dict[str, int]:
+    """Resolve drive letters to physical disk numbers without admin rights.
+
+    Windows has no unprivileged direct API for this (opening ``\\\\.\\C:`` needs
+    administrator access), so query the Storage module once per process and fall
+    back to CIM. One slow spawn covers every drive; lookups are then cached.
+    """
+
+    script = (
+        "try { Get-Partition -ErrorAction Stop | Where-Object { $_.DriveLetter } | "
+        "ForEach-Object { \"$($_.DriveLetter)=$($_.DiskNumber)\" } } "
+        "catch { Get-CimInstance Win32_LogicalDiskToPartition -ErrorAction Stop | "
+        "ForEach-Object { $m = [regex]::Match($_.Antecedent.DeviceID, 'Disk #(\\d+)'); "
+        "if ($m.Success -and $_.Dependent.DeviceID -match '^([A-Z]):$') { "
+        "\"$($Matches[1])=$($m.Groups[1].Value)\" } } }"
+    )
+    try:
+        completed = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if completed.returncode != 0:
+        return {}
+    mapping: dict[str, int] = {}
+    for line in completed.stdout.splitlines():
+        letter, _, number = line.strip().partition("=")
+        if len(letter) == 1 and letter.isalpha() and number.isdigit():
+            mapping[letter.upper()] = int(number)
+    return mapping

@@ -8,6 +8,8 @@ from uuid import UUID, uuid4
 
 from app.models import (
     AuthorizationError,
+    BackupResult,
+    BackupStatus,
     ConflictError,
     GrantKind,
     NotFoundError,
@@ -19,6 +21,7 @@ from app.models import (
     WorkbenchError,
     WriteGrant,
 )
+from app.storage.locks import LockManager
 from app.storage.repositories import ProjectRegistry, ProjectRepository
 
 
@@ -221,6 +224,56 @@ class ProjectService:
             return self._configs[project_id]
         except KeyError as exc:
             raise NotFoundError("Project is not registered") from exc
+
+    def record_backup_success(
+        self, context: ProjectContext, result: BackupResult
+    ) -> ProjectConfig:
+        """Remember the last successful backup so the UI can show time and domain."""
+
+        with LockManager(context.root).transaction([context.root / "project.json"]):
+            latest = self._repository.load(context.root)
+            if (
+                latest.backup.last_backup_id == result.backup_id
+                and latest.backup.last_run_at == result.timestamp
+            ):
+                return latest
+            targets = [
+                result.target,
+                *(item for item in latest.backup.targets if item != result.target),
+            ][:5]
+            settings = latest.backup.model_copy(
+                update={
+                    "targets": targets,
+                    "last_run_at": result.timestamp,
+                    "last_backup_id": result.backup_id,
+                    "last_kind": result.kind,
+                    "last_target": result.target,
+                    "last_fault_domain": result.fault_domain,
+                    "last_independent_fault_domain": result.independent_fault_domain,
+                    "last_rpo_verified": result.rpo_verified,
+                }
+            )
+            updated = self._repository.save_backup_settings(
+                context.root, context.grant, settings
+            )
+        with self._lock:
+            self._configs[updated.project_id] = updated
+        return updated
+
+    def backup_status(self, context: ProjectContext) -> BackupStatus:
+        """Return the persisted last successful backup summary."""
+
+        backup = self.config_for(context.project_id).backup
+        return BackupStatus(
+            last_success_at=backup.last_run_at,
+            last_backup_id=backup.last_backup_id,
+            last_kind=backup.last_kind,
+            last_target=backup.last_target,
+            targets=list(backup.targets),
+            fault_domain=backup.last_fault_domain,
+            independent_fault_domain=backup.last_independent_fault_domain,
+            rpo_verified=backup.last_rpo_verified,
+        )
 
     def _purge_inactive_grants(self) -> None:
         """Drop consumed, revoked, and expired grants at operation boundaries."""

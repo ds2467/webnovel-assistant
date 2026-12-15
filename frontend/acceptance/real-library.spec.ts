@@ -74,6 +74,10 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await expect(tools.getByText("尚无摘要，请先保存正文后生成本章摘要。")).toBeVisible();
   await tools.getByRole("tab", { name: "伏笔" }).click();
   await expect(tools.getByText("尚未登记伏笔。")).toBeVisible();
+  await tools.getByRole("tab", { name: "检查" }).click();
+  await tools.getByRole("button", { name: "检查全书" }).click();
+  await expect(tools.getByText("依据不足，暂不出具检查报告")).toBeVisible();
+  await expect(tools.getByText("缺少：设定圣经、章卡、伏笔、摘要。四类输入齐全后才会列出可疑点。")).toBeVisible();
   await tools.getByRole("tab", { name: "对比" }).click();
   await expect(tools.getByText("请先在右侧状态栏创建版本快照。")).toBeVisible();
   await tools.getByRole("button", { name: "关闭" }).click();
@@ -104,6 +108,12 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await candidates.getByRole("button", { name: "忽略" }).click();
   await expect(candidates.locator(".candidate-item").first()).toContainText("已忽略");
   await expect(editor).toHaveValue(/^今天从这里开始，$/);
+
+  await page.getByRole("button", { name: /备份与恢复/ }).click();
+  const backupDialog = page.getByRole("dialog", { name: "备份与恢复" });
+  await expect(backupDialog.getByText("还没有成功备份记录。")).toBeVisible();
+  await backupDialog.getByRole("button", { name: "关闭" }).click();
+  await expect(backupDialog).toHaveCount(0);
 
   await page.getByRole("button", { name: "收工" }).click();
   const wrapUp = page.getByRole("dialog", { name: "今日收工" });

@@ -167,6 +167,8 @@ export interface ExportResult {
   chapterIds: string[];
 }
 
+export type BackupFaultDomain = "same-volume" | "same-disk" | "independent-disk" | "unverified";
+
 export interface BackupResult {
   backupId: string;
   baseBackupId: string | null;
@@ -176,7 +178,18 @@ export interface BackupResult {
   target: string;
   manifestPath: string;
   fileCount: number;
-  faultDomain: "same-volume" | "unverified";
+  faultDomain: BackupFaultDomain;
+  independentFaultDomain: boolean;
+  rpoVerified: boolean;
+}
+
+export interface BackupStatus {
+  lastSuccessAt: string | null;
+  lastBackupId: string | null;
+  lastKind: "full" | "incremental" | null;
+  lastTarget: string | null;
+  targets: string[];
+  faultDomain: BackupFaultDomain | null;
   independentFaultDomain: boolean;
   rpoVerified: boolean;
 }
@@ -459,12 +472,28 @@ export interface ConsistencyIssue {
   quote: string;
 }
 
+export type ConsistencyInputKey = "settings" | "cards" | "foreshadows" | "summaries";
+
+export interface ConsistencyInputStatus {
+  key: ConsistencyInputKey;
+  label: string;
+  count: number;
+  ready: boolean;
+}
+
+export interface ConsistencyReadiness {
+  ready: boolean;
+  missing: ConsistencyInputKey[];
+  inputs: ConsistencyInputStatus[];
+}
+
 export interface ConsistencyReport {
   chapterId: string | null;
   sourceHashes: Record<string, string>;
   generatedAt: string;
   mode: "rules";
   checkedChapterCount: number;
+  readiness: ConsistencyReadiness;
   issues: ConsistencyIssue[];
 }
 

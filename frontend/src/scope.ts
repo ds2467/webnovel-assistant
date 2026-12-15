@@ -26,8 +26,8 @@ export const RELEASE_SCOPE = {
     materials: true,
     summaries: true,
     foreshadows: true,
-    // 一致性检查仍关闭：四类输入不齐时只会输出噪音，规划 1.3 T2-4 明确本期不开。
-    consistency: false,
+    // 一致性检查已补数据就绪度门禁：四类输入不全时只提示“依据不足”，不出报告。
+    consistency: true,
     comparison: true,
   },
   snapshots: true,

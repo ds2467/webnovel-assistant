@@ -904,3 +904,102 @@ def test_restore_tampered_manifest_returns_409_before_creating_destination(
 
     assert response.status_code == 409
     assert not destination.exists()
+
+
+def test_backup_status_records_last_success_and_independent_disk(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    tmp_path: Path,
+    monkeypatch,
+):
+    from app.storage import backup as backup_storage
+
+    monkeypatch.setattr(
+        backup_storage,
+        "_fault_domain_profile",
+        lambda project_root, target: ("independent-disk", True, True),
+    )
+    root = tmp_path / "作品"
+    project, headers = open_project(client, auth_headers, root)
+    project_id = project["projectId"]
+    create_volume_chapter(
+        client, headers, project_id, "开篇", "卷一", "status-backup-chapter"
+    )
+    target = tmp_path / "第二块盘"
+
+    empty = client.get(
+        f"/api/v1/projects/{project_id}/backup-status", headers=headers
+    )
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["data"]["lastSuccessAt"] is None
+    assert empty.json()["data"]["targets"] == []
+
+    full, _ = create_backup(
+        client, headers, project_id, target, "full", None, "status-backup-full"
+    )
+    assert full["faultDomain"] == "independent-disk"
+    assert full["independentFaultDomain"] is True
+    assert full["rpoVerified"] is True
+
+    status = client.get(
+        f"/api/v1/projects/{project_id}/backup-status", headers=headers
+    ).json()["data"]
+    assert status["lastBackupId"] == full["backupId"]
+    assert status["lastSuccessAt"] == full["timestamp"]
+    assert status["lastKind"] == "full"
+    assert status["lastTarget"] == str(target)
+    assert status["targets"][0] == str(target)
+    assert status["faultDomain"] == "independent-disk"
+    assert status["independentFaultDomain"] is True
+    assert status["rpoVerified"] is True
+    persisted = json.loads((root / "project.json").read_text("utf-8"))
+    assert persisted["backup"]["lastBackupId"] == full["backupId"]
+    assert persisted["backup"]["lastIndependentFaultDomain"] is True
+
+    grant = issue_target_grant(
+        client, headers, project_id, GrantKind.RESTORE, target
+    )
+    listed = client.post(
+        f"/api/v1/projects/{project_id}/backup-lookups",
+        headers=headers,
+        json={"target": str(target), "oneTimeGrant": grant},
+    )
+    assert listed.status_code == 200, listed.text
+    first = listed.json()["data"][0]
+    assert first["faultDomain"] == "independent-disk"
+    assert first["independentFaultDomain"] is True
+    assert first["rpoVerified"] is True
+
+
+def test_backup_status_defaults_to_same_volume_and_restore_fork_clears_history(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    state = build_backup_chain(client, auth_headers, tmp_path)
+    project_id = state["project"]["projectId"]
+    status = client.get(
+        f"/api/v1/projects/{project_id}/backup-status", headers=state["headers"]
+    ).json()["data"]
+    assert status["lastBackupId"] == state["incremental"]["backupId"]
+    assert status["faultDomain"] == "same-volume"
+    assert status["independentFaultDomain"] is False
+    assert status["rpoVerified"] is False
+
+    destination = tmp_path / "恢复不带备份历史"
+    grant = issue_target_grant(
+        client, state["headers"], project_id, GrantKind.RESTORE, destination
+    )
+    restored = post_restore(
+        client, state["headers"], project_id, state["target"],
+        state["incremental"]["backupId"], destination, grant, "restore-clear-history",
+    )
+    assert restored.status_code == 201, restored.text
+    restored_id = restored.json()["data"]["projectId"]
+    restored_project, restored_headers = open_project(client, auth_headers, destination)
+    assert restored_project["projectId"] == restored_id
+    restored_status = client.get(
+        f"/api/v1/projects/{restored_id}/backup-status", headers=restored_headers
+    ).json()["data"]
+    assert restored_status["lastSuccessAt"] is None
+    assert restored_status["targets"] == []
+    restored_config = json.loads((destination / "project.json").read_text("utf-8"))
+    assert restored_config["backup"]["lastRunAt"] is None

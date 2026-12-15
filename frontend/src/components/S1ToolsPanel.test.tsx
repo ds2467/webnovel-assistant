@@ -35,6 +35,15 @@ const foreshadow: ForeshadowView = {
 const report: ConsistencyReport = {
   chapterId: null, sourceHashes: { "c-1": hash }, generatedAt: "2026-01-01T00:00:00Z",
   mode: "rules", checkedChapterCount: 1,
+  readiness: {
+    ready: true, missing: [],
+    inputs: [
+      { key: "settings", label: "设定圣经", count: 1, ready: true },
+      { key: "cards", label: "章卡", count: 1, ready: true },
+      { key: "foreshadows", label: "伏笔", count: 1, ready: true },
+      { key: "summaries", label: "摘要", count: 1, ready: true },
+    ],
+  },
   issues: [{ severity: "warning", code: "CHAPTER_GAP", message: "章序存在跳号。", chapterId: "c-1", entityId: null, quote: "" }],
 };
 const snapshot: Snapshot = {

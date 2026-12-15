@@ -7,11 +7,45 @@ from app.domain.text import body_hash
 from app.models import (
     ChapterCard,
     ChapterRecord,
+    ConsistencyInputKey,
+    ConsistencyInputStatus,
     ConsistencyIssue,
+    ConsistencyReadiness,
     ForeshadowEntry,
     SettingEntry,
     SummaryDocument,
 )
+
+
+# Order is part of the public contract: settings, cards, foreshadows, summaries.
+CONSISTENCY_INPUT_LABELS: tuple[tuple[ConsistencyInputKey, str], ...] = (
+    ("settings", "设定圣经"),
+    ("cards", "章卡"),
+    ("foreshadows", "伏笔"),
+    ("summaries", "摘要"),
+)
+
+
+def build_readiness(
+    settings: list[SettingEntry],
+    cards: list[ChapterCard],
+    foreshadows: list[ForeshadowEntry],
+    summaries: SummaryDocument,
+) -> ConsistencyReadiness:
+    """Require one of each input category before rules may produce findings."""
+
+    counts: dict[ConsistencyInputKey, int] = {
+        "settings": len(settings),
+        "cards": len(cards),
+        "foreshadows": len(foreshadows),
+        "summaries": len(summaries.items),
+    }
+    inputs = [
+        ConsistencyInputStatus(key=key, label=label, count=counts[key], ready=counts[key] > 0)
+        for key, label in CONSISTENCY_INPUT_LABELS
+    ]
+    missing = [item.key for item in inputs if not item.ready]
+    return ConsistencyReadiness(ready=not missing, missing=missing, inputs=inputs)
 
 
 def check_rules(

@@ -121,10 +121,32 @@ class WriteGrant(ContractModel):
             self.used = True
 
 
+BackupFaultDomain = Literal["same-volume", "same-disk", "independent-disk", "unverified"]
+
+
 class BackupSettings(ContractModel):
     targets: list[str] = Field(default_factory=list)
     interval: int = 15
     last_run_at: datetime | None = None
+    last_backup_id: str | None = None
+    last_kind: Literal["full", "incremental"] | None = None
+    last_target: str | None = None
+    last_fault_domain: BackupFaultDomain | None = None
+    last_independent_fault_domain: bool = False
+    last_rpo_verified: bool = False
+
+
+class BackupStatus(ContractModel):
+    """Last successful backup summary shown in the workbench."""
+
+    last_success_at: datetime | None = None
+    last_backup_id: str | None = None
+    last_kind: Literal["full", "incremental"] | None = None
+    last_target: str | None = None
+    targets: list[str] = Field(default_factory=list)
+    fault_domain: BackupFaultDomain | None = None
+    independent_fault_domain: bool = False
+    rpo_verified: bool = False
 
 
 class ProjectConfig(ContractModel):
@@ -575,7 +597,7 @@ class BackupResult(ContractModel):
     file_count: int = Field(ge=0)
     total_bytes: int = Field(ge=0)
     checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
-    fault_domain: Literal["same-volume", "unverified"]
+    fault_domain: BackupFaultDomain
     independent_fault_domain: bool
     rpo_verified: bool
 
@@ -1060,6 +1082,26 @@ class ConsistencyIssue(ContractModel):
     quote: str = ""
 
 
+ConsistencyInputKey = Literal["settings", "cards", "foreshadows", "summaries"]
+
+
+class ConsistencyInputStatus(ContractModel):
+    """Readiness of one consistency input category before rules may run."""
+
+    key: ConsistencyInputKey
+    label: str
+    count: int = Field(ge=0)
+    ready: bool
+
+
+class ConsistencyReadiness(ContractModel):
+    """Gate that keeps noisy rule output hidden until all four inputs exist."""
+
+    ready: bool
+    missing: list[ConsistencyInputKey] = Field(default_factory=list)
+    inputs: list[ConsistencyInputStatus] = Field(default_factory=list)
+
+
 class ConsistencyReport(ContractModel):
     """An ephemeral rules-only report bound to the exact checked chapter bodies."""
 
@@ -1068,6 +1110,7 @@ class ConsistencyReport(ContractModel):
     generated_at: datetime
     mode: Literal["rules"] = "rules"
     checked_chapter_count: int = Field(ge=0)
+    readiness: ConsistencyReadiness
     issues: list[ConsistencyIssue] = Field(default_factory=list)
 
 
