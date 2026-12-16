@@ -3,6 +3,7 @@ import { ApiError, type WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
 import type { BackupStatus, CandidateMode, CandidateView, Project, Snapshot } from "../types";
 import { RELEASE_SCOPE } from "../scope";
+import { useAssistantRail, type RailTab } from "../useAssistantRail";
 import { ArchivePanel } from "./ArchivePanel";
 import { BackupDialog } from "./BackupDialog";
 import { BiblePanel } from "./BiblePanel";
@@ -55,6 +56,16 @@ export function Workbench({
   const [candidateBusy, setCandidateBusy] = useState(false);
   const adoptionBases = useRef<Record<string, string>>({});
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [railDragging, setRailDragging] = useState(false);
+  const railDragStart = useRef<{ x: number; width: number } | null>(null);
+  const railAvailable: readonly RailTab[] = useMemo(
+    () => ([
+      ...(RELEASE_SCOPE.tools.materials ? ["materials" as const] : []),
+      ...(RELEASE_SCOPE.tools.draft ? ["draft" as const] : []),
+    ]),
+    [],
+  );
+  const rail = useAssistantRail(railAvailable);
   const selected = useMemo(() => chapters.find((item) => item.id === selectedId) ?? null, [chapters, selectedId]);
   const recoveryChapterCount = useMemo(
     () => chapters.filter((item) => item.hasRecoveryCandidate).length,
@@ -63,6 +74,34 @@ export function Workbench({
   const editor = useChapterEditor({
     api, projectId: project.projectId, chapter: selected, reloadNonce, projectReadOnly: readOnly,
   });
+
+  // 右栏宽度拖拽：向左拖增宽（起始宽 + 起始X - 当前X），夹紧由 hook 负责。
+  const onRailResizeStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    railDragStart.current = { x: event.clientX, width: rail.width };
+    setRailDragging(true);
+    const target = event.currentTarget;
+    target.setPointerCapture?.(event.pointerId);
+  }, [rail.width]);
+
+  useEffect(() => {
+    if (!railDragging) return;
+    const onMove = (event: PointerEvent) => {
+      if (!railDragStart.current) return;
+      rail.resize(railDragStart.current.width + railDragStart.current.x - event.clientX);
+    };
+    const onUp = () => {
+      railDragStart.current = null;
+      setRailDragging(false);
+      rail.persist();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
+  }, [railDragging, rail]);
 
   const refreshBackupStatus = useCallback(async () => {
     if (!RELEASE_SCOPE.backups) return;
@@ -465,7 +504,8 @@ export function Workbench({
           <Icon name="panel" /></button>
       </div>
     </header>
-    <div className={`workbench-grid ${rightOpen ? "" : "status-collapsed"}`}>
+    <div className={`workbench-grid ${rightOpen ? "" : "status-collapsed"} ${railDragging ? "is-resizing" : ""}`}
+      style={{ "--rail-width": `${rail.width}px` } as React.CSSProperties}>
       <ChapterSidebar projectName={project.name} chapters={chapters} selectedId={selectedId}
         busy={navigationBusy} readOnly={readOnly} error={actionError}
         onSelect={selectChapter} onCreate={createChapter}
@@ -499,7 +539,9 @@ export function Workbench({
         recoveryBody={editor.recoveryBody} message={editor.message} snapshots={snapshots}
         snapshotLoading={snapshotLoading} snapshotError={snapshotError} rollbackDisabled={rollbackDisabled}
         readOnly={editor.readOnly} readOnlyReasons={readOnlyReasons}
-        project={project} api={api} backupStatus={backupStatus}
+        project={project} api={api} chapter={selected ?? null} backupStatus={backupStatus}
+        railTabs={rail.tabs} railTab={rail.active} onRailTabChange={rail.select}
+        railDragging={railDragging} onRailResizeStart={onRailResizeStart}
         onClose={() => setRightOpen(false)} onRetry={editor.retry}
         onAdoptRecovery={() => void adoptRecovery()}
         onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined}

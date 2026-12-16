@@ -28,6 +28,15 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
     listCandidates: vi.fn().mockResolvedValue([]), createCandidate: vi.fn(),
     adoptCandidate: vi.fn(), dismissCandidate: vi.fn(), rollbackCandidate: vi.fn(),
     issueGrant: vi.fn(), listMaterials: vi.fn().mockResolvedValue([]),
+    getModelConfig: vi.fn().mockResolvedValue({
+      provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
+      keyConfigured: false, keyLabel: "",
+      stats: { calls: 0, failedCalls: 0, totalTokens: 0, estimatedCostCny: 0, lastErrorCode: "" },
+    }),
+    getDraftContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "a".repeat(64),
+    }),
     getBackupStatus: vi.fn().mockResolvedValue({
       lastSuccessAt: null, lastBackupId: null, lastKind: null, lastTarget: null,
       targets: [], faultDomain: null, independentFaultDomain: false, rpoVerified: false,

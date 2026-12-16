@@ -2,8 +2,10 @@ import { useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
 import { DIALOG_TOOLS, DIALOG_VISIBLE, RAIL_TOOLS, RELEASE_SCOPE, toolLabel } from "../scope";
-import type { BackupStatus, CandidateMode, CandidateView, Project, Snapshot } from "../types";
+import type { RailTab } from "../useAssistantRail";
+import type { BackupStatus, CandidateMode, CandidateView, ChapterMetadata, Project, Snapshot } from "../types";
 import { CandidatePanel } from "./CandidatePanel";
+import { DraftWorkspace } from "./DraftWorkspace";
 import { Icon, type IconName } from "./Icon";
 import { MaterialWorkspace } from "./MaterialWorkspace";
 import { SnapshotPanel } from "./SnapshotPanel";
@@ -38,6 +40,14 @@ interface StatusSidebarProps {
   /** 右栏查询区所需；缺失时（例如单测只渲染状态栏）不渲染查询。 */
   project?: Project;
   api?: WorkbenchApi;
+  /** 当前打开的章节元数据，供 AI 助手页签生成草稿使用。 */
+  chapter?: ChapterMetadata | null;
+  /** 右栏助手槽页签与宽度（由 Workbench 持有，cross-render 保留状态）。 */
+  railTabs?: readonly RailTab[];
+  railTab?: RailTab;
+  onRailTabChange?: (tab: RailTab) => void;
+  railDragging?: boolean;
+  onRailResizeStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
   backupStatus?: BackupStatus | null;
   onClose: () => void;
   onRetry: () => void;
@@ -73,21 +83,46 @@ const REASON_HINTS: Record<string, string> = {
   HEALTH_CHECK_FAILED: "数据体检未通过，请查看健康报告。",
 };
 
-/** 右栏助手槽：查询区常驻在上，随后是本章状态与版本入口。 */
+/** 右栏助手槽：「查 / AI 助手」两页签并存，随后是本章状态与版本入口。 */
 export function StatusSidebar(props: StatusSidebarProps) {
   const warning = ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(props.status);
   const reasons = props.readOnlyReasons ?? [];
-  const showQuery = RAIL_TOOLS.length > 0 && props.project && props.api;
+  const showAssistant = RAIL_TOOLS.length > 0 && props.project && props.api;
+  const tabs = props.railTabs?.length ? props.railTabs : (["materials", "draft"] as const);
+  const active = props.railTab && tabs.includes(props.railTab) ? props.railTab : tabs[0];
   return (
     <aside className="status-sidebar" aria-label="助手与章节状态">
+      {showAssistant && props.onRailResizeStart && (
+        <div className={`rail-resizer${props.railDragging ? " is-dragging" : ""}`}
+          role="separator" aria-label="拖拽调整助手栏宽度" aria-orientation="vertical"
+          onPointerDown={props.onRailResizeStart} />
+      )}
       <div className="status-inner">
         <div className="sidebar-heading"><span>助手</span>
           <button type="button" className="icon-button" onClick={props.onClose} aria-label="收起状态栏">
             <Icon name="close" className="h-4 w-4" /></button></div>
-        {showQuery && (
-          <section className="rail-section" aria-label="查询">
-            <MaterialWorkspace project={props.project!} api={props.api!} readOnly={!!props.readOnly} />
-          </section>
+        {showAssistant && (
+          <>
+            {tabs.length > 1 && (
+              <div className="rail-tabs" role="tablist" aria-label="助手槽">
+                {tabs.map((tab) => (
+                  <button key={tab} type="button" role="tab" aria-selected={active === tab}
+                    className={`rail-tab ${active === tab ? "is-active" : ""}`}
+                    onClick={() => props.onRailTabChange?.(tab)}>{toolLabel(tab)}</button>
+                ))}
+              </div>
+            )}
+            {/* 两个工作面始终挂载、用 hidden 切换，保证切换页签不丢各自的输入与状态。 */}
+            <section className="rail-section" aria-label={toolLabel(active)}>
+              <div className="rail-query" hidden={active !== "materials"}>
+                <MaterialWorkspace project={props.project!} api={props.api!} readOnly={!!props.readOnly} />
+              </div>
+              <div className="rail-pane" hidden={active !== "draft"}>
+                <DraftWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
+                  api={props.api!} readOnly={!!props.readOnly} />
+              </div>
+            </section>
+          </>
         )}
         <section className="px-5 py-6">
           <div className={`save-state ${warning ? "is-warning" : ""}`}>

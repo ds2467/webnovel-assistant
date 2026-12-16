@@ -33,9 +33,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .text-field { @apply mt-2 block h-11 w-full rounded-md border border-line bg-white/50 px-3 text-sm text-ink placeholder:text-muted/60 focus:border-accent; }
   .form-error { @apply rounded-md bg-accent/10 px-3 py-2 text-xs leading-5 text-accent; }
 
-  .workbench-grid { display: grid; grid-template-columns: 258px minmax(0, 1fr) 292px; height: calc(100vh - 65px); transition: grid-template-columns 220ms ease; }
+  /* 右栏宽度由 --rail-width 驱动（拖拽后内联覆盖，220–560 由 JS 夹紧）；fallback 292px 保持初始布局不变。 */
+  .workbench-grid { display: grid; grid-template-columns: 258px minmax(0, 1fr) var(--rail-width, 292px); height: calc(100vh - 65px); transition: grid-template-columns 220ms ease; position: relative; }
+  .workbench-grid.is-resizing { transition: none; }
   .workbench-grid.status-collapsed { grid-template-columns: 258px minmax(0, 1fr) 0; }
   .workbench-grid.status-collapsed #chapter-status { @apply invisible overflow-hidden; }
+  /* 助手栏左缘拖拽手柄：未展开时随状态栏一起隐藏。 */
+  #chapter-status { position: relative; }
+  .rail-resizer { @apply absolute -left-[3px] top-0 z-20 h-full w-1.5 cursor-col-resize touch-none; }
+  .rail-resizer::after { content: ""; @apply absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-transparent transition; }
+  .rail-resizer:hover::after, .rail-resizer.is-dragging::after { @apply w-0.5 bg-accent; }
   .chapter-sidebar { @apply flex min-h-0 flex-col border-r border-line bg-sidebar; }
   .project-block { @apply flex h-[89px] items-center gap-3 border-b border-line px-5; }
   .project-seal { @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-line bg-paper text-accent; }
@@ -96,8 +103,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .readonly-reasons code { @apply text-[10px] font-mono text-accent; }
 
   #chapter-status { @apply min-w-0 overflow-hidden border-l border-line bg-sidebar; }
-  .status-sidebar { @apply flex h-full w-[292px]; }
+  .status-sidebar { @apply flex h-full w-full; }
   .status-inner { @apply flex w-full flex-col overflow-y-auto; }
+  /* 右栏助手槽的两个并存页签：查 / AI 助手。 */
+  .rail-tabs { @apply sticky top-0 z-20 flex shrink-0 gap-1 border-b border-line bg-sidebar px-3 py-2; }
+  .rail-tab { @apply flex-1 rounded px-2 py-1.5 text-center text-[11px] font-medium text-muted transition hover:bg-black/5 hover:text-ink; }
+  .rail-tab.is-active { @apply bg-ink text-paper hover:bg-ink hover:text-paper; }
+  .rail-pane { @apply min-h-0; }
   .save-state { @apply flex items-start gap-3; }
   .state-icon { @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#6e8973]/10 text-[#6e8973]; }
   .state-icon svg { @apply h-4 w-4; }
@@ -109,7 +121,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .section-kicker { @apply pb-2 text-[10px] tracking-[0.18em] text-muted; }
 
   /* 右栏助手槽 · 查询区：检索常驻，素材折叠 */
-  .rail-section { @apply sticky top-0 z-10 shrink-0 border-b border-line bg-sidebar px-5 pb-3 pt-2; }
+  .rail-section { @apply sticky top-11 z-10 shrink-0 border-b border-line bg-sidebar px-5 pb-3 pt-2; }
   .rail-query { @apply space-y-3; }
   .rail-head { @apply flex h-5 items-center justify-between gap-2; }
   .rail-kicker { @apply text-[10px] leading-3 tracking-[0.15em] text-muted; }
@@ -472,9 +484,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 
 @media (max-width: 1100px) {
-  .workbench-grid { grid-template-columns: 226px minmax(0, 1fr) 270px; }
+  /* 窄屏仍尊重拖拽值，但夹紧到 40vw 以内，避免正文被压到不可读。 */
+  .workbench-grid { grid-template-columns: 226px minmax(0, 1fr) min(var(--rail-width, 270px), 40vw); }
   .workbench-grid.status-collapsed { grid-template-columns: 226px minmax(0, 1fr) 0; }
-  .status-sidebar { width: 270px; }
   .editor-heading, .manuscript-editor { @apply px-10; }
   .opening-card { @apply px-8; }
   /* 窄屏左栏只有 226px：收紧行内间距与徽标内边距，把宽度还给标题（6–7 字标题 + 字数 + 待恢复不再被挤断） */

@@ -9,9 +9,11 @@
  * 顺序即页签顺序，文案即入口文案；宿主决定它落在右栏助手槽还是「数据与回看」弹窗。
  */
 export const TOOL_TABS = [
-  ["materials", "素材", "创作资料与全文检索", "rail"],
+  ["materials", "查", "创作资料与全文检索", "rail"],
+  // 2.0 AI 助手页签：与「查」并存于右栏助手槽，打字不弹窗、草稿不遮正文。
+  // 宿主为 rail 而非 dialog，保证同一能力只有一个入口。
+  ["draft", "AI 助手", "上下文预览与候选草稿", "rail"],
   ["style", "风格", "禁用词·句式·样本", "dialog"],
-  ["draft", "草稿", "上下文预览与候选草稿", "dialog"],
   ["summaries", "摘要", "章节摘要回看", "dialog"],
   ["foreshadows", "伏笔", "埋点与回收台账", "dialog"],
   ["consistency", "检查", "只报不判的一致性", "dialog"],
