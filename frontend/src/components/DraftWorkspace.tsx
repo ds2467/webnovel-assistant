@@ -2,17 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
   ChapterMetadata,
-  ConnectionCheckResult,
   ContextPreview,
   DraftGenerateResult,
   ModelConfigView,
 } from "../types";
+import { ModelSettingsPanel } from "./ModelSettingsPanel";
 
 interface DraftWorkspaceProps {
   projectId: string;
   chapter: ChapterMetadata | null;
   api: WorkbenchApi;
   readOnly: boolean;
+  /** Right-rail tab visibility: fetch only while this tab is shown. */
+  active?: boolean;
 }
 
 const READINESS_LABEL: Record<string, string> = {
@@ -26,21 +28,13 @@ const READINESS_LABEL: Record<string, string> = {
  * (A14), opts in per generation, and the result becomes an AI candidate that
  * never touches the manuscript until the usual adoption step (A9).
  */
-export function DraftWorkspace({ projectId, chapter, api, readOnly }: DraftWorkspaceProps) {
+export function DraftWorkspace({ projectId, chapter, api, readOnly, active = true }: DraftWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
   const [result, setResult] = useState<DraftGenerateResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [checkResult, setCheckResult] = useState<ConnectionCheckResult | null>(null);
-
-  // Model settings (technical switch, no author-facing provider picker).
-  const [baseUrl, setBaseUrl] = useState("");
-  const [model, setModel] = useState("");
-  const [apiKey, setApiKey] = useState("");
   const [showConfig, setShowConfig] = useState(false);
-
   const [instruction, setInstruction] = useState("");
   const [maxChars, setMaxChars] = useState(1200);
   const [consent, setConsent] = useState(false);
@@ -52,8 +46,6 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly }: DraftWorks
         chapter ? api.getDraftContextPreview(projectId, chapter.id) : Promise.resolve(null),
       ]);
       setConfig(cfg);
-      setBaseUrl(cfg.baseUrl);
-      setModel(cfg.model);
       setPreview(ctx);
       setError("");
     } catch (err) {
@@ -61,38 +53,9 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly }: DraftWorks
     }
   }, [api, projectId, chapter]);
 
-  useEffect(() => { void reload(); }, [reload]);
-
-  const saveConfig = async () => {
-    if (readOnly) return;
-    setBusy(true); setError("");
-    try {
-      const next = await api.saveModelConfig({
-        provider: config?.provider ?? "deepseek",
-        baseUrl: baseUrl.trim(),
-        model: model.trim(),
-        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-      });
-      setConfig(next);
-      setApiKey("");
-      setShowConfig(false);
-    } catch (err) {
-      setError(messageOf(err, "模型配置保存失败。"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const check = async () => {
-    setChecking(true); setError(""); setCheckResult(null);
-    try {
-      setCheckResult(await api.checkModelConnection());
-    } catch (err) {
-      setError(messageOf(err, "连通性检查失败。"));
-    } finally {
-      setChecking(false);
-    }
-  };
+  useEffect(() => {
+    if (active) void reload();
+  }, [reload, active]);
 
   const generate = async () => {
     if (readOnly || !chapter) return;
@@ -126,24 +89,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly }: DraftWorks
         </button>
       </div>
 
-      {showConfig && <div className="s1-config-box">
-        <p className="s1-hint">密钥只保存在本机应用数据目录，不进书库、不进备份、不进日志。接口地址与模型名可按需要调整。</p>
-        <label>接口地址
-          <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} aria-label="接口地址" />
-        </label>
-        <label>模型名
-          <input value={model} onChange={(e) => setModel(e.target.value)} aria-label="模型名" />
-        </label>
-        <label>API Key {config?.keyConfigured ? `（已配置 ${config.keyLabel}）` : ""}
-          <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)}
-            placeholder={config?.keyConfigured ? "留空则保留原密钥" : "sk-..."} aria-label="API Key" />
-        </label>
-        <div className="s1-actions">
-          <button type="button" className="primary-button" onClick={() => void saveConfig()} disabled={busy || readOnly}>保存配置</button>
-          <button type="button" className="secondary-button" onClick={() => void check()} disabled={checking}>{checking ? "检查中…" : "连通性检查"}</button>
-        </div>
-        {checkResult && <p className="s1-hint">{checkResult.ok ? `连接正常（${checkResult.latencyMs}ms）` : `${checkResult.message}`}</p>}
-      </div>}
+      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} />}
 
       <div>
         <p className="s1-hint">以下内容会发送给模型；正文原稿不会外发。你也可以在「风格」页签补充风格样本与禁用词。</p>

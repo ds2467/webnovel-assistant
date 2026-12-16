@@ -759,3 +759,44 @@ export interface DraftGenerateResult {
   readinessLevel: StyleReadinessLevel;
   note: string;
 }
+
+// A11 extension: AI continuation (tail excerpt) and AI review (findings only).
+export interface ContinueGenerateInput {
+  chapterId: string;
+  instruction?: string;
+  maxChars?: number;
+  tailChars?: number;
+  temperature?: number;
+  consentSendContext: boolean;
+}
+
+export interface ContinueGenerateResult extends Omit<DraftGenerateResult, "readinessLevel"> {
+  readinessLevel: StyleReadinessLevel;
+  tailCharsSent: number;
+}
+
+export interface ReviewGenerateInput {
+  chapterId: string;
+  focus?: string;
+  consentSendContext: boolean;
+}
+
+export interface ReviewFinding {
+  category: string;
+  excerpt: string;
+  reason: string;
+  suggestion: string;
+  source: string;
+}
+
+export interface ReviewResult {
+  chapterId: string;
+  findings: ReviewFinding[];
+  citedEntries: string[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
+}

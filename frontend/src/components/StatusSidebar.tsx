@@ -5,9 +5,11 @@ import { DIALOG_TOOLS, DIALOG_VISIBLE, RAIL_TOOLS, RELEASE_SCOPE, toolLabel } fr
 import type { RailTab } from "../useAssistantRail";
 import type { BackupStatus, CandidateMode, CandidateView, ChapterMetadata, Project, Snapshot } from "../types";
 import { CandidatePanel } from "./CandidatePanel";
+import { ContinueWorkspace } from "./ContinueWorkspace";
 import { DraftWorkspace } from "./DraftWorkspace";
 import { Icon, type IconName } from "./Icon";
 import { MaterialWorkspace } from "./MaterialWorkspace";
+import { ReviewWorkspace } from "./ReviewWorkspace";
 import { SnapshotPanel } from "./SnapshotPanel";
 
 interface StatusSidebarProps {
@@ -83,12 +85,12 @@ const REASON_HINTS: Record<string, string> = {
   HEALTH_CHECK_FAILED: "数据体检未通过，请查看健康报告。",
 };
 
-/** 右栏助手槽：「查 / AI 助手」两页签并存，随后是本章状态与版本入口。 */
+/** 右栏助手槽：「查 / 续写 / 审查 / AI 助手」四页签并存，随后是本章状态与版本入口。 */
 export function StatusSidebar(props: StatusSidebarProps) {
   const warning = ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(props.status);
   const reasons = props.readOnlyReasons ?? [];
   const showAssistant = RAIL_TOOLS.length > 0 && props.project && props.api;
-  const tabs = props.railTabs?.length ? props.railTabs : (["materials", "draft"] as const);
+  const tabs = props.railTabs?.length ? props.railTabs : (["materials", "continue", "review", "draft"] as const);
   const active = props.railTab && tabs.includes(props.railTab) ? props.railTab : tabs[0];
   return (
     <aside className="status-sidebar" aria-label="助手与章节状态">
@@ -112,14 +114,22 @@ export function StatusSidebar(props: StatusSidebarProps) {
                 ))}
               </div>
             )}
-            {/* 两个工作面始终挂载、用 hidden 切换，保证切换页签不丢各自的输入与状态。 */}
+            {/* 各工作面始终挂载、用 hidden 切换，保证切换页签不丢各自的输入与状态。 */}
             <section className="rail-section" aria-label={toolLabel(active)}>
               <div className="rail-query" hidden={active !== "materials"}>
                 <MaterialWorkspace project={props.project!} api={props.api!} readOnly={!!props.readOnly} />
               </div>
+              <div className="rail-query" hidden={active !== "continue"}>
+                <ContinueWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
+                  api={props.api!} readOnly={!!props.readOnly} active={active === "continue"} />
+              </div>
+              <div className="rail-query" hidden={active !== "review"}>
+                <ReviewWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
+                  api={props.api!} readOnly={!!props.readOnly} active={active === "review"} />
+              </div>
               <div className="rail-pane" hidden={active !== "draft"}>
                 <DraftWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
-                  api={props.api!} readOnly={!!props.readOnly} />
+                  api={props.api!} readOnly={!!props.readOnly} active={active === "draft"} />
               </div>
             </section>
           </>

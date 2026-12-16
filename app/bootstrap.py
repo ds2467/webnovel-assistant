@@ -11,7 +11,9 @@ from app.llm_credentials import CredentialStore
 from app.llm_gateway import ModelGateway
 from app.logging_config import configure_logging
 from app.use_cases.candidates import CandidateService
+from app.use_cases.continuation import ContinueService
 from app.use_cases.draft import DraftService
+from app.use_cases.review import ReviewService
 from app.use_cases.chapters import ChapterService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
@@ -68,6 +70,12 @@ def create_app(
         app.state.candidate_service,
         app.state.style_profile_service,
     )
+    app.state.continue_service = ContinueService(
+        app.state.model_gateway,
+        app.state.candidate_service,
+        app.state.style_profile_service,
+    )
+    app.state.review_service = ReviewService(app.state.model_gateway)
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,

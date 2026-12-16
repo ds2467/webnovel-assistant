@@ -23,6 +23,14 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
       blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
       styleSourceHash: "a".repeat(64),
     }),
+    getContinueContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "a".repeat(64),
+    }),
+    getReviewContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "",
+    }),
     ...overrides,
   } as unknown as WorkbenchApi;
 }
@@ -36,7 +44,9 @@ interface Harness {
 }
 
 function renderRail(h: Harness = {}) {
-  const tabs: readonly RailTab[] = h.withDraft === false ? ["materials"] : ["materials", "draft"];
+  const tabs: readonly RailTab[] = h.withDraft === false
+    ? ["materials"]
+    : ["materials", "continue", "review", "draft"];
   const railTab = h.railTab ?? "materials";
   return render(<StatusSidebar
     status="clean" recoveryCount={0} recoveryChapters={0} recoveryBody="" message=""
@@ -55,12 +65,16 @@ function renderRail(h: Harness = {}) {
     onOpenExport={noop} />);
 }
 
-it("test_助手槽双页签_默认停在查且可切到AI助手", async () => {
+it("test_助手槽四页签_默认停在查且可切到续写审查AI助手", async () => {
   const onRailTabChange = vi.fn();
   renderRail({ railTab: "materials", onRailTabChange });
   const tabs = screen.getAllByRole("tab");
-  expect(tabs.map((el) => el.textContent)).toEqual(["查", "AI 助手"]);
+  expect(tabs.map((el) => el.textContent)).toEqual(["查", "续写", "审查", "AI 助手"]);
   expect(screen.getByRole("tab", { name: "查" })).toHaveAttribute("aria-selected", "true");
+  await userEvent.click(screen.getByRole("tab", { name: "续写" }));
+  expect(onRailTabChange).toHaveBeenCalledWith("continue");
+  await userEvent.click(screen.getByRole("tab", { name: "审查" }));
+  expect(onRailTabChange).toHaveBeenCalledWith("review");
   await userEvent.click(screen.getByRole("tab", { name: "AI 助手" }));
   expect(onRailTabChange).toHaveBeenCalledWith("draft");
 });
@@ -83,5 +97,19 @@ it("test_AI助手页签_挂载候选草稿工作面", async () => {
 
 it("test_草稿页签_打字不弹窗_不出现模态框", () => {
   renderRail({ railTab: "draft" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("test_续写页签_挂载续写工作面", async () => {
+  renderRail({ railTab: "continue" });
+  expect(screen.getByRole("heading", { name: /续写候选 · 雨夜/ })).toBeInTheDocument();
+  expect(await screen.findByLabelText("确认发送续写上下文")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("test_审查页签_挂载 AI 审查工作面", async () => {
+  renderRail({ railTab: "review" });
+  expect(screen.getByRole("heading", { name: /AI 审查 · 雨夜/ })).toBeInTheDocument();
+  expect(await screen.findByLabelText("确认发送审查上下文")).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

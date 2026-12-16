@@ -25,9 +25,11 @@ from app.models import (
     CandidateCreateRequest,
     CandidateRollbackRequest,
     ConnectionCheckResult,
+    ContinueGenerateRequest,
     DraftGenerateRequest,
     ModelConfigSaveRequest,
     ModelConfigView,
+    ReviewGenerateRequest,
     ChapterCardUpsertRequest,
     ChapterCreateRequest,
     ChapterDeleteRequest,
@@ -724,6 +726,59 @@ def register_routes(app: FastAPI) -> None:
         logging.getLogger("writing_workbench").info(
             "audit operation=draft_generate project_id=%s chapter_id=%s model=%s tokens=%d",
             context.project_id, payload.chapterId, result.model, result.totalTokens,
+        )
+        return success(result)
+
+    # --- 2.0 A11 extension: AI continuation & AI review (right-rail assistant) ---
+
+    @app.get("/api/v1/projects/{project_id}/continue/context-preview")
+    def continue_context_preview(
+        project_id: str, request: Request,
+        chapter_id: str = Query(..., alias="chapterId"),
+        tail_chars: int = Query(1200, alias="tailChars", ge=0, le=3000),
+    ):
+        """Show exactly what continuation would send, including the manuscript tail."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.continue_service.preview(context, chapter_id, tail_chars))
+
+    @app.post("/api/v1/projects/{project_id}/continue/generate")
+    def continue_generate(project_id: str, payload: ContinueGenerateRequest, request: Request):
+        """Generate a continuation candidate; consent is mandatory per call."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.continue_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=continue_generate project_id=%s chapter_id=%s model=%s tokens=%d",
+            context.project_id, payload.chapterId, result.model, result.totalTokens,
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/review/context-preview")
+    def review_context_preview(
+        project_id: str, request: Request,
+        chapter_id: str = Query(..., alias="chapterId"),
+    ):
+        """Show exactly what AI review would send, including the chapter body."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.review_service.preview(context, chapter_id))
+
+    @app.post("/api/v1/projects/{project_id}/review/generate")
+    def review_generate(project_id: str, payload: ReviewGenerateRequest, request: Request):
+        """Return suspicious-point findings only; nothing is stored or rewritten."""
+
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.review_service.generate(context, payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=review_generate project_id=%s chapter_id=%s model=%s tokens=%d findings=%d",
+            context.project_id, payload.chapterId, result.model, result.totalTokens, len(result.findings),
         )
         return success(result)
 

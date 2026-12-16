@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * 右栏助手槽的两个并存页签：查（检索）与 AI 助手（候选草稿）。
- * 与 scope 的 ToolKey 对应，但用固定的二元结构表达「并存、可各自记忆」。
+ * 右栏助手槽的四个并存页签：查（检索）、续写、审查、AI 助手（候选草稿）。
+ * 与 scope 的 ToolKey 对应，用固定顺序表达「并存、可各自记忆」。
  */
-export type RailTab = "materials" | "draft";
+export type RailTab = "materials" | "continue" | "review" | "draft";
 
-const TAB_ORDER: readonly RailTab[] = ["materials", "draft"];
+const TAB_ORDER: readonly RailTab[] = ["materials", "continue", "review", "draft"];
 const MIN_WIDTH = 220;
 const MAX_WIDTH = 560;
 const DEFAULT_WIDTH = 292;
@@ -27,14 +27,20 @@ function readStored(tab: RailTab): number {
   }
 }
 
+function initialWidths(): Record<RailTab, number> {
+  return {
+    materials: readStored("materials"),
+    continue: readStored("continue"),
+    review: readStored("review"),
+    draft: readStored("draft"),
+  };
+}
+
 /** 页签顺序、当前页签、以及按页签各自记忆的拖拽宽度。 */
 export function useAssistantRail(available: readonly RailTab[]) {
   const tabs = TAB_ORDER.filter((tab) => available.includes(tab));
   const [active, setActive] = useState<RailTab>(tabs[0] ?? "materials");
-  const [widths, setWidths] = useState<Record<RailTab, number>>(() => ({
-    materials: readStored("materials"),
-    draft: readStored("draft"),
-  }));
+  const [widths, setWidths] = useState<Record<RailTab, number>>(initialWidths);
 
   // 开关变化导致当前页签不可用时，回落到首个可用页签。
   useEffect(() => {

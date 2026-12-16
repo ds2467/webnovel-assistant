@@ -222,6 +222,48 @@ const api = {
     contextPreview: { blocks: [], totalChars: 26, estimatedPromptTokens: 26, containsManuscript: false, styleSourceHash: "e".repeat(64) },
     readinessLevel: "insufficient", note: "依据不足，参数仅供参考，暂不建议据此生成草稿。",
   }),
+  getContinueContextPreview: async () => ({
+    blocks: [
+      { key: "task", label: "本章任务", text: "雨夜，林岚抵达雾都，寻找失散的同伴。", chars: 20 },
+      { key: "characters", label: "出场人物", text: "林岚、店小二", chars: 6 },
+      { key: "manuscript_tail", label: "本章已写（结尾节选）", text: "林岚停在客栈门口，抬手推了推门。", chars: 16 },
+    ],
+    totalChars: 42, estimatedPromptTokens: 42, containsManuscript: true, styleSourceHash: "e".repeat(64),
+  }),
+  generateContinue: async () => ({
+    candidateId: "cand-continue-demo", chapterId: "c-1",
+    text: "门吱呀一声开了，一股潮湿的药香扑面而来。",
+    filteredHits: [], latencyMs: 760, model: "deepseek-chat", totalTokens: 88,
+    estimatedCostCny: 0.0002,
+    contextPreview: {
+      blocks: [{ key: "manuscript_tail", label: "本章已写（结尾节选）", text: "林岚停在客栈门口，抬手推了推门。", chars: 16 }],
+      totalChars: 42, estimatedPromptTokens: 42, containsManuscript: true, styleSourceHash: "e".repeat(64),
+    },
+    readinessLevel: "insufficient", note: "依据不足，参数仅供参考。 采纳时选「追加到末尾」即可把续写接在正文结尾；采纳前正文不变。",
+    tailCharsSent: 16,
+  }),
+  getReviewContextPreview: async () => ({
+    blocks: [
+      { key: "task", label: "本章任务", text: "雨夜，林岚抵达雾都，寻找失散的同伴。", chars: 20 },
+      { key: "settings", label: "相关设定", text: "人物·林岚：雾都剑客，左臂有旧伤", chars: 16 },
+      { key: "manuscript_body", label: "本章正文（待审查）", text: "林岚推门而入。窗外雨声很大。", chars: 14 },
+    ],
+    totalChars: 50, estimatedPromptTokens: 50, containsManuscript: true, styleSourceHash: "",
+  }),
+  generateReview: async () => ({
+    chapterId: "c-1",
+    findings: [
+      { category: "设定冲突", excerpt: "左臂有旧伤", reason: "上一段写他双手举剑，与旧伤设定可能冲突。", suggestion: "核对受伤时间线", source: "林岚" },
+      { category: "前后衔接", excerpt: "窗外雨声很大。", reason: "前文写雨已停，此处景象略有断裂。", suggestion: "补一句天气转雨", source: "" },
+    ],
+    citedEntries: ["林岚"], latencyMs: 980, model: "deepseek-chat", totalTokens: 132,
+    estimatedCostCny: 0.0003,
+    contextPreview: {
+      blocks: [{ key: "manuscript_body", label: "本章正文（待审查）", text: "林岚推门而入。窗外雨声很大。", chars: 14 }],
+      totalChars: 50, estimatedPromptTokens: 50, containsManuscript: true, styleSourceHash: "",
+    },
+    note: "本地设定与章卡较少，审查主要基于正文本身，结论请以原文核对为准。",
+  }),
 } as unknown as WorkbenchApi;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

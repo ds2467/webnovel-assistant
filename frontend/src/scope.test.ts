@@ -29,11 +29,15 @@ it("test_宿主划分_右栏与弹窗互补且互不重叠", () => {
   expect(TOOL_TABS.every(([, , , host]) => host === "rail" || host === "dialog")).toBe(true);
 });
 
-it("test_助手槽双页签_查与AI助手并存于右栏", () => {
-  // 规划硬约束：1.2 的「查」与 2.0 的「AI 助手」两个页签并存于右栏助手槽，
-  // 草稿不进「数据与回看」弹窗，兑现“打字不弹窗、AI 建议一律进右栏”。
-  expect(RAIL_TOOLS).toEqual(["materials", "draft"]);
+it("test_助手槽四页签_查续写审查与AI助手并存于右栏", () => {
+  // 规划硬约束：右栏 = AI 主场。「查」「续写」「审查」「AI 助手」四页签并存，
+  // 草稿与 AI 动作不进「数据与回看」弹窗，兑现“打字不弹窗、AI 建议一律进右栏”。
+  expect(RAIL_TOOLS).toEqual(["materials", "continue", "review", "draft"]);
   expect(DIALOG_TOOLS).not.toContain("draft");
+  expect(DIALOG_TOOLS).not.toContain("continue");
+  expect(DIALOG_TOOLS).not.toContain("review");
   expect(toolLabel("materials")).toBe("查");
+  expect(toolLabel("continue")).toBe("续写");
+  expect(toolLabel("review")).toBe("审查");
   expect(toolLabel("draft")).toBe("AI 助手");
 });

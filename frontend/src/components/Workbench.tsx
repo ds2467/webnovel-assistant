@@ -61,6 +61,8 @@ export function Workbench({
   const railAvailable: readonly RailTab[] = useMemo(
     () => ([
       ...(RELEASE_SCOPE.tools.materials ? ["materials" as const] : []),
+      ...(RELEASE_SCOPE.tools.continue ? ["continue" as const] : []),
+      ...(RELEASE_SCOPE.tools.review ? ["review" as const] : []),
       ...(RELEASE_SCOPE.tools.draft ? ["draft" as const] : []),
     ]),
     [],

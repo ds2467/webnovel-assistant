@@ -55,11 +55,15 @@ import type {
   ConsistencyReport,
   ConnectionCheckResult,
   ContextPreview,
+  ContinueGenerateInput,
+  ContinueGenerateResult,
   DraftGenerateInput,
   DraftGenerateResult,
   FilterPreviewResult,
   ModelConfigInput,
   ModelConfigView,
+  ReviewGenerateInput,
+  ReviewResult,
   StyleProfileView,
   StyleSampleInput,
   VersionComparison,
@@ -731,6 +735,35 @@ export class WorkbenchApi {
 
   generateDraft(projectId: string, payload: DraftGenerateInput): Promise<DraftGenerateResult> {
     return this.request(`/api/v1/projects/${projectId}/draft/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  getContinueContextPreview(
+    projectId: string, chapterId: string, tailChars: number,
+  ): Promise<ContextPreview> {
+    return this.request(
+      `/api/v1/projects/${projectId}/continue/context-preview`
+      + `?chapterId=${encodeURIComponent(chapterId)}&tailChars=${tailChars}`,
+    );
+  }
+
+  generateContinue(projectId: string, payload: ContinueGenerateInput): Promise<ContinueGenerateResult> {
+    return this.request(`/api/v1/projects/${projectId}/continue/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  getReviewContextPreview(projectId: string, chapterId: string): Promise<ContextPreview> {
+    return this.request(
+      `/api/v1/projects/${projectId}/review/context-preview?chapterId=${encodeURIComponent(chapterId)}`,
+    );
+  }
+
+  generateReview(projectId: string, payload: ReviewGenerateInput): Promise<ReviewResult> {
+    return this.request(`/api/v1/projects/${projectId}/review/generate`, {
       method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(payload),
     }, true);

@@ -107,7 +107,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .status-inner { @apply flex w-full flex-col overflow-y-auto; }
   /* 右栏助手槽的两个并存页签：查 / AI 助手。 */
   .rail-tabs { @apply sticky top-0 z-20 flex shrink-0 gap-1 border-b border-line bg-sidebar px-3 py-2; }
-  .rail-tab { @apply flex-1 rounded px-2 py-1.5 text-center text-[11px] font-medium text-muted transition hover:bg-black/5 hover:text-ink; }
+  .rail-tab { @apply flex-1 whitespace-nowrap rounded px-1 py-1.5 text-center text-[11px] font-medium text-muted transition hover:bg-black/5 hover:text-ink; }
   .rail-tab.is-active { @apply bg-ink text-paper hover:bg-ink hover:text-paper; }
   .rail-pane { @apply min-h-0; }
   .save-state { @apply flex items-start gap-3; }
@@ -426,6 +426,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-error { @apply rounded border border-[#a35656]/40 bg-[#a35656]/5 px-3 py-2 text-xs text-[#8b4545]; }
   .s1-warn { @apply rounded border border-[#b0843c]/40 bg-[#b0843c]/5 px-3 py-2 text-xs text-[#8a6428]; }
   .s1-result { @apply space-y-3 rounded border border-[#6e8973]/30 bg-[#6e8973]/5 p-4; }
+  .s1-cited { @apply rounded border border-line/70 bg-white/40 px-3 py-2 text-[11px] leading-5 text-ink/80; }
+  .s1-findings { @apply space-y-2; }
+  .s1-finding { @apply rounded border-l-2 border-[#b0843c]/70 bg-white/40 p-3; }
+  .s1-finding header { @apply flex items-center justify-between gap-2 text-[11px]; }
+  .s1-finding header strong { @apply text-xs font-medium text-ink; }
+  .s1-finding header span { @apply text-[10px] text-muted; }
+  .s1-finding blockquote { @apply mt-2 border-l border-line pl-3 font-manuscript text-xs leading-6 text-muted; }
+  .s1-finding p { @apply mt-2 text-xs leading-5 text-ink/80; }
+  .s1-finding p.s1-hint { @apply mt-1 text-[11px] leading-5 text-muted; }
   .s1-draft-text { @apply max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded bg-white/60 p-3 font-manuscript text-sm leading-7 text-ink; }
   .s1-filter-result { @apply space-y-2 border-t border-line/70 pt-3; }
   .s1-compare-controls { @apply grid grid-cols-[1fr_1fr_auto] items-end gap-2; }

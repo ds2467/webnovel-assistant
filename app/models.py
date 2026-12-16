@@ -1481,3 +1481,81 @@ class DraftGenerateResult(ContractModel):
     contextPreview: ContextPreview
     readinessLevel: str
     note: str = ""
+
+
+# ---------------------------------------------------------------------------
+# 2.0 A11 extension: AI continuation (explicit manuscript tail) and AI review
+# (read-only suspicious-point findings with cited entries). Continuation stores
+# an AI candidate through the same A9 base; review persists nothing.
+# ---------------------------------------------------------------------------
+
+class ContinueGenerateRequest(ContractModel):
+    """Continuation request: carries a bounded tail of the open chapter.
+
+    The tail is part of the preview/consent boundary — nothing is sent unless
+    ``consentSendContext`` is true for this call.
+    """
+
+    chapterId: str = Field(pattern=r"^c-[0-9]+$")
+    instruction: str = Field(default="", max_length=500)
+    maxChars: int = Field(default=800, ge=100, le=4000)
+    tailChars: int = Field(default=1200, ge=0, le=3000)
+    temperature: float = Field(default=0.8, ge=0, le=2)
+    consentSendContext: bool = False
+
+    @model_validator(mode="after")
+    def validate_instruction(self):
+        if self.instruction and not self.instruction.strip():
+            raise ValueError("Instruction must not be blank")
+        return self
+
+
+class ContinueGenerateResult(ContractModel):
+    candidateId: str
+    chapterId: str
+    text: str
+    filteredHits: list[BannedHitView] = Field(default_factory=list)
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    contextPreview: ContextPreview
+    readinessLevel: str
+    note: str = ""
+    tailCharsSent: int = Field(default=0, ge=0)
+
+
+class ReviewGenerateRequest(ContractModel):
+    """AI review request: advisory only; never stores or rewrites a chapter."""
+
+    chapterId: str = Field(pattern=r"^c-[0-9]+$")
+    focus: str = Field(default="", max_length=300)
+    consentSendContext: bool = False
+
+    @model_validator(mode="after")
+    def validate_focus(self):
+        if self.focus and not self.focus.strip():
+            raise ValueError("Focus must not be blank")
+        return self
+
+
+class ReviewFinding(ContractModel):
+    """One suspicious point flagged by the model; never a verdict of error."""
+
+    category: str = "其他"
+    excerpt: str = ""
+    reason: str
+    suggestion: str = ""
+    source: str = ""
+
+
+class ReviewResult(ContractModel):
+    chapterId: str
+    findings: list[ReviewFinding] = Field(default_factory=list)
+    citedEntries: list[str] = Field(default_factory=list)
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    contextPreview: ContextPreview
+    note: str = ""

@@ -121,33 +121,47 @@ class DraftService:
         )
 
     def _gather(self, context: ProjectContext, chapter_id: str):
-        chapter = self._chapters.get(context.root, chapter_id)
-        try:
-            card = self._cards.get(context.root, chapter_id)
-        except NotFoundError:
-            card = None  # Chapter card is optional: drafts may start from a title alone.
+        return gather_context(context, chapter_id, self._styles)
 
-        bible = self._bible.get(context.root)
-        setting_names = [e.name for e in bible.entries if e.type != SettingEntryType.CHARACTER][:40]
-        character_names = [e.name for e in bible.entries if e.type == SettingEntryType.CHARACTER][:40]
-        if not character_names:
-            character_names = list(chapter.metadata.characters)[:40]
 
-        # Summaries are keyed by summary-{uuid5(kind:parent_id)}; match by the
-        # recorded parent_id instead of guessing the synthetic key.
-        summaries: list[str] = []
-        doc = self._summaries.get(context.root)
-        by_parent: dict[str, str] = {}
-        for item in doc.items.values():
-            if getattr(item, "text", ""):
-                by_parent.setdefault(item.parent_id, str(item.text))
-        all_chapters = self._chapters.list(context.root)
-        before = [c for c in all_chapters if c.metadata.order < chapter.metadata.order]
-        before.sort(key=lambda c: c.metadata.order, reverse=True)
-        for prev in before[:5]:
-            text = by_parent.get(prev.metadata.id)
-            if text:
-                summaries.append(text)
+def recent_summaries(context: ProjectContext, order: int, limit: int = 5) -> list[str]:
+    """Recent prior-chapter summaries in reverse chapter order.
 
-        view = self._styles.view(context)
-        return chapter, card, setting_names, character_names, summaries, view
+    Summary items are keyed by ``summary-{uuid5(kind:parent_id)}``; match by the
+    recorded ``parent_id`` instead of guessing the synthetic key.
+    """
+
+    doc = SummaryRepository().get(context.root)
+    by_parent: dict[str, str] = {}
+    for item in doc.items.values():
+        if getattr(item, "text", ""):
+            by_parent.setdefault(item.parent_id, str(item.text))
+    chapters = ChapterRepository().list(context.root)
+    before = [c for c in chapters if c.metadata.order < order]
+    before.sort(key=lambda c: c.metadata.order, reverse=True)
+    out: list[str] = []
+    for prev in before[:limit]:
+        text = by_parent.get(prev.metadata.id)
+        if text:
+            out.append(text)
+    return out
+
+
+def gather_context(context: ProjectContext, chapter_id: str, styles: StyleProfileService | None = None):
+    """Load the shared A14 library inputs for one chapter (draft/continuation)."""
+
+    record = ChapterRepository().get(context.root, chapter_id)
+    try:
+        card = ChapterCardRepository().get(context.root, chapter_id)
+    except NotFoundError:
+        card = None  # Chapter card is optional: drafts may start from a title alone.
+
+    entries = BibleRepository().get(context.root).entries
+    setting_names = [e.name for e in entries if e.type != SettingEntryType.CHARACTER][:40]
+    character_names = [e.name for e in entries if e.type == SettingEntryType.CHARACTER][:40]
+    if not character_names:
+        character_names = list(record.metadata.characters)[:40]
+
+    summaries = recent_summaries(context, record.metadata.order)
+    view = (styles or StyleProfileService()).view(context)
+    return record, card, setting_names, character_names, summaries, view
