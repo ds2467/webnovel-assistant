@@ -510,12 +510,21 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   /* ---------- 工作室外壳：作品 / 创意 / 提示词 / 知识卡 四模块分层 ---------- */
   .studio-layout { @apply flex h-screen overflow-hidden bg-canvas text-ink; }
   /* 顶部不重复放品牌：抬头留给各页顶栏，导航项从顶栏下方开始 */
-  .module-nav { @apply flex w-[92px] shrink-0 flex-col items-center gap-1 border-r border-line bg-sidebar pb-4 pt-[76px]; }
+  .module-nav { @apply flex w-[92px] shrink-0 flex-col items-center gap-1 border-r border-line bg-sidebar pb-4 pt-[68px] transition-[width] duration-150; }
+  .module-nav.is-collapsed { @apply w-[56px]; }
+  .module-nav-toggle { @apply mb-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-paper text-muted transition hover:border-accent/40 hover:text-ink; }
+  .module-nav-toggle:focus-visible { @apply outline-none ring-2 ring-accent/40; }
+  .module-nav-chevron { @apply h-4 w-4 transition-transform duration-150; }
+  .module-nav-chevron.is-expanded { transform: rotate(180deg); }
   .module-nav-item { @apply relative flex w-[76px] flex-col items-center gap-1.5 rounded-lg px-2 py-2.5 text-[11px] tracking-wide text-muted transition hover:bg-black/[0.035] hover:text-ink; }
   .module-nav-item svg { @apply h-5 w-5; }
   .module-nav-item.is-active { @apply bg-paper text-accent shadow-sm ring-1 ring-line/70 hover:bg-paper hover:text-accent; }
   .module-nav-item.is-active::before { content: ""; @apply absolute -left-2 bottom-3 top-3 w-0.5 rounded-full bg-accent; }
+  .module-nav.is-collapsed .module-nav-item { @apply w-[44px] px-0; }
+  .module-nav.is-collapsed .module-nav-item span { @apply hidden; }
+  .module-nav.is-collapsed .module-nav-item.is-active::before { @apply -left-1.5; }
   .module-nav-note { @apply mt-auto text-[9px] tracking-[0.18em] text-muted/70; }
+  .module-nav.is-collapsed .module-nav-note { @apply hidden; }
   .studio-stage { @apply relative flex min-w-0 flex-1 flex-col overflow-hidden; }
   .studio-view { @apply h-full; }
   .module-page { @apply flex h-full min-h-0 flex-col; }

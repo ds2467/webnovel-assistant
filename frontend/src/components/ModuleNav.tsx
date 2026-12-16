@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Icon, type IconName } from "./Icon";
 
 /** 工作室四个功能分层：作品（作品与草稿 / TXT 导入）、创意、提示词、知识卡。 */
@@ -12,17 +13,51 @@ export const STUDIO_MODULES: readonly {
   { key: "cards", label: "知识卡", icon: "cards", hint: "写作技巧小知识库" },
 ];
 
+/** 用户手动选择过的折叠状态；未选择时小屏（≤1100px）默认收起。 */
+const NAV_COLLAPSED_KEY = "shimo.nav.collapsed";
+const NARROW_QUERY = "(max-width: 1100px)";
+
+function readInitialCollapsed(): boolean {
+  try {
+    const stored = window.localStorage.getItem(NAV_COLLAPSED_KEY);
+    if (stored === "1") return true;
+    if (stored === "0") return false;
+  } catch {
+    // 本机存储不可用时退回按屏宽默认。
+  }
+  return typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches;
+}
+
 interface ModuleNavProps {
   active: StudioModule;
   onChange: (module: StudioModule) => void;
 }
 
-/** 全站左侧模块导航：把入口按功能分层，不再把所有按钮堆进写作页。 */
+/** 全站左侧模块导航：把入口按功能分层，不再把所有按钮堆进写作页；可折叠成图标窄条。 */
 export function ModuleNav({ active, onChange }: ModuleNavProps) {
+  const [collapsed, setCollapsed] = useState(readInitialCollapsed);
+
+  const toggle = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      window.localStorage.setItem(NAV_COLLAPSED_KEY, next ? "1" : "0");
+    } catch {
+      // 存不下只影响下次启动的默认值，本次折叠仍然生效。
+    }
+  };
+
+  const toggleLabel = collapsed ? "展开侧边栏" : "收起侧边栏";
+
   return (
-    <nav className="module-nav" aria-label="功能模块">
+    <nav className={`module-nav ${collapsed ? "is-collapsed" : ""}`} aria-label="功能模块">
+      <button type="button" className="module-nav-toggle" onClick={toggle}
+        aria-label={toggleLabel} aria-expanded={!collapsed} title={toggleLabel}>
+        <Icon name="chevron" className={`module-nav-chevron ${collapsed ? "" : "is-expanded"}`} />
+      </button>
       {STUDIO_MODULES.map((item) => (
-        <button key={item.key} type="button" title={item.hint}
+        <button key={item.key} type="button" aria-label={item.label}
+          title={collapsed ? `${item.label} · ${item.hint}` : item.hint}
           className={`module-nav-item ${active === item.key ? "is-active" : ""}`}
           aria-current={active === item.key ? "page" : undefined}
           onClick={() => onChange(item.key)}>

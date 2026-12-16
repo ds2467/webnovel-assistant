@@ -33,8 +33,21 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
 
   // 新框架：启动落在「作品」库，左侧只保留 作品 / 创意 / 提示词 / 知识卡 四个模块。
   const modules = page.getByRole("navigation", { name: "功能模块" });
-  await expect(modules.getByRole("button")).toHaveText(["作品", "创意", "提示词", "知识卡"]);
+  await expect(modules.getByRole("button", { name: /^(作品|创意|提示词|知识卡)$/ }))
+    .toHaveText(["作品", "创意", "提示词", "知识卡"]);
   await expect(modules.getByRole("button", { name: "作品" })).toHaveAttribute("aria-current", "page");
+
+  // 侧边栏折叠：宽屏默认展开，可收起成图标窄条且不撑出横向滚动，再展开还原。
+  const navWidth = () => modules.evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  const expandedWidth = await navWidth();
+  await modules.getByRole("button", { name: "收起侧边栏" }).click();
+  await expect(modules).toHaveClass(/is-collapsed/);
+  await expect.poll(navWidth).toBeLessThan(expandedWidth);
+  await expect(modules.getByRole("button", { name: "作品" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await modules.getByRole("button", { name: "展开侧边栏" }).click();
+  await expect(modules).not.toHaveClass(/is-collapsed/);
+  await expect.poll(navWidth).toBe(expandedWidth);
   await page.getByRole("button", { name: /新建作品/ }).first().click();
   const newWork = page.getByRole("dialog", { name: "新建作品" });
   await expect(newWork).toBeVisible();
