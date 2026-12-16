@@ -3,6 +3,7 @@ import type { WorkbenchApi } from "../api/client";
 import { DIALOG_TOOLS, toolLabel, type ToolKey } from "../scope";
 import type { ChapterMetadata, Project, Snapshot } from "../types";
 import { ComparisonWorkspace } from "./ComparisonWorkspace";
+import { DraftWorkspace } from "./DraftWorkspace";
 import { ConsistencyWorkspace } from "./ConsistencyWorkspace";
 import { ForeshadowWorkspace } from "./ForeshadowWorkspace";
 import { ModalWindow } from "./ModalWindow";
@@ -36,6 +37,7 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
           className={active === value ? "is-active" : ""} onClick={() => setPicked(value)}>{toolLabel(value)}</button>)}
       </div>}
       <div className="s1-workspace" role="tabpanel" aria-label={toolLabel(active)}>
+        {active === "draft" && <DraftWorkspace projectId={props.project.projectId} chapter={props.chapter} api={props.api} readOnly={props.readOnly} />}
         {active === "style" && <StyleProfileWorkspace project={props.project} api={props.api} readOnly={props.readOnly} />}
         {active === "summaries" && <SummaryWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "foreshadows" && <ForeshadowWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}

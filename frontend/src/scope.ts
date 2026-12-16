@@ -11,6 +11,7 @@
 export const TOOL_TABS = [
   ["materials", "素材", "创作资料与全文检索", "rail"],
   ["style", "风格", "禁用词·句式·样本", "dialog"],
+  ["draft", "草稿", "上下文预览与候选草稿", "dialog"],
   ["summaries", "摘要", "章节摘要回看", "dialog"],
   ["foreshadows", "伏笔", "埋点与回收台账", "dialog"],
   ["consistency", "检查", "只报不判的一致性", "dialog"],
@@ -25,6 +26,8 @@ export const RELEASE_SCOPE = {
   outline: true,
   tools: {
     materials: true,
+    // 2.0 A11 候选草稿：需先配置本机密钥，且每次生成都要显式确认发送上下文。
+    draft: true,
     // A10 风格档案为纯本地确定性能力，不调用模型；样本不足时只作中性提示。
     style: true,
     summaries: true,

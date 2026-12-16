@@ -196,6 +196,32 @@ const api = {
     hitCount: text.includes("突然") ? 1 : 0,
     hits: text.includes("突然") ? [{ termId: "bt-222222222222", term: "突然", start: text.indexOf("突然"), end: text.indexOf("突然") + 2, excerpt: text.slice(0, 12) }] : [],
   }),
+  getModelConfig: async () => ({
+    provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
+    keyConfigured: false, keyLabel: "",
+    stats: { calls: 0, failedCalls: 0, totalTokens: 0, estimatedCostCny: 0, lastErrorCode: "" },
+  }),
+  saveModelConfig: async (payload: { provider: string; baseUrl: string; model: string; apiKey?: string }) => ({
+    provider: payload.provider, baseUrl: payload.baseUrl, model: payload.model,
+    keyConfigured: Boolean(payload.apiKey), keyLabel: payload.apiKey ? "已配置（末尾 ****）" : "",
+    stats: { calls: 0, failedCalls: 0, totalTokens: 0, estimatedCostCny: 0, lastErrorCode: "" },
+  }),
+  checkModelConnection: async () => ({ ok: false, latencyMs: 0, model: "", code: "E_LLM_NO_KEY", message: "预览模式未配置密钥" }),
+  getDraftContextPreview: async () => ({
+    blocks: [
+      { key: "task", label: "本章任务", text: "雨夜，林岚抵达雾都，寻找失散的同伴。", chars: 20 },
+      { key: "characters", label: "出场人物", text: "林岚、店小二", chars: 6 },
+    ],
+    totalChars: 26, estimatedPromptTokens: 26, containsManuscript: false, styleSourceHash: "e".repeat(64),
+  }),
+  generateDraft: async () => ({
+    candidateId: "cand-demo", chapterId: "c-1",
+    text: "雨还在下。林岚收起伞，踏进客栈，目光扫过角落里那个熟悉的身影。",
+    filteredHits: [], latencyMs: 820, model: "deepseek-chat", totalTokens: 96,
+    estimatedCostCny: 0.0002,
+    contextPreview: { blocks: [], totalChars: 26, estimatedPromptTokens: 26, containsManuscript: false, styleSourceHash: "e".repeat(64) },
+    readinessLevel: "insufficient", note: "依据不足，参数仅供参考，暂不建议据此生成草稿。",
+  }),
 } as unknown as WorkbenchApi;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

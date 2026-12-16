@@ -684,3 +684,78 @@ export interface FilterPreviewResult {
   hitCount: number;
   hits: BannedHit[];
 }
+
+// 2.0 A13/A14/A15: model config, context preview and candidate drafts.
+export interface ModelConfigView {
+  provider: string;
+  baseUrl: string;
+  model: string;
+  keyConfigured: boolean;
+  keyLabel: string;
+  stats: {
+    calls: number;
+    failedCalls: number;
+    totalTokens: number;
+    estimatedCostCny: number;
+    lastErrorCode: string;
+  };
+}
+
+export interface ModelConfigInput {
+  provider: string;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+}
+
+export interface ConnectionCheckResult {
+  ok: boolean;
+  latencyMs: number;
+  model: string;
+  code: string;
+  message: string;
+}
+
+export interface ContextBlock {
+  key: string;
+  label: string;
+  text: string;
+  chars: number;
+}
+
+export interface ContextPreview {
+  blocks: ContextBlock[];
+  totalChars: number;
+  estimatedPromptTokens: number;
+  containsManuscript: boolean;
+  styleSourceHash: string;
+}
+
+export interface DraftBannedHit {
+  term: string;
+  excerpt: string;
+  start: number;
+  end: number;
+}
+
+export interface DraftGenerateInput {
+  chapterId: string;
+  instruction?: string;
+  maxChars?: number;
+  temperature?: number;
+  consentSendContext: boolean;
+}
+
+export interface DraftGenerateResult {
+  candidateId: string;
+  chapterId: string;
+  text: string;
+  filteredHits: DraftBannedHit[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  readinessLevel: StyleReadinessLevel;
+  note: string;
+}

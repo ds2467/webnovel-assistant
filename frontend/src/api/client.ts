@@ -53,7 +53,13 @@ import type {
   ForeshadowInput,
   ForeshadowView,
   ConsistencyReport,
+  ConnectionCheckResult,
+  ContextPreview,
+  DraftGenerateInput,
+  DraftGenerateResult,
   FilterPreviewResult,
+  ModelConfigInput,
+  ModelConfigView,
   StyleProfileView,
   StyleSampleInput,
   VersionComparison,
@@ -701,6 +707,33 @@ export class WorkbenchApi {
     return this.request(`/api/v1/projects/${projectId}/style-profile/filter-preview`, {
       method: "POST", body: JSON.stringify({ text }),
     });
+  }
+
+  // 2.0 A13/A14/A15: model config, context preview, candidate drafts.
+  getModelConfig(): Promise<ModelConfigView> {
+    return this.request("/api/v1/model/config");
+  }
+
+  saveModelConfig(payload: ModelConfigInput): Promise<ModelConfigView> {
+    return this.request("/api/v1/model/config", {
+      method: "PUT", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  checkModelConnection(): Promise<ConnectionCheckResult> {
+    return this.request("/api/v1/model/check", { method: "POST" }, true);
+  }
+
+  getDraftContextPreview(projectId: string, chapterId: string): Promise<ContextPreview> {
+    return this.request(`/api/v1/projects/${projectId}/draft/context-preview?chapterId=${encodeURIComponent(chapterId)}`);
+  }
+
+  generateDraft(projectId: string, payload: DraftGenerateInput): Promise<DraftGenerateResult> {
+    return this.request(`/api/v1/projects/${projectId}/draft/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
   }
 
   private async request<T>(path: string, init: RequestInit = {}, write = false): Promise<T> {

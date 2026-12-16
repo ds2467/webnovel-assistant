@@ -402,6 +402,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-style-samples header { @apply flex items-center justify-between gap-2 text-[11px]; }
   .s1-style-samples header span { @apply text-[10px] text-muted; }
   .s1-style-samples pre { @apply mt-1 whitespace-pre-wrap break-words font-manuscript text-[11px] leading-5 text-ink/75; }
+  /* 2.0 A11 candidate draft */
+  .s1-config-box { @apply space-y-3 rounded border border-line/70 bg-white/40 p-4; }
+  .s1-config-box label, .s1-section > label { @apply block space-y-1 text-[11px] text-muted; }
+  .s1-context-list { @apply max-h-56 space-y-2 overflow-y-auto rounded border border-line/70 bg-white/40 p-3; }
+  .s1-context-block { @apply rounded border border-line/60 px-3 py-2; }
+  .s1-context-block summary { @apply cursor-pointer text-[11px] font-medium text-ink; }
+  .s1-context-block p { @apply mt-2 whitespace-pre-wrap break-words text-[11px] leading-5 text-muted; }
+  .s1-consent { @apply flex items-center gap-2 rounded border border-accent/25 bg-accent/5 px-3 py-2 text-xs text-ink; }
+  .s1-consent input { @apply h-4 w-4; }
+  .s1-error { @apply rounded border border-[#a35656]/40 bg-[#a35656]/5 px-3 py-2 text-xs text-[#8b4545]; }
+  .s1-warn { @apply rounded border border-[#b0843c]/40 bg-[#b0843c]/5 px-3 py-2 text-xs text-[#8a6428]; }
+  .s1-result { @apply space-y-3 rounded border border-[#6e8973]/30 bg-[#6e8973]/5 p-4; }
+  .s1-draft-text { @apply max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded bg-white/60 p-3 font-manuscript text-sm leading-7 text-ink; }
   .s1-filter-result { @apply space-y-2 border-t border-line/70 pt-3; }
   .s1-compare-controls { @apply grid grid-cols-[1fr_1fr_auto] items-end gap-2; }
   .s1-compare-controls label > span { @apply mb-1 block text-[10px] text-muted; }

@@ -66,9 +66,17 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
     generateChapterSummary: vi.fn().mockResolvedValue({ item: summary.item, stale: false, candidate: null }),
     listForeshadows: vi.fn().mockResolvedValue([]),
     createForeshadow: vi.fn().mockResolvedValue(foreshadow),
-    checkConsistency: vi.fn().mockResolvedValue(report),
-    compareVersions: vi.fn().mockResolvedValue(comparison),
-    ...overrides,
+  checkConsistency: vi.fn().mockResolvedValue(report),
+  compareVersions: vi.fn().mockResolvedValue(comparison),
+  getModelConfig: vi.fn().mockResolvedValue({
+    provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
+    keyConfigured: false, keyLabel: "",
+    stats: { calls: 0, failedCalls: 0, totalTokens: 0, estimatedCostCny: 0, lastErrorCode: "" },
+  }),
+  getDraftContextPreview: vi.fn().mockResolvedValue({
+    blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false, styleSourceHash: "a".repeat(64),
+  }),
+  ...overrides,
   } as unknown as WorkbenchApi;
 }
 
@@ -171,6 +179,14 @@ it("test_素材归属右栏_弹窗内不出现素材页签", () => {
   mount(fakeApi());
   expect(screen.queryByRole("tab", { name: "素材" })).not.toBeInTheDocument();
   expect(ALL_TABS).not.toContain("materials");
+});
+
+it("test_草稿页签_挂载候选草稿工作面", async () => {
+  const api = fakeApi();
+  mount(api);
+  await userEvent.click(screen.getByRole("tab", { name: "草稿" }));
+  expect(screen.getByRole("heading", { name: /候选草稿 · 雨夜/ })).toBeInTheDocument();
+  expect(screen.getByLabelText("确认发送上下文")).toBeInTheDocument();
 });
 
 it("test_风格页签_挂载本地风格档案工作面", async () => {

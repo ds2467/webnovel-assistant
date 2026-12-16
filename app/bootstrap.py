@@ -7,8 +7,11 @@ import secrets
 from fastapi import FastAPI
 
 from app.api import register_error_handlers, register_routes
+from app.llm_credentials import CredentialStore
+from app.llm_gateway import ModelGateway
 from app.logging_config import configure_logging
 from app.use_cases.candidates import CandidateService
+from app.use_cases.draft import DraftService
 from app.use_cases.chapters import ChapterService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
@@ -57,6 +60,14 @@ def create_app(
         app.state.chapter_service, app.state.version_service
     )
     app.state.style_profile_service = StyleProfileService()
+    # 2.0 model path: credentials live in LOCALAPPDATA, never in a project root.
+    app.state.credential_store = CredentialStore()
+    app.state.model_gateway = ModelGateway(app.state.credential_store)
+    app.state.draft_service = DraftService(
+        app.state.model_gateway,
+        app.state.candidate_service,
+        app.state.style_profile_service,
+    )
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,

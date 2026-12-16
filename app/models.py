@@ -1396,3 +1396,88 @@ class FilterPreviewResult(ContractModel):
     text_length: int = Field(ge=0)
     hit_count: int = Field(ge=0)
     hits: list[BannedHit] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# 2.0 A13/A14/A15: model gateway configuration, context assembly and budget.
+# The API key is NEVER a field in any of these contracts; only non-secret
+# settings and masked labels cross the HTTP boundary.
+# ---------------------------------------------------------------------------
+
+class ModelConfigSaveRequest(ContractModel):
+    provider: str = Field(min_length=1, max_length=40)
+    baseUrl: str = Field(min_length=1, max_length=500)
+    model: str = Field(min_length=1, max_length=120)
+    apiKey: str = Field(default="", max_length=512)
+
+
+class ModelConfigView(ContractModel):
+    provider: str
+    baseUrl: str
+    model: str
+    keyConfigured: bool
+    keyLabel: str
+    stats: dict = Field(default_factory=dict)
+
+
+class ConnectionCheckResult(ContractModel):
+    ok: bool
+    latencyMs: int = 0
+    model: str = ""
+    code: str = ""
+    message: str = ""
+
+
+# A14 context assembly: what would be sent to the provider, shown before any
+# generation so the author can exercise the privacy boundary. No secret here.
+class ContextBlock(ContractModel):
+    key: str
+    label: str
+    text: str
+    chars: int = Field(ge=0)
+
+
+class ContextPreview(ContractModel):
+    blocks: list[ContextBlock] = Field(default_factory=list)
+    totalChars: int = Field(ge=0)
+    estimatedPromptTokens: int = Field(ge=0)
+    containsManuscript: bool = False
+    styleSourceHash: str = ""
+
+
+# A11 draft generation request: a bounded, explicit instruction. The body is
+# assembled from the library by the service, not pasted wholesale by the client.
+class DraftGenerateRequest(ContractModel):
+    chapterId: str = Field(pattern=r"^c-[0-9]+$")
+    instruction: str = Field(default="", max_length=500)
+    maxChars: int = Field(default=1200, ge=200, le=4000)
+    temperature: float = Field(default=0.8, ge=0, le=2)
+    # Privacy gate: generation is opt-in per call; server refuses if false.
+    consentSendContext: bool = False
+
+    @model_validator(mode="after")
+    def validate_instruction(self):
+        if self.instruction and not self.instruction.strip():
+            raise ValueError("Instruction must not be blank")
+        return self
+
+
+class BannedHitView(ContractModel):
+    term: str
+    excerpt: str
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+
+
+class DraftGenerateResult(ContractModel):
+    candidateId: str
+    chapterId: str
+    text: str
+    filteredHits: list[BannedHitView] = Field(default_factory=list)
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    contextPreview: ContextPreview
+    readinessLevel: str
+    note: str = ""

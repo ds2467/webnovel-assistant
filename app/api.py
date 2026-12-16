@@ -24,6 +24,10 @@ from app.models import (
     CandidateAdoptRequest,
     CandidateCreateRequest,
     CandidateRollbackRequest,
+    ConnectionCheckResult,
+    DraftGenerateRequest,
+    ModelConfigSaveRequest,
+    ModelConfigView,
     ChapterCardUpsertRequest,
     ChapterCreateRequest,
     ChapterDeleteRequest,
@@ -658,6 +662,68 @@ def register_routes(app: FastAPI) -> None:
         context = project_context(request, project_id, write=True)
         result = request.app.state.style_profile_service.update_targets(
             context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    # --- 2.0 A13/A14/A15: model gateway, context preview, candidate drafts ---
+
+    @app.get("/api/v1/model/config")
+    def get_model_config(request: Request):
+        """Non-secret settings + masked key label + in-process cost stats."""
+
+        require_startup_token(request)
+        return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
+
+    @app.put("/api/v1/model/config")
+    def save_model_config(payload: ModelConfigSaveRequest, request: Request):
+        """Persist provider settings and optionally rotate the key.
+
+        The key is written only to LOCALAPPDATA and is never echoed back; the
+        response is the same masked view used by GET.
+        """
+
+        require_write(request)
+        from app.llm_credentials import ModelConfig
+        config = ModelConfig.normalize(payload.provider, payload.baseUrl, payload.model)
+        store = request.app.state.credential_store
+        if payload.apiKey:
+            store.save(payload.apiKey, config)
+        elif store.has_key():
+            store.save_config(config)
+        else:
+            raise WorkbenchError("MODEL_KEY_REQUIRED", "首次配置需要填写 API Key", 400)
+        return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
+
+    @app.post("/api/v1/model/check")
+    def check_model(request: Request):
+        """Bounded connectivity probe; no key or prompt text in the response."""
+
+        require_startup_token(request)
+        result = request.app.state.model_gateway.check_connection()
+        return success(ConnectionCheckResult(**result))
+
+    @app.get("/api/v1/projects/{project_id}/draft/context-preview")
+    def draft_context_preview(
+        project_id: str, request: Request, chapter_id: str = Query(..., alias="chapterId")
+    ):
+        """Show exactly what would be sent for a chapter, before any consent."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.draft_service.preview(context, chapter_id))
+
+    @app.post("/api/v1/projects/{project_id}/draft/generate")
+    def draft_generate(project_id: str, payload: DraftGenerateRequest, request: Request):
+        """Generate a filtered AI candidate; consent is mandatory per call."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.draft_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=draft_generate project_id=%s chapter_id=%s model=%s tokens=%d",
+            context.project_id, payload.chapterId, result.model, result.totalTokens,
         )
         return success(result)
 
