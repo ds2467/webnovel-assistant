@@ -1697,3 +1697,24 @@ class DeflavorGenerateResult(ContractModel):
     note: str = ""
     original_chars: int = Field(default=0, ge=0)
     rewritten_chars: int = Field(default=0, ge=0)
+
+
+# ---------------------------------------------------------------------------
+# Studio framework: TXT-only book import into a newly opened work.
+# ---------------------------------------------------------------------------
+
+TXT_IMPORT_MAX_CHARS = 2_000_000
+
+
+class TxtImportRequest(ContractModel):
+    """Plain-text manuscript read by the client; the server only stores chapters."""
+
+    filename: str = Field(min_length=1, max_length=260)
+    content: str = Field(min_length=1, max_length=TXT_IMPORT_MAX_CHARS)
+
+
+class TxtImportResult(ContractModel):
+    volume: str
+    chapter_count: int = Field(ge=0)
+    total_words: int = Field(ge=0)
+    chapters: list[ChapterMetadata] = Field(default_factory=list)

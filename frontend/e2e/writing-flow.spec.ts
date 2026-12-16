@@ -20,13 +20,16 @@ async function installShell(page: Page, directoryQueue: string[]) {
   await page.goto("/workbench.html");
 }
 
-/** Open a new project through the real project and session APIs. */
+/** Open a new project through the works library dialog and the real APIs. */
 async function openProject(page: Page, name: string) {
-  await page.getByLabel("作品名称").fill(name);
-  await page.getByRole("button", { name: /选择本地文件夹/ }).click();
+  await page.getByRole("button", { name: /新建作品/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "新建作品" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("作品名称").fill(name);
+  await dialog.getByRole("button", { name: /选择本地文件夹/ }).click();
   const opening = page.waitForResponse((response) =>
     response.url().endsWith("/api/v1/projects") && response.request().method() === "POST");
-  await page.getByRole("button", { name: /进入工作台/ }).click();
+  await dialog.getByRole("button", { name: /进入工作台/ }).click();
   const opened = await opening;
   expect(opened.status(), await opened.text()).toBe(201);
   await expect(page.getByRole("button", { name: "新建章节" })).toBeVisible();

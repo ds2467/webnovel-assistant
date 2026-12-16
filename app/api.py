@@ -72,6 +72,7 @@ from app.models import (
     SummaryCandidateAdoptionRequest,
     SummaryGenerateRequest,
     SummaryManualUpdateRequest,
+    TxtImportRequest,
     WorkbenchError,
 )
 
@@ -843,6 +844,21 @@ def register_routes(app: FastAPI) -> None:
             context.project_id, payload.chapterId, result.model, result.totalTokens,
         )
         return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/imports/txt", status_code=201)
+    def import_txt(project_id: str, payload: TxtImportRequest, request: Request):
+        """Split a plain-text book into chapters and persist them (TXT only)."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.txt_import_service.import_txt(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=import_txt project_id=%s chapters=%d words=%d",
+            context.project_id, result.chapter_count, result.total_words,
+        )
+        return success(result, 201)
 
     @app.post("/api/v1/projects/{project_id}/exports", status_code=201)
     def export_chapters(project_id: str, payload: ExportRequest, request: Request):

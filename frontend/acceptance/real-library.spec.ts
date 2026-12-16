@@ -30,11 +30,19 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   page.on("pageerror", (error) => errors.push(String(error)));
 
   await installShell(page, copy);
-  await page.getByLabel("作品名称").fill("真书库验收");
-  await page.getByRole("button", { name: /选择本地文件夹/ }).click();
+
+  // 新框架：启动落在「作品」库，左侧只保留 作品 / 创意 / 提示词 / 知识卡 四个模块。
+  const modules = page.getByRole("navigation", { name: "功能模块" });
+  await expect(modules.getByRole("button")).toHaveText(["作品", "创意", "提示词", "知识卡"]);
+  await expect(modules.getByRole("button", { name: "作品" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: /新建作品/ }).first().click();
+  const newWork = page.getByRole("dialog", { name: "新建作品" });
+  await expect(newWork).toBeVisible();
+  await newWork.getByLabel("作品名称").fill("真书库验收");
+  await newWork.getByRole("button", { name: /选择本地文件夹/ }).click();
   const opening = page.waitForResponse((response) =>
     response.url().endsWith("/api/v1/projects") && response.request().method() === "POST");
-  await page.getByRole("button", { name: /进入工作台/ }).click();
+  await newWork.getByRole("button", { name: /进入工作台/ }).click();
   expect([200, 201]).toContain((await opening).status());
   await expect(page.getByRole("button", { name: "新建章节" })).toBeVisible();
 
@@ -47,6 +55,22 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   const editor = page.getByLabel("章节正文");
   await expect(editor).toHaveValue(/今天从这里开始/);
   await expect(page.locator(".editor-heading .title-wordcount strong")).toHaveText("7");
+
+  // 功能分层：切去创意 / 提示词 / 知识卡再回作品库，点「继续写作」回到正文且选章不丢。
+  await modules.getByRole("button", { name: "创意" }).click();
+  await expect(page.getByRole("heading", { name: "创意", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^大纲/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^脑洞/ })).toBeDisabled();
+  await modules.getByRole("button", { name: "提示词" }).click();
+  await expect(page.getByRole("heading", { name: "提示词", exact: true })).toBeVisible();
+  await modules.getByRole("button", { name: "知识卡" }).click();
+  await expect(page.getByRole("heading", { name: "知识卡", exact: true })).toBeVisible();
+  await modules.getByRole("button", { name: "作品" }).click();
+  await expect(page.getByRole("heading", { name: "作品", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /导入 TXT/ }).first()).toBeVisible();
+  // 书库副本自带 project.json，打开后沿用书库原名（未必等于此处填写的名称），故按按钮前缀定位。
+  await page.getByRole("button", { name: /^继续写作 · / }).click();
+  await expect(page.getByLabel("章节正文")).toHaveValue(/今天从这里开始/);
 
   await page.getByLabel("检索关键词").fill("老乡鸡");
   await page.getByLabel("检索关键词").press("Enter");

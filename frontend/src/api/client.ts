@@ -71,6 +71,8 @@ import type {
   ReviewResult,
   StyleProfileView,
   StyleSampleInput,
+  TxtImportInput,
+  TxtImportResult,
   VersionComparison,
 } from "../types";
 
@@ -770,6 +772,15 @@ export class WorkbenchApi {
   generateReview(projectId: string, payload: ReviewGenerateInput): Promise<ReviewResult> {
     return this.request(`/api/v1/projects/${projectId}/review/generate`, {
       method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  // Studio framework: import a plain-text book as chapters (TXT only).
+  importTxt(projectId: string, payload: TxtImportInput): Promise<TxtImportResult> {
+    return this.request(`/api/v1/projects/${projectId}/imports/txt`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(payload),
     }, true);
   }

@@ -28,6 +28,7 @@ from app.use_cases.settings import SettingService
 from app.use_cases.style_profile import StyleProfileService
 from app.use_cases.summaries import SummaryService
 from app.use_cases.transfers import TransferService
+from app.use_cases.txt_import import TxtImportService
 from app.use_cases.versions import VersionService
 from app.use_cases.workspace import WorkspaceService
 from app.ui import register_ui
@@ -89,6 +90,7 @@ def create_app(
         app.state.style_profile_service,
     )
     app.state.transfer_service = TransferService(app.state.project_service)
+    app.state.txt_import_service = TxtImportService()
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,
         app.state.chapter_service,

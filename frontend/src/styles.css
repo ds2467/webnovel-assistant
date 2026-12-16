@@ -506,6 +506,98 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .cost-ledger-list { @apply max-h-32 space-y-1 overflow-y-auto; }
   .cost-ledger-list li { @apply flex items-center justify-between gap-2 rounded px-1 text-[10px] leading-4 text-muted; }
   .cost-ledger-list li span:last-child { @apply whitespace-nowrap text-right; }
+
+  /* ---------- 工作室外壳：作品 / 创意 / 提示词 / 知识卡 四模块分层 ---------- */
+  .studio-layout { @apply flex h-screen overflow-hidden bg-canvas text-ink; }
+  /* 顶部不重复放品牌：抬头留给各页顶栏，导航项从顶栏下方开始 */
+  .module-nav { @apply flex w-[92px] shrink-0 flex-col items-center gap-1 border-r border-line bg-sidebar pb-4 pt-[76px]; }
+  .module-nav-item { @apply relative flex w-[76px] flex-col items-center gap-1.5 rounded-lg px-2 py-2.5 text-[11px] tracking-wide text-muted transition hover:bg-black/[0.035] hover:text-ink; }
+  .module-nav-item svg { @apply h-5 w-5; }
+  .module-nav-item.is-active { @apply bg-paper text-accent shadow-sm ring-1 ring-line/70 hover:bg-paper hover:text-accent; }
+  .module-nav-item.is-active::before { content: ""; @apply absolute -left-2 bottom-3 top-3 w-0.5 rounded-full bg-accent; }
+  .module-nav-note { @apply mt-auto text-[9px] tracking-[0.18em] text-muted/70; }
+  .studio-stage { @apply relative flex min-w-0 flex-1 flex-col overflow-hidden; }
+  .studio-view { @apply h-full; }
+  .module-page { @apply flex h-full min-h-0 flex-col; }
+  .module-scroll { @apply min-h-0 flex-1 overflow-y-auto; }
+  .module-body { @apply mx-auto w-full max-w-[1120px] px-8 py-8; }
+  .module-lead { @apply flex flex-wrap items-end justify-between gap-4; }
+  .module-lead h1 { @apply mt-2 font-manuscript text-[26px] font-medium tracking-wide text-ink; }
+  .module-lead p:not(.eyebrow) { @apply mt-2 max-w-2xl text-xs leading-6 text-muted; }
+  .module-actions { @apply flex flex-wrap items-center gap-2; }
+  .module-actions .primary-button, .module-actions .secondary-button { @apply h-9 gap-1.5 px-3.5 text-xs; }
+  .module-actions .primary-button svg, .module-actions .secondary-button svg { @apply h-4 w-4; }
+  .module-footnote { @apply mt-6 text-[11px] leading-5 text-muted/80; }
+  .module-back { @apply text-xs text-muted transition hover:text-accent; }
+
+  /* 作品：作品卡片网格、新建作品卡与空态 */
+  .works-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3; }
+  .work-card { @apply flex min-h-[168px] flex-col rounded-xl border border-line bg-paper p-5 text-left shadow-sm transition; }
+  .work-card.is-current { @apply border-accent/50 ring-1 ring-accent/20; }
+  .work-card-new { @apply items-center justify-center gap-2 border-dashed bg-paper/50 text-muted transition hover:border-accent/50 hover:text-accent; }
+  .work-card-new-icon { @apply flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink transition; }
+  .work-card-new-icon svg { @apply h-5 w-5; }
+  .work-card-new strong { @apply text-xs font-medium text-ink; }
+  .work-card-new small { @apply text-[10px]; }
+  .work-card-head { @apply flex items-start justify-between gap-3; }
+  .work-card-head h3 { @apply min-w-0 truncate font-manuscript text-lg font-medium text-ink; }
+  .work-card-badge { @apply shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] text-accent; }
+  .work-card-meta { @apply mt-1.5 flex items-center gap-1.5 text-[10px] tracking-wide text-muted; }
+  .work-card-path { @apply mt-3 truncate font-mono text-[10px] text-muted/80; }
+  .work-card-actions { @apply mt-auto flex items-center justify-between gap-3 border-t border-line/70 pt-3; }
+  .work-card-actions span { @apply text-[10px] text-muted; }
+  .work-card-actions button { @apply shrink-0 text-xs font-medium text-accent transition hover:text-ink disabled:opacity-40; }
+  .works-empty { @apply mt-6 flex flex-col items-center rounded-xl border border-dashed border-line bg-paper/60 px-6 py-14 text-center; }
+  .works-empty-icon { @apply flex h-12 w-12 items-center justify-center rounded-full border border-line text-accent; }
+  .works-empty-icon svg { @apply h-5 w-5; }
+  .works-empty h2 { @apply mt-4 font-manuscript text-xl font-medium text-ink; }
+  .works-empty p { @apply mt-2 max-w-sm text-xs leading-6 text-muted; }
+  .txt-file-input { @apply mt-2 block w-full text-[11px] text-muted file:mr-3 file:rounded-md file:border file:border-line file:bg-paper file:px-3 file:py-1.5 file:text-[11px] file:text-ink; }
+  .import-file-note { @apply flex items-center gap-1.5 rounded-md border border-[#6e8973]/40 bg-[#6e8973]/10 px-3 py-2 text-[11px] text-[#415a46]; }
+
+  /* 创意：工具卡片网格 + 细纲工作面容器 */
+  .creative-gate { @apply mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/25 bg-accent/[0.05] px-4 py-3 text-xs leading-5 text-ink; }
+  .creative-gate .secondary-button { @apply h-8 px-3 text-[11px]; }
+  .tools-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4; }
+  .tool-card { @apply relative flex flex-col items-start gap-2 rounded-xl border border-line bg-paper p-5 text-left shadow-sm transition hover:border-accent/50 hover:shadow disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none disabled:hover:border-line; }
+  .tool-card-icon { @apply flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent; }
+  .tool-card-icon svg { @apply h-5 w-5; }
+  .tool-card strong { @apply text-sm font-medium text-ink; }
+  .tool-card p { @apply text-[11px] leading-5 text-muted; }
+  .tool-card.is-soon { @apply border-dashed bg-paper/50; }
+  .tool-card-badge { @apply absolute right-4 top-4 rounded-full bg-ink/[0.06] px-2 py-0.5 text-[10px] not-italic text-muted; }
+  .creative-tool-panel { @apply mt-5 max-w-[600px] space-y-4 rounded-xl border border-line bg-paper p-5 shadow-sm; }
+
+  /* 提示词 / 知识卡：左侧列表 + 右侧编辑，以及卡片网格 */
+  .library-split { @apply mt-6 grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]; }
+  .library-list { @apply flex max-h-[62vh] min-h-[320px] flex-col rounded-xl border border-line bg-paper p-3 shadow-sm; }
+  .library-search { @apply h-9 w-full rounded-md border border-line bg-white/60 px-3 text-xs text-ink outline-none transition focus:border-accent; }
+  .library-list ul { @apply mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto; }
+  .library-item { @apply flex w-full flex-col gap-0.5 rounded-lg px-3 py-2.5 text-left transition hover:bg-black/[0.035]; }
+  .library-item.is-active { @apply bg-accent/[0.08] ring-1 ring-inset ring-accent/25; }
+  .library-item strong { @apply truncate text-xs font-medium text-ink; }
+  .library-item small { @apply text-[10px] text-muted; }
+  .library-empty-list { @apply px-2 py-6 text-center text-[11px] text-muted; }
+  .library-editor { @apply min-h-[320px] rounded-xl border border-line bg-paper p-5 shadow-sm; }
+  .library-textarea { @apply mt-2 block w-full resize-y rounded-md border border-line bg-white/60 px-3 py-2 text-xs leading-6 text-ink outline-none transition placeholder:text-muted/60 focus:border-accent; }
+  .library-actions { @apply flex items-center gap-2; }
+  .library-actions .primary-button, .library-actions .secondary-button { @apply h-9 shrink-0 whitespace-nowrap px-3.5 text-xs; }
+  .library-actions .primary-button svg, .library-actions .secondary-button svg { @apply h-4 w-4; }
+  .library-danger { @apply text-accent hover:border-accent/50; }
+  .library-status { @apply text-[11px] text-[#6e8973]; }
+  .library-placeholder { @apply flex min-h-[200px] items-center justify-center text-center text-xs leading-6 text-muted; }
+  .module-search { @apply w-44; }
+  .cards-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3; }
+  .knowledge-card { @apply flex min-h-[180px] flex-col rounded-xl border border-line bg-paper p-5 shadow-sm transition hover:border-accent/35; }
+  .knowledge-card header { @apply flex items-center justify-between gap-2; }
+  .knowledge-tag { @apply rounded-full bg-accent/10 px-2 py-0.5 text-[10px] text-accent; }
+  .knowledge-date { @apply font-mono text-[10px] text-muted/70; }
+  .knowledge-card h3 { @apply mt-3 font-manuscript text-lg font-medium text-ink; }
+  .knowledge-card p { @apply mt-2 max-h-24 overflow-hidden whitespace-pre-wrap break-words text-[11px] leading-5 text-muted; }
+  .knowledge-card footer { @apply mt-auto flex items-center justify-end gap-3 border-t border-line/70 pt-3; }
+  .knowledge-card footer button { @apply flex items-center gap-1 text-[11px] text-muted transition hover:text-ink; }
+  .knowledge-card footer button svg { @apply h-3.5 w-3.5; }
+  .knowledge-card footer button.is-danger:hover { @apply text-accent; }
 }
 
 @media (max-width: 1100px) {

@@ -896,3 +896,16 @@ export interface DeflavorGenerateResult {
   originalChars: number;
   rewrittenChars: number;
 }
+
+// Studio framework: TXT-only book import.
+export interface TxtImportInput {
+  filename: string;
+  content: string;
+}
+
+export interface TxtImportResult {
+  volume: string;
+  chapterCount: number;
+  totalWords: number;
+  chapters: ChapterMetadata[];
+}
