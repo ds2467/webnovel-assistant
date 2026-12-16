@@ -35,6 +35,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
+  const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
   const [maxChars, setMaxChars] = useState(1200);
   const [consent, setConsent] = useState(false);
@@ -73,6 +74,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
       setError(messageOf(err, "草稿生成失败，请检查模型配置后重试。"));
     } finally {
       setBusy(false);
+      setLedgerNonce((n) => n + 1);
     }
   };
 
@@ -89,7 +91,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
         </button>
       </div>
 
-      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} />}
+      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
         <p className="s1-hint">以下内容会发送给模型；正文原稿不会外发。你也可以在「风格」页签补充风格样本与禁用词。</p>

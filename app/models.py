@@ -1559,3 +1559,141 @@ class ReviewResult(ContractModel):
     estimatedCostCny: float = Field(default=0, ge=0)
     contextPreview: ContextPreview
     note: str = ""
+
+
+# ---------------------------------------------------------------------------
+# 2.0 A15 (persistent): per-project cost ledger kept at 12-索引/成本台账.json.
+# Records call metadata only — never prompt text, manuscript, or credentials.
+# ---------------------------------------------------------------------------
+
+COST_LEDGER_MAX_ENTRIES = 200
+CostLedgerOperation = Literal["draft", "continue", "review", "outline", "deflavor"]
+
+
+class CostLedgerEntry(ContractModel):
+    """One gateway call outcome; metadata only, no prompt or prose content."""
+
+    entry_id: str = Field(pattern=r"^ce-[0-9a-f]{12}$")
+    timestamp: datetime
+    operation: CostLedgerOperation
+    chapter_id: str | None = Field(default=None, pattern=r"^c-[0-9]+$")
+    model: str = ""
+    ok: bool = True
+    error_code: str = ""
+    prompt_tokens: int = Field(default=0, ge=0)
+    completion_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    latency_ms: int = Field(default=0, ge=0)
+    usage_reported: bool = True
+    attempts: int = Field(default=1, ge=1)
+
+
+class CostOperationTotals(ContractModel):
+    calls: int = Field(default=0, ge=0)
+    failed_calls: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+
+
+class CostLedgerTotals(ContractModel):
+    """All-time totals across retained and dropped entries alike."""
+
+    calls: int = Field(default=0, ge=0)
+    failed_calls: int = Field(default=0, ge=0)
+    prompt_tokens: int = Field(default=0, ge=0)
+    completion_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    last_error_code: str = ""
+    by_operation: dict[str, CostOperationTotals] = Field(default_factory=dict)
+
+
+class CostLedgerDocument(ContractModel):
+    """Sole authority at 12-索引/成本台账.json."""
+
+    entries: list[CostLedgerEntry] = Field(default_factory=list)
+    totals: CostLedgerTotals = Field(default_factory=CostLedgerTotals)
+    dropped_entries: int = Field(default=0, ge=0)
+    updated_at: datetime | None = None
+
+
+class CostLedgerView(ContractModel):
+    """API view: all-time totals + newest-first retained entries."""
+
+    totals: CostLedgerTotals
+    entries: list[CostLedgerEntry] = Field(default_factory=list)
+    dropped_entries: int = Field(default=0, ge=0)
+    max_entries: int = Field(ge=0)
+    updated_at: datetime | None = None
+
+
+# ---------------------------------------------------------------------------
+# 2.0 right-rail extension: AI detailed outline (advisory only) and AI
+# de-flavor (rewrite stored only as an AI candidate; manuscript untouched).
+# ---------------------------------------------------------------------------
+
+OUTLINE_SCENE_MAX_BEATS = 8
+
+
+class OutlineGenerateRequest(ContractModel):
+    chapterId: str = Field(pattern=r"^c-[0-9]+$")
+    instruction: str = Field(default="", max_length=300)
+    sceneCount: int = Field(default=4, ge=2, le=8)
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    consentSendContext: bool = False
+
+    @model_validator(mode="after")
+    def validate_instruction(self):
+        if self.instruction and not self.instruction.strip():
+            raise ValueError("Instruction must not be blank")
+        return self
+
+
+class OutlineScene(ContractModel):
+    index: int = Field(ge=1)
+    title: str
+    purpose: str = ""
+    beats: list[str] = Field(default_factory=list)
+    conflict: str = ""
+    turn: str = ""
+
+
+class OutlineResult(ContractModel):
+    """Advisory outline; never writes the manuscript, card, or candidates."""
+
+    chapterId: str
+    scenes: list[OutlineScene] = Field(default_factory=list)
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    contextPreview: ContextPreview
+    note: str = ""
+
+
+class DeflavorGenerateRequest(ContractModel):
+    chapterId: str = Field(pattern=r"^c-[0-9]+$")
+    instruction: str = Field(default="", max_length=300)
+    consentSendContext: bool = False
+
+    @model_validator(mode="after")
+    def validate_instruction(self):
+        if self.instruction and not self.instruction.strip():
+            raise ValueError("Instruction must not be blank")
+        return self
+
+
+class DeflavorGenerateResult(ContractModel):
+    candidateId: str
+    chapterId: str
+    text: str
+    filteredHits: list[BannedHitView] = Field(default_factory=list)
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    contextPreview: ContextPreview
+    note: str = ""
+    original_chars: int = Field(default=0, ge=0)
+    rewritten_chars: int = Field(default=0, ge=0)

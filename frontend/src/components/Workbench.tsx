@@ -63,6 +63,8 @@ export function Workbench({
       ...(RELEASE_SCOPE.tools.materials ? ["materials" as const] : []),
       ...(RELEASE_SCOPE.tools.continue ? ["continue" as const] : []),
       ...(RELEASE_SCOPE.tools.review ? ["review" as const] : []),
+      ...(RELEASE_SCOPE.tools.outline ? ["outline" as const] : []),
+      ...(RELEASE_SCOPE.tools.deflavor ? ["deflavor" as const] : []),
       ...(RELEASE_SCOPE.tools.draft ? ["draft" as const] : []),
     ]),
     [],

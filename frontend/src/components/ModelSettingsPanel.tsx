@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { ConnectionCheckResult, ModelConfigView } from "../types";
+import { CostLedgerSummary } from "./CostLedgerSummary";
 
 interface ModelSettingsPanelProps {
   api: WorkbenchApi;
   readOnly: boolean;
   config: ModelConfigView | null;
   onConfigChange: (config: ModelConfigView) => void;
+  /** Project for the persistent A15 cost ledger summary. */
+  projectId?: string;
+  /** Bump to refetch the ledger after a generation call. */
+  ledgerRefresh?: unknown;
 }
 
 /**
@@ -14,7 +19,9 @@ interface ModelSettingsPanelProps {
  * continuation, review). It is a technical switch, not a model marketplace:
  * one OpenAI-compatible endpoint + masked key label; the key is write-only.
  */
-export function ModelSettingsPanel({ api, readOnly, config, onConfigChange }: ModelSettingsPanelProps) {
+export function ModelSettingsPanel({
+  api, readOnly, config, onConfigChange, projectId, ledgerRefresh,
+}: ModelSettingsPanelProps) {
   const [baseUrl, setBaseUrl] = useState(config?.baseUrl ?? "");
   const [model, setModel] = useState(config?.model ?? "");
   const [apiKey, setApiKey] = useState("");
@@ -82,6 +89,7 @@ export function ModelSettingsPanel({ api, readOnly, config, onConfigChange }: Mo
       </div>
       {checkResult && <p className="s1-hint">{checkResult.ok ? `连接正常（${checkResult.latencyMs}ms）` : `${checkResult.message}`}</p>}
       {error && <p className="s1-error" role="alert">{error}</p>}
+      <CostLedgerSummary projectId={projectId} api={api} refreshKey={ledgerRefresh} />
     </div>
   );
 }

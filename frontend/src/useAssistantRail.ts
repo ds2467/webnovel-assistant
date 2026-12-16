@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * 右栏助手槽的四个并存页签：查（检索）、续写、审查、AI 助手（候选草稿）。
+ * 右栏助手槽的六个并存页签：查（检索）、续写、审查、细纲、去味、AI 助手（候选草稿）。
  * 与 scope 的 ToolKey 对应，用固定顺序表达「并存、可各自记忆」。
  */
-export type RailTab = "materials" | "continue" | "review" | "draft";
+export type RailTab = "materials" | "continue" | "review" | "outline" | "deflavor" | "draft";
 
-const TAB_ORDER: readonly RailTab[] = ["materials", "continue", "review", "draft"];
+const TAB_ORDER: readonly RailTab[] = ["materials", "continue", "review", "outline", "deflavor", "draft"];
 const MIN_WIDTH = 220;
 const MAX_WIDTH = 560;
 const DEFAULT_WIDTH = 292;
@@ -32,6 +32,8 @@ function initialWidths(): Record<RailTab, number> {
     materials: readStored("materials"),
     continue: readStored("continue"),
     review: readStored("review"),
+    outline: readStored("outline"),
+    deflavor: readStored("deflavor"),
     draft: readStored("draft"),
   };
 }

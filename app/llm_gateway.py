@@ -17,11 +17,13 @@ import logging
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 from app.llm_credentials import CredentialStore, ModelConfig
-from app.models import BusinessRuleError, WorkbenchError
+from app.models import BusinessRuleError, CostLedgerOperation, WorkbenchError
+from app.use_cases.cost_ledger import CostLedgerService
 
 logger = logging.getLogger("writing_workbench")
 
@@ -37,10 +39,22 @@ class LLMUnavailableError(WorkbenchError):
 
 
 @dataclass(frozen=True)
+class LLMCallContext:
+    """Which project/operation a billable call belongs to (for the A15 ledger)."""
+
+    root: Path
+    project_id: str
+    operation: CostLedgerOperation
+    chapter_id: str | None = None
+
+
+@dataclass(frozen=True)
 class LLMRequest:
     messages: list[dict]  # [{"role": "system"|"user", "content": str}]
     temperature: float = 0.8
     max_tokens: int = 2048
+    # Optional ledger tag: when present, the outcome is persisted per project.
+    call: LLMCallContext | None = None
 
 
 @dataclass
@@ -58,7 +72,7 @@ class LLMResponse:
 
 @dataclass
 class GatewayStats:
-    """In-process rolling counters for A15 cost ledger display (no persistence)."""
+    """In-process rolling counters; durable per-project totals live in A15."""
 
     calls: int = 0
     failed_calls: int = 0
@@ -109,6 +123,10 @@ def _default_transport(url: str, headers: dict, body: bytes, timeout: int) -> tu
         return exc.code, exc.read().decode("utf-8", "replace")
 
 
+def _elapsed_ms(started: float) -> int:
+    return max(0, int((time.monotonic() - started) * 1000))
+
+
 class ModelGateway:
     """Call the configured OpenAI-compatible chat endpoint with bounded retries."""
 
@@ -120,6 +138,7 @@ class ModelGateway:
         max_attempts: int = 3,
         backoff: float = 0.4,
         sleep: Callable[[float], None] = time.sleep,
+        ledger: CostLedgerService | None = None,
     ):
         self._credentials = credentials
         self._transport = transport or _default_transport
@@ -128,6 +147,7 @@ class ModelGateway:
         self._backoff = backoff
         self._sleep = sleep
         self.stats = GatewayStats()
+        self._ledger = ledger if ledger is not None else CostLedgerService()
 
     def config_view(self) -> dict:
         """Return non-secret settings plus a masked key fingerprint."""
@@ -193,12 +213,16 @@ class ModelGateway:
 
             if status == 200:
                 prompt_chars = sum(len(str(m.get("content", ""))) for m in request.messages)
-                response = self._parse_success(raw, config, started, attempt, prompt_chars)
-                self.stats.record(response)
+                try:
+                    response = self._parse_success(raw, config, started, attempt, prompt_chars)
+                except LLMUnavailableError as exc:
+                    self._record(request, None, exc.code, _elapsed_ms(started), config.model)
+                    raise
+                self._record(request, response, "", response.latency_ms, config.model)
                 return response
 
             if status in (401, 403):
-                self.stats.record(None, "E_LLM_AUTH")
+                self._record(request, None, "E_LLM_AUTH", _elapsed_ms(started), config.model)
                 raise LLMUnavailableError("E_LLM_AUTH", "模型密钥无效或无权限，请在设置中检查")
             if status == 429:
                 last_code = "E_LLM_QUOTA_EXCEEDED"
@@ -209,15 +233,48 @@ class ModelGateway:
                 self._maybe_backoff(attempt)
                 continue
             # 4xx other than auth/quota: bad request that retries won't fix.
-            self.stats.record(None, "E_LLM_BAD_REQUEST")
+            self._record(request, None, "E_LLM_BAD_REQUEST", _elapsed_ms(started), config.model)
             raise LLMUnavailableError("E_LLM_BAD_REQUEST", "模型请求被拒绝，请稍后重试")
 
-        self.stats.record(None, last_code)
+        self._record(request, None, last_code, _elapsed_ms(started), config.model)
         if last_code == "E_LLM_QUOTA_EXCEEDED":
             raise LLMUnavailableError(last_code, "模型额度不足或被限流，请稍后重试")
         if last_code == "E_LLM_TIMEOUT":
             raise LLMUnavailableError(last_code, "模型响应超时，已重试仍不可用")
         raise LLMUnavailableError(last_code, "模型服务暂不可用，已重试仍失败")
+
+    def _record(
+        self,
+        request: LLMRequest,
+        response: LLMResponse | None,
+        error_code: str,
+        latency_ms: int,
+        model: str,
+    ) -> None:
+        """Update in-process counters and persist the outcome to the A15 ledger."""
+
+        self.stats.record(response, error_code)
+        call = request.call
+        if call is None:
+            return
+        try:
+            self._ledger.record(
+                root=call.root,
+                operation=call.operation,
+                chapter_id=call.chapter_id,
+                model=(response.model if response is not None else model),
+                ok=response is not None,
+                error_code=error_code,
+                latency_ms=latency_ms,
+                prompt_tokens=response.prompt_tokens if response is not None else 0,
+                completion_tokens=response.completion_tokens if response is not None else 0,
+                total_tokens=response.total_tokens if response is not None else 0,
+                estimated_cost_cny=response.estimated_cost_cny if response is not None else 0.0,
+                usage_reported=response.usage_reported if response is not None else True,
+                attempts=response.attempts if response is not None else 1,
+            )
+        except Exception as exc:  # accounting is best-effort; the billed result stands
+            logger.warning("cost ledger record failed error=%s", type(exc).__name__)
 
     def _parse_success(
         self, raw: str, config: ModelConfig, started: float, attempt: int, prompt_chars: int
@@ -226,10 +283,8 @@ class ModelGateway:
             payload = json.loads(raw)
             text = payload["choices"][0]["message"]["content"]
         except (ValueError, KeyError, IndexError, TypeError) as exc:
-            self.stats.record(None, "E_LLM_BAD_RESPONSE")
             raise LLMUnavailableError("E_LLM_BAD_RESPONSE", "模型返回内容无法解析") from exc
         if not isinstance(text, str) or not text.strip():
-            self.stats.record(None, "E_LLM_EMPTY")
             raise LLMUnavailableError("E_LLM_EMPTY", "模型返回空内容")
 
         usage = payload.get("usage") if isinstance(payload, dict) else None
@@ -253,7 +308,7 @@ class ModelGateway:
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total,
-            latency_ms=int((time.monotonic() - started) * 1000),
+            latency_ms=_elapsed_ms(started),
             attempts=attempt,
             estimated_cost_cny=estimate_cost_cny(prompt_tokens, completion_tokens),
             usage_reported=usage_reported,

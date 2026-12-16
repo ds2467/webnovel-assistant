@@ -12,12 +12,15 @@ from app.llm_gateway import ModelGateway
 from app.logging_config import configure_logging
 from app.use_cases.candidates import CandidateService
 from app.use_cases.continuation import ContinueService
+from app.use_cases.cost_ledger import CostLedgerService
+from app.use_cases.deflavor import DeflavorService
 from app.use_cases.draft import DraftService
 from app.use_cases.review import ReviewService
 from app.use_cases.chapters import ChapterService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
 from app.use_cases.foreshadows import ForeshadowService
+from app.use_cases.outline_ai import OutlineAiService
 from app.use_cases.outlines import OutlineService
 from app.use_cases.projects import ProjectService
 from app.use_cases.search import SearchService
@@ -64,7 +67,10 @@ def create_app(
     app.state.style_profile_service = StyleProfileService()
     # 2.0 model path: credentials live in LOCALAPPDATA, never in a project root.
     app.state.credential_store = CredentialStore()
-    app.state.model_gateway = ModelGateway(app.state.credential_store)
+    app.state.cost_ledger_service = CostLedgerService()
+    app.state.model_gateway = ModelGateway(
+        app.state.credential_store, ledger=app.state.cost_ledger_service
+    )
     app.state.draft_service = DraftService(
         app.state.model_gateway,
         app.state.candidate_service,
@@ -76,6 +82,12 @@ def create_app(
         app.state.style_profile_service,
     )
     app.state.review_service = ReviewService(app.state.model_gateway)
+    app.state.outline_ai_service = OutlineAiService(app.state.model_gateway)
+    app.state.deflavor_service = DeflavorService(
+        app.state.model_gateway,
+        app.state.candidate_service,
+        app.state.style_profile_service,
+    )
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,

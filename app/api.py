@@ -26,9 +26,11 @@ from app.models import (
     CandidateRollbackRequest,
     ConnectionCheckResult,
     ContinueGenerateRequest,
+    DeflavorGenerateRequest,
     DraftGenerateRequest,
     ModelConfigSaveRequest,
     ModelConfigView,
+    OutlineGenerateRequest,
     ReviewGenerateRequest,
     ChapterCardUpsertRequest,
     ChapterCreateRequest,
@@ -779,6 +781,66 @@ def register_routes(app: FastAPI) -> None:
         logging.getLogger("writing_workbench").info(
             "audit operation=review_generate project_id=%s chapter_id=%s model=%s tokens=%d findings=%d",
             context.project_id, payload.chapterId, result.model, result.totalTokens, len(result.findings),
+        )
+        return success(result)
+
+    # --- 2.0 right-rail extension: AI detailed outline & AI de-flavor (去味) ---
+
+    @app.get("/api/v1/projects/{project_id}/cost-ledger")
+    def get_cost_ledger(project_id: str, request: Request):
+        """Persistent per-project A15 ledger: totals + newest-first metadata entries."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.cost_ledger_service.view(context))
+
+    @app.get("/api/v1/projects/{project_id}/outline-ai/context-preview")
+    def outline_ai_context_preview(
+        project_id: str, request: Request,
+        chapter_id: str = Query(..., alias="chapterId"),
+    ):
+        """Show the planning snapshot for a detailed outline (no chapter body)."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.outline_ai_service.preview(context, chapter_id))
+
+    @app.post("/api/v1/projects/{project_id}/outline-ai/generate")
+    def outline_ai_generate(project_id: str, payload: OutlineGenerateRequest, request: Request):
+        """Return an advisory scene plan; nothing is stored or rewritten."""
+
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.outline_ai_service.generate(context, payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=outline_ai_generate project_id=%s chapter_id=%s model=%s tokens=%d scenes=%d",
+            context.project_id, payload.chapterId, result.model, result.totalTokens, len(result.scenes),
+        )
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/deflavor/context-preview")
+    def deflavor_context_preview(
+        project_id: str, request: Request,
+        chapter_id: str = Query(..., alias="chapterId"),
+    ):
+        """Show exactly what de-flavoring would send, including the chapter body."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.deflavor_service.preview(context, chapter_id))
+
+    @app.post("/api/v1/projects/{project_id}/deflavor/generate")
+    def deflavor_generate(project_id: str, payload: DeflavorGenerateRequest, request: Request):
+        """Rewrite the chapter into an AI candidate; consent is mandatory per call."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.deflavor_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=deflavor_generate project_id=%s chapter_id=%s model=%s tokens=%d",
+            context.project_id, payload.chapterId, result.model, result.totalTokens,
         )
         return success(result)
 

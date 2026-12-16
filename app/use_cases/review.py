@@ -13,7 +13,7 @@ from app.domain.review import (
     build_review_messages,
     parse_review_findings,
 )
-from app.llm_gateway import LLMRequest, LLMUnavailableError, ModelGateway
+from app.llm_gateway import LLMCallContext, LLMRequest, LLMUnavailableError, ModelGateway
 from app.models import (
     BusinessRuleError,
     ContextPreview,
@@ -63,6 +63,10 @@ class ReviewService:
             messages=messages,
             temperature=0.2,
             max_tokens=1500,
+            call=LLMCallContext(
+                root=context.root, project_id=str(context.project_id),
+                operation="review", chapter_id=payload.chapterId,
+            ),
         ))
 
         try:

@@ -64,9 +64,11 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await assistants.getByRole("tab", { name: "查", exact: true }).click();
   await expect(page.getByLabel("检索关键词")).toHaveValue("老乡鸡");
 
-  // 2.0 右栏扩展：续写 / 审查页签同在右栏展开，不弹窗，并露出上下文预览。
+  // 2.0 右栏扩展：续写 / 审查 / 细纲 / 去味页签同在右栏展开，不弹窗，并露出上下文预览。
   await expect(assistants.getByRole("tab", { name: "续写" })).toBeVisible();
   await expect(assistants.getByRole("tab", { name: "审查" })).toBeVisible();
+  await expect(assistants.getByRole("tab", { name: "细纲" })).toBeVisible();
+  await expect(assistants.getByRole("tab", { name: "去味" })).toBeVisible();
   await assistants.getByRole("tab", { name: "续写" }).click();
   await expect(page.getByRole("heading", { name: /续写候选/ })).toBeVisible();
   await expect(page.getByLabel("续写上下文预览")).toBeVisible();
@@ -74,6 +76,18 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await assistants.getByRole("tab", { name: "审查" }).click();
   await expect(page.getByRole("heading", { name: /AI 审查/ })).toBeVisible();
   await expect(page.getByLabel("审查上下文预览")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await assistants.getByRole("tab", { name: "细纲" }).click();
+  const outlinePane = page.locator('section[aria-label="AI 细纲"]');
+  await expect(outlinePane.getByRole("heading", { name: /细纲 · / })).toBeVisible();
+  await expect(outlinePane.getByLabel("细纲上下文预览")).toBeVisible();
+  await expect(outlinePane.getByText(/包含正文原稿：否/)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await assistants.getByRole("tab", { name: "去味" }).click();
+  const deflavorPane = page.locator('section[aria-label="AI 去味"]');
+  await expect(deflavorPane.getByRole("heading", { name: /去味 · / })).toBeVisible();
+  await expect(deflavorPane.getByLabel("去味上下文预览")).toBeVisible();
+  await expect(deflavorPane.getByText(/包含本章正文：是/)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await assistants.getByRole("tab", { name: "查", exact: true }).click();
   await expect(page.getByLabel("检索关键词")).toHaveValue("老乡鸡");

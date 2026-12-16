@@ -31,6 +31,19 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
       blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
       styleSourceHash: "",
     }),
+    getOutlineAiContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "",
+    }),
+    getDeflavorContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "",
+    }),
+    getCostLedger: vi.fn().mockResolvedValue({
+      totals: { calls: 0, failedCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0,
+        estimatedCostCny: 0, lastErrorCode: "", byOperation: {} },
+      entries: [], droppedEntries: 0, maxEntries: 200, updatedAt: null,
+    }),
     ...overrides,
   } as unknown as WorkbenchApi;
 }
@@ -46,7 +59,7 @@ interface Harness {
 function renderRail(h: Harness = {}) {
   const tabs: readonly RailTab[] = h.withDraft === false
     ? ["materials"]
-    : ["materials", "continue", "review", "draft"];
+    : ["materials", "continue", "review", "outline", "deflavor", "draft"];
   const railTab = h.railTab ?? "materials";
   return render(<StatusSidebar
     status="clean" recoveryCount={0} recoveryChapters={0} recoveryBody="" message=""
@@ -65,16 +78,20 @@ function renderRail(h: Harness = {}) {
     onOpenExport={noop} />);
 }
 
-it("test_助手槽四页签_默认停在查且可切到续写审查AI助手", async () => {
+it("test_助手槽六页签_默认停在查且可切到续写审查细纲去味AI助手", async () => {
   const onRailTabChange = vi.fn();
   renderRail({ railTab: "materials", onRailTabChange });
   const tabs = screen.getAllByRole("tab");
-  expect(tabs.map((el) => el.textContent)).toEqual(["查", "续写", "审查", "AI 助手"]);
+  expect(tabs.map((el) => el.textContent)).toEqual(["查", "续写", "审查", "细纲", "去味", "AI 助手"]);
   expect(screen.getByRole("tab", { name: "查" })).toHaveAttribute("aria-selected", "true");
   await userEvent.click(screen.getByRole("tab", { name: "续写" }));
   expect(onRailTabChange).toHaveBeenCalledWith("continue");
   await userEvent.click(screen.getByRole("tab", { name: "审查" }));
   expect(onRailTabChange).toHaveBeenCalledWith("review");
+  await userEvent.click(screen.getByRole("tab", { name: "细纲" }));
+  expect(onRailTabChange).toHaveBeenCalledWith("outline");
+  await userEvent.click(screen.getByRole("tab", { name: "去味" }));
+  expect(onRailTabChange).toHaveBeenCalledWith("deflavor");
   await userEvent.click(screen.getByRole("tab", { name: "AI 助手" }));
   expect(onRailTabChange).toHaveBeenCalledWith("draft");
 });
@@ -111,5 +128,19 @@ it("test_审查页签_挂载 AI 审查工作面", async () => {
   renderRail({ railTab: "review" });
   expect(screen.getByRole("heading", { name: /AI 审查 · 雨夜/ })).toBeInTheDocument();
   expect(await screen.findByLabelText("确认发送审查上下文")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("test_细纲页签_挂载细纲工作面且不弹窗", async () => {
+  renderRail({ railTab: "outline" });
+  expect(screen.getByRole("heading", { name: /细纲 · 雨夜/ })).toBeInTheDocument();
+  expect(await screen.findByLabelText("确认发送细纲上下文")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("test_去味页签_挂载去味工作面且不弹窗", async () => {
+  renderRail({ railTab: "deflavor" });
+  expect(screen.getByRole("heading", { name: /去味 · 雨夜/ })).toBeInTheDocument();
+  expect(await screen.findByLabelText("确认发送去味上下文")).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });

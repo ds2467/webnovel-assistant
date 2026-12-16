@@ -800,3 +800,99 @@ export interface ReviewResult {
   contextPreview: ContextPreview;
   note: string;
 }
+
+// 2.0 A15 (persistent): per-project cost ledger (metadata only).
+export type CostLedgerOperation = "draft" | "continue" | "review" | "outline" | "deflavor";
+
+export interface CostLedgerEntry {
+  entryId: string;
+  timestamp: string;
+  operation: CostLedgerOperation;
+  chapterId: string | null;
+  model: string;
+  ok: boolean;
+  errorCode: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  estimatedCostCny: number;
+  latencyMs: number;
+  usageReported: boolean;
+  attempts: number;
+}
+
+export interface CostOperationTotals {
+  calls: number;
+  failedCalls: number;
+  totalTokens: number;
+  estimatedCostCny: number;
+}
+
+export interface CostLedgerTotals {
+  calls: number;
+  failedCalls: number;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  estimatedCostCny: number;
+  lastErrorCode: string;
+  byOperation: Record<string, CostOperationTotals>;
+}
+
+export interface CostLedgerView {
+  totals: CostLedgerTotals;
+  entries: CostLedgerEntry[];
+  droppedEntries: number;
+  maxEntries: number;
+  updatedAt: string | null;
+}
+
+// 2.0 right-rail extension: AI detailed outline (advisory) and AI de-flavor (candidate).
+export interface OutlineScene {
+  index: number;
+  title: string;
+  purpose: string;
+  beats: string[];
+  conflict: string;
+  turn: string;
+}
+
+export interface OutlineGenerateInput {
+  chapterId: string;
+  instruction?: string;
+  sceneCount?: number;
+  temperature?: number;
+  consentSendContext: boolean;
+}
+
+export interface OutlineResult {
+  chapterId: string;
+  scenes: OutlineScene[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
+}
+
+export interface DeflavorGenerateInput {
+  chapterId: string;
+  instruction?: string;
+  consentSendContext: boolean;
+}
+
+export interface DeflavorGenerateResult {
+  candidateId: string;
+  chapterId: string;
+  text: string;
+  filteredHits: DraftBannedHit[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
+  originalChars: number;
+  rewrittenChars: number;
+}

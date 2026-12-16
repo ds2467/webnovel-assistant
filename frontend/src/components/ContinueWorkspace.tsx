@@ -35,6 +35,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
+  const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
   const [maxChars, setMaxChars] = useState(800);
   const [tailChars, setTailChars] = useState(1200);
@@ -75,6 +76,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
       setError(messageOf(err, "续写生成失败，请检查模型配置后重试。"));
     } finally {
       setBusy(false);
+      setLedgerNonce((n) => n + 1);
     }
   };
 
@@ -93,7 +95,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
         </button>
       </div>
 
-      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} />}
+      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
         <p className="s1-hint">续写会携带正文结尾节选与上下文（可逐块核对）；生成结果只进候选，采纳前正文不变。{chapter.wordCount === 0 ? "本章尚无正文，将按章卡与设定续写。" : ""}</p>

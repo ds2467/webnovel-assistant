@@ -30,6 +30,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
+  const [ledgerNonce, setLedgerNonce] = useState(0);
   const [focus, setFocus] = useState("");
   const [consent, setConsent] = useState(false);
 
@@ -66,6 +67,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
       setError(messageOf(err, "AI 审查失败，请检查模型配置后重试。"));
     } finally {
       setBusy(false);
+      setLedgerNonce((n) => n + 1);
     }
   };
 
@@ -82,7 +84,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
         </button>
       </div>
 
-      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} />}
+      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
         <p className="s1-hint">审查会携带本章正文与设定、章卡、前文摘要；只列出可疑点，不判错误，不改写正文。</p>

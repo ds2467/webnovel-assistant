@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from app.domain.context import assemble_context, render_continue_messages
 from app.domain.style import find_banned_hits
-from app.llm_gateway import LLMRequest, ModelGateway
+from app.llm_gateway import LLMCallContext, LLMRequest, ModelGateway
 from app.models import (
     BusinessRuleError,
     CandidateCreateRequest,
@@ -89,6 +89,10 @@ class ContinueService:
             messages=messages,
             temperature=payload.temperature,
             max_tokens=max(256, payload.maxChars * 2),
+            call=LLMCallContext(
+                root=context.root, project_id=str(context.project_id),
+                operation="continue", chapter_id=payload.chapterId,
+            ),
         ))
 
         # Submit-time filter: banned terms are scanned and reported, never rewritten.

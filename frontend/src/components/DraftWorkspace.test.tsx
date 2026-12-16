@@ -38,6 +38,11 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
     saveModelConfig: vi.fn().mockResolvedValue(config),
     checkModelConnection: vi.fn().mockResolvedValue({ ok: true, latencyMs: 500, model: "deepseek-chat", code: "", message: "" }),
     generateDraft: vi.fn().mockResolvedValue(result),
+    getCostLedger: vi.fn().mockResolvedValue({
+      totals: { calls: 0, failedCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0,
+        estimatedCostCny: 0, lastErrorCode: "", byOperation: {} },
+      entries: [], droppedEntries: 0, maxEntries: 200, updatedAt: null,
+    }),
     ...overrides,
   } as unknown as WorkbenchApi;
 }

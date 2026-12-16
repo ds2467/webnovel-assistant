@@ -105,9 +105,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   #chapter-status { @apply min-w-0 overflow-hidden border-l border-line bg-sidebar; }
   .status-sidebar { @apply flex h-full w-full; }
   .status-inner { @apply flex w-full flex-col overflow-y-auto; }
-  /* 右栏助手槽的两个并存页签：查 / AI 助手。 */
-  .rail-tabs { @apply sticky top-0 z-20 flex shrink-0 gap-1 border-b border-line bg-sidebar px-3 py-2; }
-  .rail-tab { @apply flex-1 whitespace-nowrap rounded px-1 py-1.5 text-center text-[11px] font-medium text-muted transition hover:bg-black/5 hover:text-ink; }
+  /* 右栏助手槽的并存页签：查 / 续写 / 审查 / 细纲 / 去味 / AI 助手；窄栏可横向滑动不换行。 */
+  .rail-tabs { @apply sticky top-0 z-20 flex shrink-0 gap-0.5 overflow-x-auto border-b border-line bg-sidebar px-2 py-2; scrollbar-width: none; }
+  .rail-tabs::-webkit-scrollbar { display: none; }
+  .rail-tab { @apply flex-1 shrink-0 whitespace-nowrap rounded px-1 py-1.5 text-center text-[11px] font-medium text-muted transition hover:bg-black/5 hover:text-ink; }
   .rail-tab.is-active { @apply bg-ink text-paper hover:bg-ink hover:text-paper; }
   .rail-pane { @apply min-h-0; }
   .save-state { @apply flex items-start gap-3; }
@@ -490,6 +491,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .candidate-diff-row > span { @apply w-2 shrink-0 text-center font-sans; }
   .candidate-diff-row.is-insert { @apply bg-[#6e8973]/10 text-[#415a46]; }
   .candidate-diff-row.is-delete { @apply bg-accent/10 text-accent line-through decoration-accent/40; }
+  /* 2.0 右栏动作：细纲分场、去味结果与 A15 持久化成本台账 */
+  .s1-outline-scenes { @apply space-y-2; }
+  .s1-outline-scene { @apply rounded border-l-2 border-[#6e8973]/60 bg-white/40 p-3; }
+  .s1-outline-scene header strong { @apply text-xs font-medium text-ink; }
+  .s1-outline-purpose { @apply mt-1 text-[11px] leading-5 text-ink/80; }
+  .s1-outline-beats { @apply mt-1 list-disc space-y-0.5 pl-4 text-[11px] leading-5 text-ink/75; }
+  .s1-outline-scene p.s1-hint { @apply mt-1 text-[11px] leading-5 text-muted; }
+  .cost-ledger { @apply space-y-2 border-t border-line/70 pt-3; }
+  .cost-ledger h5 { @apply text-[11px] font-medium text-ink; }
+  .cost-ledger-ops { @apply flex flex-wrap gap-1.5; }
+  .cost-op { @apply rounded border border-line/70 bg-white/50 px-2 py-0.5 text-[10px] leading-4 text-muted; }
+  .cost-ledger-list { @apply max-h-32 space-y-1 overflow-y-auto; }
+  .cost-ledger-list li { @apply flex items-center justify-between gap-2 rounded px-1 text-[10px] leading-4 text-muted; }
+  .cost-ledger-list li span:last-child { @apply whitespace-nowrap text-right; }
 }
 
 @media (max-width: 1100px) {

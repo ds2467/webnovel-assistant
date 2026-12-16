@@ -264,6 +264,68 @@ const api = {
     },
     note: "本地设定与章卡较少，审查主要基于正文本身，结论请以原文核对为准。",
   }),
+  getCostLedger: async () => ({
+    totals: {
+      calls: 3, failedCalls: 0, promptTokens: 360, completionTokens: 120,
+      totalTokens: 480, estimatedCostCny: 0.0006, lastErrorCode: "",
+      byOperation: {
+        draft: { calls: 1, failedCalls: 0, totalTokens: 160, estimatedCostCny: 0.0002 },
+        outline: { calls: 1, failedCalls: 0, totalTokens: 160, estimatedCostCny: 0.0002 },
+        deflavor: { calls: 1, failedCalls: 0, totalTokens: 160, estimatedCostCny: 0.0002 },
+      },
+    },
+    entries: [
+      { entryId: "ce-111111111111", timestamp: "2026-12-17T02:00:00Z", operation: "deflavor",
+        chapterId: "c-1", model: "deepseek-chat", ok: true, errorCode: "", promptTokens: 120,
+        completionTokens: 40, totalTokens: 160, estimatedCostCny: 0.0002, latencyMs: 880,
+        usageReported: true, attempts: 1 },
+      { entryId: "ce-222222222222", timestamp: "2026-12-17T01:50:00Z", operation: "outline",
+        chapterId: "c-1", model: "deepseek-chat", ok: true, errorCode: "", promptTokens: 120,
+        completionTokens: 40, totalTokens: 160, estimatedCostCny: 0.0002, latencyMs: 760,
+        usageReported: true, attempts: 1 },
+    ],
+    droppedEntries: 0, maxEntries: 200, updatedAt: "2026-12-17T02:00:00Z",
+  }),
+  getOutlineAiContextPreview: async () => ({
+    blocks: [
+      { key: "task", label: "本章任务", text: "雨夜，林岚抵达雾都，寻找失散的同伴。", chars: 20 },
+      { key: "characters", label: "出场人物", text: "林岚、店小二", chars: 6 },
+      { key: "summaries", label: "前文摘要", text: "上一章：她带着旧剑离山。", chars: 13 },
+    ],
+    totalChars: 39, estimatedPromptTokens: 39, containsManuscript: false, styleSourceHash: "",
+  }),
+  generateOutlineAi: async () => ({
+    chapterId: "c-1",
+    scenes: [
+      { index: 1, title: "客栈门前", purpose: "交代抵达与窘境", beats: ["雨夜敲门", "掌柜打量旧剑"],
+        conflict: "房钱不够", turn: "二楼有人喊出他的名字" },
+      { index: 2, title: "旧识重逢", purpose: "引出旧案线索", beats: ["上楼见故人", "对质三年前旧事"],
+        conflict: "彼此隐瞒", turn: "故人递来半枚玉佩" },
+    ],
+    latencyMs: 760, model: "deepseek-chat", totalTokens: 160, estimatedCostCny: 0.0002,
+    contextPreview: { blocks: [], totalChars: 39, estimatedPromptTokens: 39, containsManuscript: false, styleSourceHash: "" },
+    note: "细纲只作写作参考，不会改动正文或章卡。",
+  }),
+  getDeflavorContextPreview: async () => ({
+    blocks: [
+      { key: "task", label: "本章任务", text: "雨夜，林岚抵达雾都，寻找失散的同伴。", chars: 20 },
+      { key: "manuscript_body", label: "本章正文（待去味）", text: "他缓缓地抽出了长剑，仿佛一切都静止了。", chars: 20 },
+      { key: "style_params", label: "风格参数（参考）", text: "平均句长≈9字；对话占比≈30%。", chars: 18 },
+    ],
+    totalChars: 58, estimatedPromptTokens: 58, containsManuscript: true, styleSourceHash: "e".repeat(64),
+  }),
+  generateDeflavor: async () => ({
+    candidateId: "cand-deflavor-demo", chapterId: "c-1",
+    text: "他抽出长剑，剑身映着雪光。屋里静了一瞬。",
+    filteredHits: [], latencyMs: 880, model: "deepseek-chat", totalTokens: 160,
+    estimatedCostCny: 0.0002,
+    contextPreview: {
+      blocks: [{ key: "manuscript_body", label: "本章正文（待去味）", text: "他缓缓地抽出了长剑，仿佛一切都静止了。", chars: 20 }],
+      totalChars: 58, estimatedPromptTokens: 58, containsManuscript: true, styleSourceHash: "e".repeat(64),
+    },
+    note: "去味改写已存入「候选」面板；采纳时选「替换正文」应用到正文，采纳前正文不变，采纳后可回滚。",
+    originalChars: 20, rewrittenChars: 20,
+  }),
 } as unknown as WorkbenchApi;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

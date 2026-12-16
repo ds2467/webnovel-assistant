@@ -57,11 +57,16 @@ import type {
   ContextPreview,
   ContinueGenerateInput,
   ContinueGenerateResult,
+  CostLedgerView,
+  DeflavorGenerateInput,
+  DeflavorGenerateResult,
   DraftGenerateInput,
   DraftGenerateResult,
   FilterPreviewResult,
   ModelConfigInput,
   ModelConfigView,
+  OutlineGenerateInput,
+  OutlineResult,
   ReviewGenerateInput,
   ReviewResult,
   StyleProfileView,
@@ -764,6 +769,37 @@ export class WorkbenchApi {
 
   generateReview(projectId: string, payload: ReviewGenerateInput): Promise<ReviewResult> {
     return this.request(`/api/v1/projects/${projectId}/review/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  // 2.0 extension: persistent cost ledger, AI detailed outline, AI de-flavor.
+  getCostLedger(projectId: string): Promise<CostLedgerView> {
+    return this.request(`/api/v1/projects/${projectId}/cost-ledger`);
+  }
+
+  getOutlineAiContextPreview(projectId: string, chapterId: string): Promise<ContextPreview> {
+    return this.request(
+      `/api/v1/projects/${projectId}/outline-ai/context-preview?chapterId=${encodeURIComponent(chapterId)}`,
+    );
+  }
+
+  generateOutlineAi(projectId: string, payload: OutlineGenerateInput): Promise<OutlineResult> {
+    return this.request(`/api/v1/projects/${projectId}/outline-ai/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  getDeflavorContextPreview(projectId: string, chapterId: string): Promise<ContextPreview> {
+    return this.request(
+      `/api/v1/projects/${projectId}/deflavor/context-preview?chapterId=${encodeURIComponent(chapterId)}`,
+    );
+  }
+
+  generateDeflavor(projectId: string, payload: DeflavorGenerateInput): Promise<DeflavorGenerateResult> {
+    return this.request(`/api/v1/projects/${projectId}/deflavor/generate`, {
       method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(payload),
     }, true);
