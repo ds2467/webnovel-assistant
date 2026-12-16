@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * 右栏助手槽的六个并存页签：查（检索）、续写、审查、细纲、去味、AI 助手（候选草稿）。
- * 与 scope 的 ToolKey 对应，用固定顺序表达「并存、可各自记忆」。
+ * 右栏助手槽的六个并存工作面：查（检索）、续写、审查、细纲、去味、AI 助手（候选草稿）。
+ * 与 scope 的 ToolKey 对应；入口药丸排在编辑区顶部，各自记忆右栏宽度。
  */
 export type RailTab = "materials" | "continue" | "review" | "outline" | "deflavor" | "draft";
 
@@ -38,13 +38,13 @@ function initialWidths(): Record<RailTab, number> {
   };
 }
 
-/** 页签顺序、当前页签、以及按页签各自记忆的拖拽宽度。 */
+/** 动作顺序、当前工作面、以及按工作面各自记忆的拖拽宽度。 */
 export function useAssistantRail(available: readonly RailTab[]) {
   const tabs = TAB_ORDER.filter((tab) => available.includes(tab));
   const [active, setActive] = useState<RailTab>(tabs[0] ?? "materials");
   const [widths, setWidths] = useState<Record<RailTab, number>>(initialWidths);
 
-  // 开关变化导致当前页签不可用时，回落到首个可用页签。
+  // 开关变化导致当前工作面不可用时，回落到首个可用项。
   useEffect(() => {
     if (!tabs.includes(active)) setActive(tabs[0] ?? "materials");
     // eslint-disable-next-line react-hooks/exhaustive-deps

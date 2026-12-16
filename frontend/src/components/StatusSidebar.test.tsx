@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
 import type { Project } from "../types";
@@ -50,7 +49,6 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
 
 interface Harness {
   railTab?: RailTab;
-  onRailTabChange?: (tab: RailTab) => void;
   onRailResizeStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
   railDragging?: boolean;
   withDraft?: boolean;
@@ -71,34 +69,31 @@ function renderRail(h: Harness = {}) {
       id: "c-1", title: "雨夜", volume: "卷一", order: 1, wordCount: 2,
       status: "草稿", lastAppliedSeq: 0, updatedAt: "2026-01-01T00:00:00Z",
     }}
-    railTabs={tabs} railTab={railTab} onRailTabChange={h.onRailTabChange ?? noop}
+    railTabs={tabs} railTab={railTab}
     railDragging={h.railDragging} onRailResizeStart={h.onRailResizeStart}
     onClose={noop} onRetry={noop} onAdoptRecovery={noop}
     onCreateSnapshot={noop} onRollbackSnapshot={noop}
     onOpenExport={noop} />);
 }
 
-it("test_助手槽六页签_默认停在查且可切到续写审查细纲去味AI助手", async () => {
-  const onRailTabChange = vi.fn();
-  renderRail({ railTab: "materials", onRailTabChange });
-  const tabs = screen.getAllByRole("tab");
-  expect(tabs.map((el) => el.textContent)).toEqual(["查", "续写", "审查", "细纲", "去味", "AI 助手"]);
-  expect(screen.getByRole("tab", { name: "查" })).toHaveAttribute("aria-selected", "true");
-  await userEvent.click(screen.getByRole("tab", { name: "续写" }));
-  expect(onRailTabChange).toHaveBeenCalledWith("continue");
-  await userEvent.click(screen.getByRole("tab", { name: "审查" }));
-  expect(onRailTabChange).toHaveBeenCalledWith("review");
-  await userEvent.click(screen.getByRole("tab", { name: "细纲" }));
-  expect(onRailTabChange).toHaveBeenCalledWith("outline");
-  await userEvent.click(screen.getByRole("tab", { name: "去味" }));
-  expect(onRailTabChange).toHaveBeenCalledWith("deflavor");
-  await userEvent.click(screen.getByRole("tab", { name: "AI 助手" }));
-  expect(onRailTabChange).toHaveBeenCalledWith("draft");
+it("test_右栏不再渲染页签条_入口在编辑区顶部动作条且标题标出当前工作面", () => {
+  renderRail({ railTab: "review" });
+  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(screen.queryAllByRole("tab")).toEqual([]);
+  expect(screen.getByText("助手 · 审查")).toBeInTheDocument();
+  expect(document.getElementById("assistant-rail-panel")).toHaveAttribute("role", "tabpanel");
 });
 
-it("test_单页签_不显示页签条", () => {
+it("test_单页签_标题仍标出当前工作面且不出现页签条", () => {
   renderRail({ withDraft: false });
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(screen.getByText("助手 · 查")).toBeInTheDocument();
+});
+
+it("test_未知工作面_回落到首个可用项", () => {
+  renderRail({ railTab: "deflavor", withDraft: false });
+  expect(screen.getByText("助手 · 查")).toBeInTheDocument();
+  expect(screen.getByLabelText("检索关键词")).toBeInTheDocument();
 });
 
 it("test_拖拽手柄_渲染为分隔符", () => {

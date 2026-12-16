@@ -5,6 +5,7 @@ import type { BackupStatus, CandidateMode, CandidateView, Project, Snapshot } fr
 import { RELEASE_SCOPE } from "../scope";
 import { useAssistantRail, type RailTab } from "../useAssistantRail";
 import { ArchivePanel } from "./ArchivePanel";
+import { AssistantActionBar } from "./AssistantActionBar";
 import { BackupDialog } from "./BackupDialog";
 import { BiblePanel } from "./BiblePanel";
 import { ChapterSidebar } from "./ChapterSidebar";
@@ -78,6 +79,12 @@ export function Workbench({
   const editor = useChapterEditor({
     api, projectId: project.projectId, chapter: selected, reloadNonce, projectReadOnly: readOnly,
   });
+
+  // 顶部动作药丸只切换工作面并确保右栏展开；再次点击已激活的药丸不收起，避免误关面板。
+  const selectRailTab = useCallback((tab: RailTab) => {
+    rail.select(tab);
+    setRightOpen(true);
+  }, [rail.select]);
 
   // 右栏宽度拖拽：向左拖增宽（起始宽 + 起始X - 当前X），夹紧由 hook 负责。
   const onRailResizeStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
@@ -515,6 +522,8 @@ export function Workbench({
         onSelect={selectChapter} onCreate={createChapter}
         onRename={renameChapter} onDelete={deleteChapter} />
       <main className="editor-column">
+        <AssistantActionBar tabs={rail.tabs} active={rail.active} open={rightOpen}
+          onSelect={selectRailTab} />
         {selected ? <>
           <div className="editor-heading"><p className="eyebrow">{selected.volume} · 第 {selected.order} 章</p>
             <h1>{selected.title}</h1><span className="title-rule" />
@@ -544,7 +553,7 @@ export function Workbench({
         snapshotLoading={snapshotLoading} snapshotError={snapshotError} rollbackDisabled={rollbackDisabled}
         readOnly={editor.readOnly} readOnlyReasons={readOnlyReasons}
         project={project} api={api} chapter={selected ?? null} backupStatus={backupStatus}
-        railTabs={rail.tabs} railTab={rail.active} onRailTabChange={rail.select}
+        railTabs={rail.tabs} railTab={rail.active}
         railDragging={railDragging} onRailResizeStart={onRailResizeStart}
         onClose={() => setRightOpen(false)} onRetry={editor.retry}
         onAdoptRecovery={() => void adoptRecovery()}

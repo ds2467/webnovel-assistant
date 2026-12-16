@@ -37,6 +37,22 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
       blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
       styleSourceHash: "a".repeat(64),
     }),
+    getContinueContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "a".repeat(64),
+    }),
+    getReviewContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "",
+    }),
+    getOutlineAiContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "",
+    }),
+    getDeflavorContextPreview: vi.fn().mockResolvedValue({
+      blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false,
+      styleSourceHash: "",
+    }),
     getBackupStatus: vi.fn().mockResolvedValue({
       lastSuccessAt: null, lastBackupId: null, lastKind: null, lastTarget: null,
       targets: [], faultDomain: null, independentFaultDomain: false, rpoVerified: false,
@@ -52,6 +68,34 @@ describe("Workbench", () => {
     await userEvent.click(screen.getByRole("button", { name: "收起右侧状态栏" }));
     expect(screen.getByRole("button", { name: "展开右侧状态栏" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByLabelText("章节正文")).toBeVisible();
+  });
+
+  it("test_编辑区顶部动作条_点击药丸在右栏展开对应工作面且不弹窗", async () => {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    const bar = screen.getByRole("tablist", { name: "AI 动作" });
+    expect(within(bar).getByRole("tab", { name: "查" })).toHaveAttribute("aria-selected", "true");
+    expect(document.getElementById("chapter-status")?.querySelector('[role="tab"]')).toBeNull();
+    expect(bar.closest("main.editor-column")).not.toBeNull();
+
+    await userEvent.click(within(bar).getByRole("tab", { name: "审查" }));
+    expect(within(bar).getByRole("tab", { name: "审查" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("助手 · 审查")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /AI 审查 · 雨夜/ })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("test_右栏收起后_点击顶部动作条药丸重新展开右栏", async () => {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    await userEvent.click(screen.getByRole("button", { name: "收起右侧状态栏" }));
+    const bar = screen.getByRole("tablist", { name: "AI 动作" });
+    expect(within(bar).getByRole("tab", { name: "续写" })).toHaveAttribute("aria-selected", "false");
+
+    await userEvent.click(within(bar).getByRole("tab", { name: "续写" }));
+    expect(screen.getByRole("button", { name: "收起右侧状态栏" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(bar).getByRole("tab", { name: "续写" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("heading", { name: /续写候选 · 雨夜/ })).toBeInTheDocument();
   });
 
   it("test_待恢复版本_正文只读并可一键接管恢复", async () => {

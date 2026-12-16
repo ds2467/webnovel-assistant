@@ -50,3 +50,29 @@ test("test_1440宽屏_左栏保持原宽度且标题不截断", async ({ page })
   expect(metrics.titleScroll).toBeLessThanOrEqual(metrics.titleClient);
   expect(metrics.docScroll).toBe(metrics.inner);
 });
+
+test("test_960最小宽度_动作药丸留在编辑区顶栏内且不撑出横向滚动", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 720 });
+  await page.goto("/preview.html");
+
+  const bar = page.locator(".editor-actionbar");
+  await expect(bar).toBeVisible();
+  await expect(bar.getByRole("tablist", { name: "AI 动作" })).toBeVisible();
+  const info = await bar.evaluate((el) => {
+    const main = document.querySelector("main.editor-column") as HTMLElement;
+    const heading = document.querySelector(".editor-heading") as HTMLElement;
+    return {
+      insideMain: main.contains(el),
+      aboveHeading: el.getBoundingClientRect().bottom <= heading.getBoundingClientRect().top + 1,
+      scrollable: el.scrollWidth <= el.clientWidth || getComputedStyle(el).overflowX === "auto",
+      tabCount: el.querySelectorAll('[role="tab"]').length,
+      docScroll: document.documentElement.scrollWidth,
+      inner: window.innerWidth,
+    };
+  });
+  expect(info.insideMain).toBe(true);
+  expect(info.aboveHeading).toBe(true);
+  expect(info.scrollable).toBe(true);
+  expect(info.tabCount).toBe(6);
+  expect(info.docScroll).toBe(info.inner);
+});

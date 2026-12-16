@@ -44,12 +44,11 @@ interface StatusSidebarProps {
   /** 右栏查询区所需；缺失时（例如单测只渲染状态栏）不渲染查询。 */
   project?: Project;
   api?: WorkbenchApi;
-  /** 当前打开的章节元数据，供 AI 助手页签生成草稿使用。 */
+  /** 当前打开的章节元数据，供 AI 助手工作面生成草稿使用。 */
   chapter?: ChapterMetadata | null;
-  /** 右栏助手槽页签与宽度（由 Workbench 持有，cross-render 保留状态）。 */
+  /** 可用助手工作面与当前工作面（由 Workbench 持有，入口在编辑区顶部动作条）。 */
   railTabs?: readonly RailTab[];
   railTab?: RailTab;
-  onRailTabChange?: (tab: RailTab) => void;
   railDragging?: boolean;
   onRailResizeStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
   backupStatus?: BackupStatus | null;
@@ -87,15 +86,18 @@ const REASON_HINTS: Record<string, string> = {
   HEALTH_CHECK_FAILED: "数据体检未通过，请查看健康报告。",
 };
 
-/** 右栏助手槽：「查 / 续写 / 审查 / 细纲 / 去味 / AI 助手」六页签并存，随后是本章状态与版本入口。 */
+/**
+ * 右栏助手槽：只承载当前工作面（入口是编辑区顶部的 AI 动作条），
+ * 下方是本章状态与版本入口。六个工作面常挂载、hidden 切换，切走不丢输入。
+ */
 export function StatusSidebar(props: StatusSidebarProps) {
   const warning = ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(props.status);
   const reasons = props.readOnlyReasons ?? [];
   const showAssistant = RAIL_TOOLS.length > 0 && props.project && props.api;
-  const tabs = props.railTabs?.length
+  const tabs: readonly RailTab[] = props.railTabs?.length
     ? props.railTabs
-    : (["materials", "continue", "review", "outline", "deflavor", "draft"] as const);
-  const active = props.railTab && tabs.includes(props.railTab) ? props.railTab : tabs[0];
+    : (RAIL_TOOLS as readonly RailTab[]);
+  const active: RailTab = props.railTab && tabs.includes(props.railTab) ? props.railTab : (tabs[0] ?? "materials");
   return (
     <aside className="status-sidebar" aria-label="助手与章节状态">
       {showAssistant && props.onRailResizeStart && (
@@ -104,22 +106,14 @@ export function StatusSidebar(props: StatusSidebarProps) {
           onPointerDown={props.onRailResizeStart} />
       )}
       <div className="status-inner">
-        <div className="sidebar-heading"><span>助手</span>
+        <div className="sidebar-heading"><span>{showAssistant ? `助手 · ${toolLabel(active)}` : "助手"}</span>
           <button type="button" className="icon-button" onClick={props.onClose} aria-label="收起状态栏">
             <Icon name="close" className="h-4 w-4" /></button></div>
         {showAssistant && (
           <>
-            {tabs.length > 1 && (
-              <div className="rail-tabs" role="tablist" aria-label="助手槽">
-                {tabs.map((tab) => (
-                  <button key={tab} type="button" role="tab" aria-selected={active === tab}
-                    className={`rail-tab ${active === tab ? "is-active" : ""}`}
-                    onClick={() => props.onRailTabChange?.(tab)}>{toolLabel(tab)}</button>
-                ))}
-              </div>
-            )}
-            {/* 各工作面始终挂载、用 hidden 切换，保证切换页签不丢各自的输入与状态。 */}
-            <section className="rail-section" aria-label={toolLabel(active)}>
+            {/* 各工作面始终挂载、用 hidden 切换，切换动作不丢各自的输入与状态。 */}
+            <section className="rail-section" id="assistant-rail-panel" role="tabpanel"
+              aria-label={toolLabel(active)}>
               <div className="rail-query" hidden={active !== "materials"}>
                 <MaterialWorkspace project={props.project!} api={props.api!} readOnly={!!props.readOnly} />
               </div>

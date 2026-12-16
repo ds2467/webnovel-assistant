@@ -53,10 +53,12 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await expect(page.locator(".rail-results li").first()).toContainText("第二");
   await expect(page.locator(".rail-results li").first()).toContainText("章节 · 卷一");
 
-  // 右栏助手槽：「查 / AI 助手」两页签并存，AI 助手在右栏不弹窗，切回「查」不丢检索。
-  const assistants = page.getByRole("tablist", { name: "助手" });
+  // 入口不再挤在右栏：六枚动作药丸排在中间编辑区顶部；点击即在右栏展开对应工作面，不弹窗。
+  const editorColumn = page.locator("main.editor-column");
+  const assistants = editorColumn.getByRole("tablist", { name: "AI 动作" });
   await expect(assistants.getByRole("tab", { name: "查", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(assistants.getByRole("tab", { name: "AI 助手" })).toBeVisible();
+  await expect(page.locator("#chapter-status").getByRole("tablist")).toHaveCount(0);
   await expect(page.getByRole("separator", { name: "拖拽调整助手栏宽度" })).toBeVisible();
   await assistants.getByRole("tab", { name: "AI 助手" }).click();
   await expect(page.getByRole("heading", { name: /候选草稿/ })).toBeVisible();
@@ -64,7 +66,7 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await assistants.getByRole("tab", { name: "查", exact: true }).click();
   await expect(page.getByLabel("检索关键词")).toHaveValue("老乡鸡");
 
-  // 2.0 右栏扩展：续写 / 审查 / 细纲 / 去味页签同在右栏展开，不弹窗，并露出上下文预览。
+  // 2.0 动作扩展：续写 / 审查 / 细纲 / 去味药丸同样在中间顶部，点击后在右栏展开并露出上下文预览。
   await expect(assistants.getByRole("tab", { name: "续写" })).toBeVisible();
   await expect(assistants.getByRole("tab", { name: "审查" })).toBeVisible();
   await expect(assistants.getByRole("tab", { name: "细纲" })).toBeVisible();
@@ -72,6 +74,7 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await assistants.getByRole("tab", { name: "续写" }).click();
   await expect(page.getByRole("heading", { name: /续写候选/ })).toBeVisible();
   await expect(page.getByLabel("续写上下文预览")).toBeVisible();
+  await expect(page.getByText("助手 · 续写")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await assistants.getByRole("tab", { name: "审查" }).click();
   await expect(page.getByRole("heading", { name: /AI 审查/ })).toBeVisible();
