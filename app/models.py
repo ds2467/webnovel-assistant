@@ -591,6 +591,7 @@ class Snapshot(ContractModel):
     scope: Literal["chapter"] = "chapter"
     chapter_id: str
     reason: str
+    name: str = Field(default="", max_length=100)
     file_hash: str
     segment_hashes: list[str]
     path: str
@@ -599,6 +600,10 @@ class Snapshot(ContractModel):
 
 class SnapshotRequest(ContractModel):
     reason: str = Field(default="manual", min_length=1, max_length=200)
+
+
+class SnapshotRenameRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=100)
 
 
 class RollbackRequest(ContractModel):

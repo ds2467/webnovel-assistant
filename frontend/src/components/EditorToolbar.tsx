@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { RELEASE_SCOPE } from "../scope";
-import type { BibleView } from "./BiblePanel";
+import type {
+  BibleView,
+} from "./BiblePanel";
 import { Icon, type IconName } from "./Icon";
 import type { SelectionTarget } from "./SelectionRewriteDialog";
 
@@ -12,6 +14,9 @@ interface EditorToolbarProps {
   textareaRef: RefObject<HTMLTextAreaElement>;
   /** Changing this token opens the find bar (used by Ctrl+F in the editor). */
   openSearchToken?: number;
+  /** Optional keyword prefilled when the find bar is opened from a search hit. */
+  searchPreset?: string;
+  onSearchPresetConsumed?: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onReplaceRange: (start: number, end: number, text: string) => boolean;
@@ -71,6 +76,9 @@ async function readClipboardText(): Promise<string> {
   return memoryClipboard;
 }
 
+/** Guard against pathological matches (e.g. a single common letter in a long chapter). */
+export const MAX_FIND_MATCHES = 5_000;
+
 export function findLiteralMatches(body: string, query: string): FindMatch[] {
   if (!query) return [];
   const haystack = body.toLocaleLowerCase();
@@ -78,7 +86,7 @@ export function findLiteralMatches(body: string, query: string): FindMatch[] {
   if (!needle) return [];
   const matches: FindMatch[] = [];
   let from = 0;
-  while (from <= haystack.length - needle.length) {
+  while (from <= haystack.length - needle.length && matches.length < MAX_FIND_MATCHES) {
     const index = haystack.indexOf(needle, from);
     if (index < 0) break;
     matches.push({ start: index, end: index + needle.length });
@@ -94,6 +102,7 @@ export function findLiteralMatches(body: string, query: string): FindMatch[] {
  */
 export function EditorToolbar({
   body, readOnly, canUndo, canRedo, textareaRef, openSearchToken = 0,
+  searchPreset, onSearchPresetConsumed,
   onUndo, onRedo, onReplaceRange, onSelectionChange, onCaretRequest,
   onOpenBible, onOpenMemo, onOpenFormat, onOpenCheck, onOpenExport,
 }: EditorToolbarProps) {
@@ -124,8 +133,22 @@ export function EditorToolbar({
     setFindOpen(true);
   }, [textareaRef]);
 
+  const presetRef = useRef(searchPreset);
+  presetRef.current = searchPreset;
+  const consumedRef = useRef(onSearchPresetConsumed);
+  consumedRef.current = onSearchPresetConsumed;
+
   useEffect(() => {
-    if (openSearchToken > 0) openFind();
+    if (openSearchToken <= 0) return;
+    const preset = presetRef.current?.trim();
+    if (preset) {
+      setFindOpen(true);
+      setQuery(preset);
+      setActiveIndex(-1);
+      consumedRef.current?.();
+      return;
+    }
+    openFind();
   }, [openSearchToken, openFind]);
 
   const matches = useMemo(() => (findOpen ? findLiteralMatches(body, query) : []),
@@ -307,10 +330,10 @@ export function EditorToolbar({
   );
 }
 
-function ToolButton({ icon, label, disabled = false, active = false, onClick }: {
+function ToolButton({ icon, label, title, disabled = false, active = false, onClick }: {
   icon: IconName;
   label: string;
-  /** Kept in the prop contract for future shortcut hints; the visual tooltip shows only the concise name. */
+  /** Concise keyboard hint exposed to assistive tech; the visual tooltip shows only the name. */
   title?: string;
   disabled?: boolean;
   active?: boolean;
@@ -318,7 +341,7 @@ function ToolButton({ icon, label, disabled = false, active = false, onClick }: 
 }) {
   return (
     <button type="button" className={`editor-tool-button ${active ? "is-active" : ""}`}
-      aria-label={label} aria-pressed={active || undefined} data-tooltip={label}
+      aria-label={label} aria-description={title} aria-pressed={active || undefined} data-tooltip={label}
       disabled={disabled} onClick={onClick}>
       <Icon name={icon} />
     </button>

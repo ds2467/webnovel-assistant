@@ -291,3 +291,83 @@ def test_list_snapshots_returns_empty_when_none_exist(
 
     assert listed.status_code == 200, listed.text
     assert listed.json()["data"] == []
+
+
+def test_rename_snapshot_updates_manifest_and_compare_label(
+    client: TestClient, auth_headers: dict, tmp_path: Path
+):
+    root = tmp_path / "作品"
+    project, headers = open_project(client, auth_headers, root)
+    chapter = create_chapter(client, headers, project["projectId"])
+    snapshot_created = create_snapshot(
+        client, headers, project["projectId"], chapter["id"]
+    )
+    response = client.patch(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}"
+        f"/snapshots/{snapshot_created['snapshotId']}",
+        headers={**headers, "Idempotency-Key": "rename-1"},
+        json={"name": "  初稿定版  "},
+    )
+    assert response.status_code == 200, response.text
+    renamed = response.json()["data"]
+    assert renamed["name"] == "初稿定版"
+    assert renamed["reason"] == "manual"
+    manifest = json.loads((root / "10-版本/快照清单.json").read_text("utf-8"))
+    stored = manifest["snapshots"][0]
+    assert stored["name"] == "初稿定版"
+    assert stored["fileHash"] == snapshot_created["fileHash"]
+    assert stored["segmentHashes"] == snapshot_created["segmentHashes"]
+    listed = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/snapshots",
+        headers=headers,
+    ).json()["data"]
+    assert listed[0]["name"] == "初稿定版"
+    comparison = client.get(
+        f"/api/v1/projects/{project['projectId']}/chapters/{chapter['id']}/comparisons",
+        headers=headers,
+        params={"leftSnapshotId": snapshot_created["snapshotId"]},
+    ).json()["data"]
+    assert comparison["left"]["label"] == "快照：初稿定版"
+
+
+def test_rename_snapshot_rejects_blank_cross_chapter_and_bad_key(
+    client: TestClient, auth_headers: dict, tmp_path: Path
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    chapter = create_chapter(client, headers, project["projectId"])
+    other = create_chapter(client, headers, project["projectId"], "create-other")
+    snapshot = create_snapshot(client, headers, project["projectId"], chapter["id"])
+    base = (
+        f"/api/v1/projects/{project['projectId']}/chapters/{{chapter_id}}"
+        f"/snapshots/{snapshot['snapshotId']}"
+    )
+    blank = client.patch(
+        base.format(chapter_id=chapter["id"]),
+        headers={**headers, "Idempotency-Key": "rename-blank"},
+        json={"name": "   "},
+    )
+    assert blank.status_code == 422
+    empty = client.patch(
+        base.format(chapter_id=chapter["id"]),
+        headers={**headers, "Idempotency-Key": "rename-empty"},
+        json={"name": ""},
+    )
+    assert empty.status_code == 400
+    cross = client.patch(
+        base.format(chapter_id=other["id"]),
+        headers={**headers, "Idempotency-Key": "rename-cross"},
+        json={"name": "错章"},
+    )
+    assert cross.status_code == 404
+    first = client.patch(
+        base.format(chapter_id=chapter["id"]),
+        headers={**headers, "Idempotency-Key": "rename-reuse"},
+        json={"name": "定稿"},
+    )
+    assert first.status_code == 200, first.text
+    reused = client.patch(
+        base.format(chapter_id=chapter["id"]),
+        headers={**headers, "Idempotency-Key": "rename-reuse"},
+        json={"name": "另一个名字"},
+    )
+    assert reused.status_code == 409

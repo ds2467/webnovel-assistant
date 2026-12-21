@@ -19,6 +19,8 @@ interface WorkbenchMoreMenuProps {
   readOnly?: boolean;
   onCreateSnapshot: (reason: string) => void;
   onRollbackSnapshot: (snapshotId: string) => void;
+  onRenameSnapshot?: (snapshotId: string, name: string) => void;
+  onCompareSnapshot?: (snapshotId: string) => void;
   chapterId: string;
   chapterBody: string;
   candidates: CandidateView[];
@@ -144,6 +146,10 @@ export function WorkbenchMoreMenu(props: WorkbenchMoreMenuProps) {
               error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
               readOnly={props.readOnly} onCreate={props.onCreateSnapshot}
               onRollback={props.onRollbackSnapshot}
+              onRename={props.onRenameSnapshot}
+              onCompare={props.onCompareSnapshot
+                ? (snapshotId) => { props.onCompareSnapshot?.(snapshotId); close(); }
+                : undefined}
               open onOpenChange={(next) => { if (!next) setView("menu"); }} />
           )}
         </div>

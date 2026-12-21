@@ -39,6 +39,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
   const [volumeEditor, setVolumeEditor] = useState<VolumeEditor | null>(null);
   const [volumeDraft, setVolumeDraft] = useState("");
   const [volumeToDelete, setVolumeToDelete] = useState<string | null>(null);
+  const [collapsedVolumes, setCollapsedVolumes] = useState<Set<string>>(() => new Set());
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const volumeGroups = useMemo(
     () => groupVolumes(props.chapters, props.volumes ?? []),
@@ -87,6 +88,14 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
   const moveChapter = async (chapterId: string, targetVolume: string, position: number) => {
     if (!props.onMoveChapter || props.busy || props.readOnly) return;
     await props.onMoveChapter(chapterId, targetVolume, position);
+  };
+
+  const toggleVolume = (name: string) => {
+    setCollapsedVolumes((previous) => {
+      const next = new Set(previous);
+      if (next.has(name)) next.delete(name); else next.add(name);
+      return next;
+    });
   };
 
   const startRename = (chapter: ChapterMetadata) => {
@@ -166,7 +175,8 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
       <nav className="chapter-nav" aria-label="章节列表">
         {volumeGroups.map(([name, chapters], volumeIndex) => {
           const renamingVolume = volumeEditor?.mode === "rename" && volumeEditor.target === name;
-          return <section key={name}
+          const collapsed = collapsedVolumes.has(name);
+          return <section key={name} className={collapsed ? "is-volume-collapsed" : ""}
             onDragOver={(event) => { if (draggedId) event.preventDefault(); }}
             onDrop={(event) => {
               event.preventDefault();
@@ -184,6 +194,12 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
               </form>
             ) : (
               <div className="volume-head">
+                <button type="button" className="volume-toggle" aria-expanded={!collapsed}
+                  aria-label={`${collapsed ? "展开" : "折叠"}分卷 ${name}`}
+                  title={collapsed ? "展开分卷" : "折叠分卷"}
+                  onClick={() => toggleVolume(name)}>
+                  <span className={`volume-caret ${collapsed ? "" : "is-open"}`} aria-hidden="true">▸</span>
+                </button>
                 <h2 className="volume-title">
                   {name}
                   <span className="volume-count">{chapters.length} 章</span>
@@ -233,7 +249,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                 </div>
               </div>
             )}
-            {chapters.map((chapter, chapterIndex) => {
+            {!collapsed && chapters.map((chapter, chapterIndex) => {
               const editing = action?.kind === "rename" && action.id === chapter.id;
               const confirming = action?.kind === "delete" && action.id === chapter.id;
               const active = chapter.id === props.selectedId;
@@ -315,7 +331,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                 </>}
               </div>;
             })}
-            {chapters.length === 0 && draggedId && (
+            {!collapsed && chapters.length === 0 && draggedId && (
               <p className="volume-drop-hint">拖到这里移到「{name}」</p>
             )}
           </section>;

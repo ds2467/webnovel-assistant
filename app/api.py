@@ -97,6 +97,7 @@ from app.models import (
     SettingEntryCreateRequest,
     SettingEntryDeleteRequest,
     SettingEntryUpdateRequest,
+    SnapshotRenameRequest,
     SnapshotRequest,
     StyleImitationDraft,
     StyleImitationExtractRequest,
@@ -628,6 +629,31 @@ def register_routes(app: FastAPI) -> None:
             required_header(request, "Idempotency-Key"),
         )
         return success(snapshot, 201)
+
+    @app.patch(
+        "/api/v1/projects/{project_id}/chapters/{chapter_id}/snapshots/{snapshot_id}"
+    )
+    def rename_snapshot(
+        project_id: str,
+        chapter_id: str,
+        snapshot_id: str,
+        payload: SnapshotRenameRequest,
+        request: Request,
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        snapshot = request.app.state.version_service.rename_snapshot(
+            context,
+            chapter_id,
+            snapshot_id,
+            payload.name,
+            required_header(request, "Idempotency-Key"),
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=snapshot_rename project_id=%s chapter_id=%s snapshot_id=%s",
+            context.project_id, chapter_id, snapshot_id,
+        )
+        return success(snapshot)
 
     @app.post("/api/v1/projects/{project_id}/snapshot-rollbacks")
     def rollback_snapshot(project_id: str, payload: RollbackRequest, request: Request):

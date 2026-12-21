@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
 import type {
-  BackupStatus, CandidateMode, CandidateView, Project, RewriteAction, Snapshot, TrashEntry, VolumeInfo,
+  BackupStatus, CandidateMode, CandidateView, Project, RewriteAction, SearchResult, Snapshot, TrashEntry, VolumeInfo,
 } from "../types";
-import { RELEASE_SCOPE } from "../scope";
+import { RELEASE_SCOPE, type ToolKey } from "../scope";
 import { useAssistantRail, type RailTab } from "../useAssistantRail";
 import { ArchivePanel } from "./ArchivePanel";
 import { AssistantActionBar } from "./AssistantActionBar";
@@ -13,10 +13,14 @@ import { BiblePanel, type BibleView } from "./BiblePanel";
 import { EmergencePanel } from "./EmergencePanel";
 import { MemoPanel } from "./MemoPanel";
 import { ChapterSidebar } from "./ChapterSidebar";
+import { CommandPalette, type CommandItem } from "./CommandPalette";
 import { ComplianceDialog } from "./ComplianceDialog";
 import { EditorNotice } from "./EditorNotice";
 import { EditorToolbar } from "./EditorToolbar";
 import { ExportDialog } from "./ExportDialog";
+import {
+  FocusModeControls, focusThemeColors, loadFocusSettings, saveFocusSettings, type FocusSettings,
+} from "./FocusModeControls";
 import { Icon } from "./Icon";
 import { OutlinePanel } from "./OutlinePanel";
 import { S1ToolsPanel } from "./S1ToolsPanel";
@@ -66,9 +70,12 @@ export function Workbench({
   const [emergenceOpen, setEmergenceOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [toolsInitialTool, setToolsInitialTool] = useState<ToolKey | undefined>(undefined);
+  const [toolsLeftSnapshot, setToolsLeftSnapshot] = useState<string | null>(null);
   const [complianceOpen, setComplianceOpen] = useState(false);
   const [complianceTab, setComplianceTab] = useState<"check" | "format">("check");
   const [findSignal, setFindSignal] = useState(0);
+  const [findPreset, setFindPreset] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingCaretRef = useRef<number | "end" | null>(null);
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
@@ -80,6 +87,15 @@ export function Workbench({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rightOpen, setRightOpen] = useState(true);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [focusSettings, setFocusSettings] = useState<FocusSettings>(() => loadFocusSettings());
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const commandShortcutRef = useRef<{
+    chapters: typeof chapters;
+    selectedId: string | null;
+    select: ((chapterId: string) => Promise<void>) | null;
+    snapshot: (() => void) | null;
+  }>({ chapters: [], selectedId: null, select: null, snapshot: null });
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -109,6 +125,10 @@ export function Workbench({
   );
   const rail = useAssistantRail(railAvailable);
   const selected = useMemo(() => chapters.find((item) => item.id === selectedId) ?? null, [chapters, selectedId]);
+  const orderedChapters = useMemo(
+    () => [...chapters].sort((left, right) => left.order - right.order),
+    [chapters],
+  );
   const recoveryChapterCount = useMemo(
     () => chapters.filter((item) => item.hasRecoveryCandidate).length,
     [chapters],
@@ -307,6 +327,41 @@ export function Workbench({
   };
   const rollbackDisabled = editor.readOnly || !["clean", "saved"].includes(editor.status) || !editor.fileHash;
 
+  const renameSnapshot = async (snapshotId: string, name: string) => {
+    if (!selected || editor.readOnly || navigationBusy || snapshotLoading) return;
+    if (typeof api.renameSnapshot !== "function") return;
+    setSnapshotLoading(true);
+    setSnapshotError("");
+    try {
+      await api.renameSnapshot(project.projectId, selected.id, snapshotId, name);
+      await refreshSnapshots(selected.id);
+    } catch (error) {
+      setSnapshotError(error instanceof ApiError && error.status === 409
+        ? "命名失败，请刷新快照列表后重试。"
+        : "快照命名失败，请检查本地书库后重试。");
+    } finally {
+      setSnapshotLoading(false);
+    }
+  };
+
+  const compareSnapshotFromPanel = (snapshotId: string) => {
+    setToolsInitialTool("comparison");
+    setToolsLeftSnapshot(snapshotId);
+    setToolsOpen(true);
+  };
+
+  const locateSearchResult = async (result: SearchResult, keyword: string) => {
+    if (result.kind === "chapter") {
+      if (result.resourceId !== selectedId) await selectChapter(result.resourceId);
+      if (keyword.trim()) {
+        setFindPreset(keyword.trim());
+        setFindSignal((value) => value + 1);
+      }
+      return;
+    }
+    if (result.kind === "setting") openBible("all");
+  };
+
   // A9: suggestions live in the candidate inbox; only an explicit adoption writes.
   const createCandidate = async (title: string, text: string): Promise<boolean> => {
     if (!selected || editor.readOnly || candidateBusy) return false;
@@ -415,8 +470,13 @@ export function Workbench({
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => {
     if (!selectedId) return;
-    setChapters((items) => items.map((item) => item.id === selectedId ? { ...item, wordCount: editor.wordCount } : item));
-  }, [editor.wordCount, selectedId]);
+    if (!["clean", "saved", "recovery"].includes(editor.status)) return;
+    setChapters((items) => {
+      const current = items.find((item) => item.id === selectedId);
+      if (!current || current.wordCount === editor.wordCount) return items;
+      return items.map((item) => item.id === selectedId ? { ...item, wordCount: editor.wordCount } : item);
+    });
+  }, [editor.wordCount, editor.status, selectedId]);
 
   const selectChapter = async (chapterId: string) => {
     if (chapterId === selectedId || navigationBusy) return;
@@ -445,6 +505,46 @@ export function Workbench({
       setNavigationBusy(false);
     }
   };
+
+  commandShortcutRef.current = {
+    chapters: orderedChapters,
+    selectedId,
+    select: selectChapter,
+    snapshot: () => { void createSnapshot("快捷键快照"); },
+  };
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      const modifier = event.ctrlKey || event.metaKey;
+      const key = event.key.toLowerCase();
+      if (modifier && !event.altKey && key === "k") {
+        event.preventDefault();
+        setPaletteOpen((value) => !value);
+        return;
+      }
+      if (modifier && event.shiftKey && key === "f") {
+        event.preventDefault();
+        setFocusMode((value) => !value);
+        return;
+      }
+      if (modifier && event.altKey && key === "s") {
+        event.preventDefault();
+        commandShortcutRef.current.snapshot?.();
+        return;
+      }
+      if (event.altKey && !modifier && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        const current = commandShortcutRef.current;
+        const index = current.chapters.findIndex((item) => item.id === current.selectedId);
+        if (index < 0) return;
+        const target = current.chapters[index + (event.key === "ArrowDown" ? 1 : -1)];
+        if (!target) return;
+        event.preventDefault();
+        void current.select?.(target.id);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
 
   /** Resolve a conflict explicitly: keep the disk text or overwrite with the draft. */
   const resolveConflict = async (choice: "keep_disk" | "keep_memory") => {
@@ -709,6 +809,21 @@ export function Workbench({
       : "只读保护已启用，可查看并处理恢复候选"
     : "本地书库已连接";
 
+  const updateFocusSettings = (next: FocusSettings) => {
+    setFocusSettings(next);
+    saveFocusSettings(next);
+  };
+
+  const centerCaret = (textarea: HTMLTextAreaElement) => {
+    if (!focusSettings.typewriter) return;
+    const computed = Number.parseFloat(window.getComputedStyle(textarea).lineHeight);
+    const lineHeight = Number.isFinite(computed)
+      ? computed
+      : focusSettings.fontSize * focusSettings.lineHeight;
+    const line = textarea.value.slice(0, textarea.selectionStart).split("\n").length - 1;
+    textarea.scrollTop = Math.max(0, line * lineHeight - textarea.clientHeight / 2);
+  };
+
   /** Track the textarea selection so the 选区改写 bar only appears with an excerpt. */
   const captureSelection = (element: HTMLTextAreaElement) => {
     const { selectionStart, selectionEnd, value } = element;
@@ -792,7 +907,72 @@ export function Workbench({
     editor.redo();
   };
 
-  return <div className="h-screen overflow-hidden bg-canvas text-ink">
+  const paletteCommands: CommandItem[] = (() => {
+    const currentIndex = orderedChapters.findIndex((item) => item.id === selectedId);
+    const previous = currentIndex > 0 ? orderedChapters[currentIndex - 1] : null;
+    const next = currentIndex >= 0 ? orderedChapters[currentIndex + 1] ?? null : null;
+    return [
+      {
+        id: "save", label: "保存正文", detail: "立即把当前章节写入本地书库", shortcut: "Ctrl S",
+        disabled: !selected || editor.readOnly, run: () => { void editor.save(); },
+      },
+      {
+        id: "snapshot", label: "创建版本快照", detail: "先保存正文，再记录一个版本节点", shortcut: "Ctrl Alt S",
+        disabled: !selected || editor.readOnly || snapshotLoading,
+        run: () => { void createSnapshot("手动快照"); },
+      },
+      {
+        id: "focus", label: focusMode ? "退出专注写作" : "进入专注写作",
+        detail: "隐藏侧栏与工具栏，可调字号、主题与番茄钟", shortcut: "Ctrl Shift F",
+        run: () => setFocusMode((value) => !value),
+      },
+      {
+        id: "prev", label: "上一章", detail: previous ? previous.title : "已经是第一章",
+        shortcut: "Alt ↑", disabled: !previous, run: () => { if (previous) void selectChapter(previous.id); },
+      },
+      {
+        id: "next", label: "下一章", detail: next ? next.title : "已经是最后一章",
+        shortcut: "Alt ↓", disabled: !next, run: () => { if (next) void selectChapter(next.id); },
+      },
+      {
+        id: "find", label: "查找替换本章", detail: "打开本章查找替换栏", shortcut: "Ctrl F",
+        disabled: !selected, run: () => setFindSignal((value) => value + 1),
+      },
+      {
+        id: "search", label: "全文检索", detail: "打开右侧「查」面板搜索全书、素材与设定", shortcut: "Ctrl K",
+        run: () => selectRailTab("materials"),
+      },
+      {
+        id: "bible-characters", label: "打开角色库", detail: "查看角色条目与人物关系图谱",
+        run: () => openBible("characters"),
+      },
+      {
+        id: "bible-terms", label: "打开词条库", detail: "查看世界观与专有名词词条",
+        run: () => openBible("glossary"),
+      },
+      { id: "memo", label: "打开备忘录", detail: "记录灵感与伏笔提醒", run: () => setMemoOpen(true) },
+      { id: "outline", label: "打开大纲与章卡", detail: "规划分卷、章节与细纲", run: () => setOutlineOpen(true) },
+      {
+        id: "check", label: "合规检查", detail: "检查风险词、标点与段落", disabled: !selected,
+        run: () => openCompliance("check"),
+      },
+      {
+        id: "format", label: "智能排版", detail: "先预览再应用到正文", disabled: !selected,
+        run: () => openCompliance("format"),
+      },
+      { id: "stats", label: "写作统计", detail: "查看字数与写作节奏", run: () => setStatsOpen(true) },
+      { id: "export", label: "导出作品", detail: "TXT / DOCX / EPUB / Markdown", run: () => setExportOpen(true) },
+      { id: "tools", label: "数据与回看", detail: "风格、摘要、伏笔、检查与版本对比", run: () => setToolsOpen(true) },
+      {
+        id: "exit-library", label: "返回作品库", detail: "回到一级页面选择其他作品",
+        disabled: !onExitLibrary, run: () => onExitLibrary?.(),
+      },
+    ];
+  })();
+
+  const focusPalette = focusThemeColors(focusSettings.theme);
+
+  return <div className={`workbench-shell h-screen overflow-hidden bg-canvas text-ink ${focusMode ? "is-focus-mode" : ""}`}>
     <header className="app-header">
       <div className="flex items-center gap-3">
         {onExitLibrary && (
@@ -808,6 +988,8 @@ export function Workbench({
         <button type="button" className="header-act" onClick={() => setStatsOpen(true)}>写作统计</button>
         <button type="button" className="header-act" disabled={!selected}
           onClick={() => openCompliance("check")}>合规排版</button>
+        <button type="button" className="header-act" onClick={() => setFocusMode((value) => !value)}
+          aria-pressed={focusMode} title="专注写作（Ctrl+Shift+F）">{focusMode ? "退出专注" : "专注写作"}</button>
         {RELEASE_SCOPE.outline && <span className="header-act-sep" />}
         <button type="button" className="header-act header-act-primary" disabled={wrapupBusy}
           onClick={() => void openWrapUp()}>{wrapupBusy ? "保存中…" : "收工"}</button>
@@ -823,7 +1005,9 @@ export function Workbench({
           <Icon name="panel" /></button>
       </div>
     </header>
-    <div className={`workbench-grid ${rightOpen ? "" : "status-collapsed"} ${leftCollapsed ? "left-collapsed" : ""} ${railDragging ? "is-resizing" : ""}`}
+    {focusMode && <FocusModeControls settings={focusSettings} onChange={updateFocusSettings}
+      onExit={() => setFocusMode(false)} />}
+    <div className={`workbench-grid ${rightOpen ? "" : "status-collapsed"} ${leftCollapsed ? "left-collapsed" : ""} ${focusMode ? "focus-grid" : ""} ${railDragging ? "is-resizing" : ""}`}
       style={{ "--rail-width": `${rail.width}px` } as React.CSSProperties}>
       <div className={`workbench-left ${leftCollapsed ? "is-collapsed" : ""}`}>
         {leftCollapsed ? (
@@ -852,7 +1036,8 @@ export function Workbench({
               memoPreview={memoPreview} />} />
         )}
       </div>
-      <main className="editor-column">
+      <main className="editor-column"
+        style={focusMode ? { background: focusPalette.background, color: focusPalette.color } : undefined}>
         <AssistantActionBar tabs={rail.tabs} active={rail.active} open={rightOpen}
           onSelect={selectRailTab}
           menu={<WorkbenchMoreMenu
@@ -862,6 +1047,8 @@ export function Workbench({
             snapshots={snapshots} snapshotLoading={snapshotLoading} snapshotError={snapshotError}
             rollbackDisabled={rollbackDisabled} readOnly={editor.readOnly}
             onCreateSnapshot={createSnapshot} onRollbackSnapshot={(id) => void rollbackSnapshot(id)}
+            onRenameSnapshot={(id, name) => void renameSnapshot(id, name)}
+            onCompareSnapshot={compareSnapshotFromPanel}
             chapterId={selectedId ?? ""} chapterBody={editor.body}
             candidates={candidates} candidateLoading={candidateLoading} candidateError={candidateError}
             candidateBusy={candidateBusy} candidateAdoptDisabled={rollbackDisabled}
@@ -871,7 +1058,11 @@ export function Workbench({
             onDismissCandidate={(id) => void dismissCandidate(id)}
             onRollbackCandidate={(id) => void rollbackCandidate(id)}
             backupStatus={backupStatus}
-            onOpenTools={() => setToolsOpen(true)}
+            onOpenTools={() => {
+              setToolsInitialTool(undefined);
+              setToolsLeftSnapshot(null);
+              setToolsOpen(true);
+            }}
             onOpenArchive={() => setArchiveOpen(true)}
             onOpenExport={() => setExportOpen(true)}
             onOpenBackup={() => setBackupOpen(true)} />} />
@@ -888,6 +1079,7 @@ export function Workbench({
           <EditorToolbar body={editor.body} readOnly={editor.readOnly}
             canUndo={editor.canUndo} canRedo={editor.canRedo}
             textareaRef={textareaRef} openSearchToken={findSignal}
+            searchPreset={findPreset} onSearchPresetConsumed={() => setFindPreset("")}
             onUndo={undoEditor} onRedo={redoEditor}
             onReplaceRange={(start, end, text) => editor.replaceRange(start, end, text)}
             onSelectionChange={(next) => {
@@ -930,7 +1122,12 @@ export function Workbench({
             </p>
           )}
           <div className="editor-scroll"><textarea ref={textareaRef} aria-label="章节正文" value={editor.body}
-            readOnly={editor.readOnly} onChange={(event) => editor.changeBody(event.target.value)}
+            style={focusMode ? {
+              fontSize: `${focusSettings.fontSize}px`, lineHeight: focusSettings.lineHeight,
+              background: "transparent", color: focusPalette.color,
+            } : undefined}
+            readOnly={editor.readOnly}
+            onChange={(event) => { editor.changeBody(event.target.value); centerCaret(event.currentTarget); }}
             onKeyDown={(event) => {
               const modifier = event.ctrlKey || event.metaKey;
               if (!modifier || editor.readOnly) return;
@@ -946,14 +1143,14 @@ export function Workbench({
                 setFindSignal((value) => value + 1);
               }
             }}
-            onSelect={(event) => captureSelection(event.currentTarget)}
-            onMouseUp={(event) => captureSelection(event.currentTarget)}
-            onKeyUp={(event) => captureSelection(event.currentTarget)}
+            onSelect={(event) => { captureSelection(event.currentTarget); centerCaret(event.currentTarget); }}
+            onMouseUp={(event) => { captureSelection(event.currentTarget); centerCaret(event.currentTarget); }}
+            onKeyUp={(event) => { captureSelection(event.currentTarget); centerCaret(event.currentTarget); }}
             onCompositionStart={editor.startComposition}
             onCompositionEnd={(event) => editor.endComposition(event.currentTarget.value)}
             onBlur={() => void editor.save()} placeholder={editor.status === "loading" ? "正在读取正文…" : "从这里开始，写下这一幕……"}
             className="manuscript-editor" /></div>
-          <footer className="editor-footer"><span>{["pending", "dirty", "saving"].includes(editor.status)
+          <footer className="editor-footer"><span aria-live="polite">{["pending", "dirty", "saving"].includes(editor.status)
             ? "有未落盘的改动 · 失焦或 Ctrl S 立即保存"
             : "正文已落盘"}</span>
             <span>{formatSavedAt(editor.lastSavedAt)}{!rightOpen && " · 专注写作"}</span></footer>
@@ -965,6 +1162,8 @@ export function Workbench({
         project={project} api={api} chapter={selected ?? null}
         railTabs={rail.tabs} railTab={rail.active}
         railDragging={railDragging} onRailResizeStart={onRailResizeStart}
+        volumes={volumes}
+        onLocateSearch={(result, keyword) => void locateSearchResult(result, keyword)}
         onClose={() => setRightOpen(false)} onRetry={editor.retry}
         onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined} /></div>
     </div>
@@ -990,8 +1189,13 @@ export function Workbench({
       }} />
     <OutlinePanel open={outlineOpen} onClose={() => setOutlineOpen(false)} project={project} api={api}
       chapters={chapters} readOnly={readOnly} />
-    <S1ToolsPanel open={toolsOpen} onClose={() => setToolsOpen(false)} project={project} api={api}
-      chapter={selected} snapshots={snapshots} readOnly={readOnly} />
+    <S1ToolsPanel open={toolsOpen} onClose={() => {
+      setToolsOpen(false);
+      setToolsInitialTool(undefined);
+      setToolsLeftSnapshot(null);
+    }} project={project} api={api}
+      chapter={selected} snapshots={snapshots} readOnly={readOnly}
+      initialTool={toolsInitialTool} initialLeftSnapshotId={toolsLeftSnapshot ?? undefined} />
     <WrapUpDialog open={wrapupOpen} onClose={() => setWrapupOpen(false)}
       chapterTitle={selected?.title ?? null} chapterWords={editor.wordCount}
       lastSavedAt={editor.lastSavedAt}
@@ -1013,6 +1217,8 @@ export function Workbench({
           0, editor.body.length, editor.body, formatted, "一键排版前",
         )} />
     )}
+    <CommandPalette open={paletteOpen} commands={paletteCommands}
+      onClose={() => setPaletteOpen(false)} />
   </div>;
 }
 

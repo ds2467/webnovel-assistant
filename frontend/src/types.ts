@@ -200,6 +200,8 @@ export interface Snapshot {
   snapshotId: string;
   chapterId: string;
   reason: string;
+  /** Optional user-assigned display name; falls back to reason when empty. */
+  name?: string;
   timestamp: string;
   wordCount: number;
   spanCount: number;

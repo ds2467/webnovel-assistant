@@ -419,6 +419,18 @@ export class WorkbenchApi {
     );
   }
 
+  renameSnapshot(projectId: string, chapterId: string, snapshotId: string, name: string): Promise<Snapshot> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/${chapterId}/snapshots/${snapshotId}`,
+      {
+        method: "PATCH",
+        headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ name }),
+      },
+      true,
+    );
+  }
+
   // A9: chapter text candidates (propose -> adopt -> roll back)
   listCandidates(projectId: string, chapterId: string): Promise<CandidateView[]> {
     return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/candidates`);

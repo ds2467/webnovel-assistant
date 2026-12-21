@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
-import type { MaterialRecord, MaterialView, Project, SearchResult } from "../types";
+import type {
+  MaterialRecord, MaterialView, Project, SearchResult, VolumeInfo,
+} from "../types";
 
 interface WorkspaceProps {
   project: Project;
   api: WorkbenchApi;
   readOnly: boolean;
+  volumes?: VolumeInfo[];
+  /** 点击检索结果定位到章节 / 设定；keyword 为本次实际检索词。 */
+  onLocate?: (result: SearchResult, keyword: string) => void;
 }
+
+type KindFilter = "all" | SearchResult["kind"];
 
 /**
  * 右栏助手槽的查询区。
@@ -16,29 +23,91 @@ export function MaterialWorkspace(props: WorkspaceProps) {
   return <div className="rail-query"><SearchBrowser {...props} /><MaterialDrawer {...props} /></div>;
 }
 
-function SearchBrowser({ project, api, readOnly }: WorkspaceProps) {
+export function splitHighlightParts(snippet: string, terms: string[]): { text: string; match: boolean }[] {
+  const cleaned = [...new Set(terms.map((term) => term.trim()).filter(Boolean))]
+    .sort((left, right) => right.length - left.length);
+  if (cleaned.length === 0) return snippet ? [{ text: snippet, match: false }] : [];
+  const escaped = cleaned.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(escaped.join("|"), "gi");
+  const parts: { text: string; match: boolean }[] = [];
+  let cursor = 0;
+  for (const found of snippet.matchAll(pattern)) {
+    const start = found.index ?? 0;
+    if (start > cursor) parts.push({ text: snippet.slice(cursor, start), match: false });
+    parts.push({ text: found[0], match: true });
+    cursor = start + found[0].length;
+  }
+  if (cursor < snippet.length) parts.push({ text: snippet.slice(cursor), match: false });
+  return parts;
+}
+
+function SearchBrowser({ project, api, readOnly, volumes = [], onLocate }: WorkspaceProps) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [searchedKeyword, setSearchedKeyword] = useState("");
+  const [kind, setKind] = useState<KindFilter>("all");
+  const [volume, setVolume] = useState("");
+  const [role, setRole] = useState("");
+  const [characters, setCharacters] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (typeof api.getBible !== "function") return;
+    let active = true;
+    api.getBible(project.projectId).then((bible) => {
+      if (!active) return;
+      const names = bible.entries
+        .filter((entry) => entry.type === "character")
+        .map((entry) => entry.name);
+      setCharacters([...new Set(names)]);
+    }).catch(() => {
+      if (active) setCharacters([]);
+    });
+    return () => { active = false; };
+  }, [api, project.projectId]);
+
   const run = async () => {
     const keyword = query.trim();
-    if (!keyword) { setResults([]); setSearched(false); return; }
+    if (!keyword && !role) { setResults([]); setSearched(false); setSearchedKeyword(""); return; }
+    const actualQuery = role ? `${keyword} ${role}`.trim() : keyword;
     setBusy(true); setMessage("");
-    try { setResults(await api.search(project.projectId, keyword)); setSearched(true); }
-    catch (err) { setMessage(messageOf(err, "检索失败，可尝试重建索引。")); }
-    finally { setBusy(false); }
+    try {
+      const kindFilter = kind === "all" ? undefined : kind;
+      const found = kindFilter === undefined && !volume
+        ? await api.search(project.projectId, actualQuery)
+        : await api.search(project.projectId, actualQuery, kindFilter, volume || undefined);
+      setResults(found);
+      setSearched(true);
+      setSearchedKeyword(actualQuery);
+    } catch (err) {
+      setMessage(messageOf(err, "检索失败，可尝试重建索引。"));
+    } finally { setBusy(false); }
   };
   const rebuild = async () => {
     setBusy(true);
     try {
       const status = await api.rebuildSearchIndex(project.projectId);
       setMessage(`索引已重建，共 ${status.documentCount} 份文档。`);
-      if (query.trim()) { setResults(await api.search(project.projectId, query.trim())); setSearched(true); }
+      const keyword = query.trim();
+      if (keyword || role) {
+        const actualQuery = role ? `${keyword} ${role}`.trim() : keyword;
+        const kindFilter = kind === "all" ? undefined : kind;
+        const found = kindFilter === undefined && !volume
+          ? await api.search(project.projectId, actualQuery)
+          : await api.search(project.projectId, actualQuery, kindFilter, volume || undefined);
+        setResults(found); setSearched(true); setSearchedKeyword(actualQuery);
+      }
     } catch (err) { setMessage(messageOf(err, "索引重建失败。")); }
     finally { setBusy(false); }
   };
+
+  const highlightTerms = useMemo(
+    () => searchedKeyword.split(/\s+/).filter(Boolean),
+    [searchedKeyword],
+  );
+
   return <section className="rail-search" aria-label="全文检索">
     <div className="rail-head"><span className="rail-kicker">检索全书</span>
       <button type="button" className="rail-link" disabled={busy || readOnly} title="覆盖已保存章节、素材与设定；SQLite 仅作可重建缓存"
@@ -47,16 +116,50 @@ function SearchBrowser({ project, api, readOnly }: WorkspaceProps) {
       <input aria-label="检索关键词" placeholder="人物、地点、功法、资料" value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter") void run(); }} />
-      <button type="button" className="rail-go" aria-label="检索" disabled={busy || !query.trim()}
+      <button type="button" className="rail-go" aria-label="检索" disabled={busy || (!query.trim() && !role)}
         onClick={() => void run()}>{busy ? "…" : "查"}</button>
+    </div>
+    <div className="rail-search-filters" aria-label="检索筛选">
+      <select aria-label="检索类型" value={kind}
+        onChange={(event) => setKind(event.target.value as KindFilter)}>
+        <option value="all">全部类型</option>
+        <option value="chapter">章节</option>
+        <option value="setting">设定</option>
+        <option value="material">素材</option>
+      </select>
+      <select aria-label="筛选分卷" value={volume}
+        onChange={(event) => setVolume(event.target.value)}>
+        <option value="">全部分卷</option>
+        {volumes.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+      </select>
+      <select aria-label="筛选角色" value={role}
+        onChange={(event) => setRole(event.target.value)}>
+        <option value="">全部角色</option>
+        {characters.map((name) => <option key={name} value={name}>{name}</option>)}
+      </select>
     </div>
     {message && <p className="rail-note" role="status">{message}</p>}
     <ul className="rail-results">
-      {results.map((item) => <li key={`${item.kind}:${item.resourceId}`}>
-        <div className="rail-result-head"><strong>{item.title}</strong>
-          <span>{kindLabel(item.kind)}{item.volume && ` · ${item.volume}`}</span></div>
-        <p>{item.snippet}</p>
-      </li>)}
+      {results.map((item) => {
+        const content = <>
+          <div className="rail-result-head"><strong>{item.title}</strong>
+            <span>{kindLabel(item.kind)}{item.volume && ` · ${item.volume}`}</span></div>
+          <p className="rail-result-snippet">
+            {splitHighlightParts(item.snippet, highlightTerms).map((part, index) => (
+              part.match ? <mark key={index}>{part.text}</mark> : <span key={index}>{part.text}</span>
+            ))}
+          </p>
+        </>;
+        return <li key={`${item.kind}:${item.resourceId}`}>
+          {onLocate ? (
+            <button type="button" className="rail-result-button"
+              title={item.kind === "chapter" ? "跳转到该章节并定位关键词" : "打开设定目录"}
+              onClick={() => onLocate(item, searchedKeyword)}>
+              {content}
+            </button>
+          ) : content}
+        </li>;
+      })}
       {results.length === 0 && <li className="rail-empty">{searched ? "没有命中，换个更短的词试试。" : "输入关键词后开始检索。"}</li>}
     </ul>
   </section>;

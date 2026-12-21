@@ -863,4 +863,51 @@ describe("Workbench", () => {
     const exportDialog = await screen.findByRole("dialog", { name: "导出作品" });
     await closeDialog(exportDialog);
   });
+
+  it("test_专注写作_按钮进入隐藏外围并应用排版设置_退出恢复", async () => {
+    const api = fakeApi();
+    const { container } = render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: "专注写作" }));
+    expect(container.querySelector(".workbench-shell")).toHaveClass("is-focus-mode");
+    const hud = screen.getByRole("region", { name: "专注写作设置" });
+    expect(hud).toBeInTheDocument();
+    const textarea = screen.getByLabelText("章节正文");
+    expect(textarea).toHaveStyle({ fontSize: "18px" });
+
+    await userEvent.click(screen.getByRole("button", { name: "增大字号" }));
+    expect(textarea).toHaveStyle({ fontSize: "19px" });
+    await userEvent.click(screen.getByRole("button", { name: "羊皮" }));
+    expect(textarea).toHaveStyle({ background: "transparent", color: "#3d3326" });
+
+    await userEvent.click(within(hud).getByRole("button", { name: "退出专注" }));
+    expect(container.querySelector(".workbench-shell")).not.toHaveClass("is-focus-mode");
+    expect(screen.queryByRole("region", { name: "专注写作设置" })).not.toBeInTheDocument();
+  });
+
+  it("test_全局快捷键_CtrlK命令面板执行专注_CtrlShiftF切换_Alt切章", async () => {
+    const second = { ...record, id: "c-2", title: "第二章", relativePath: "05-正文/卷一/第二章.md",
+      metadata: { ...record.metadata, id: "c-2", title: "第二章", order: 2 } };
+    const api = fakeApi({
+      listChapters: vi.fn().mockResolvedValue([record.metadata, second.metadata]),
+      getChapter: vi.fn().mockImplementation((_pid: string, chapterId: string) =>
+        Promise.resolve(chapterId === "c-2" ? second : record)),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const palette = await screen.findByRole("dialog", { name: "命令面板" });
+    await userEvent.type(within(palette).getByLabelText("搜索命令"), "专注");
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("region", { name: "专注写作设置" })).toBeInTheDocument());
+
+    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "专注写作设置" })).not.toBeInTheDocument());
+
+    fireEvent.keyDown(window, { key: "ArrowDown", altKey: true });
+    await waitFor(() => expect(api.getChapter).toHaveBeenCalledWith("project-1", "c-2"));
+    expect(await screen.findByRole("heading", { name: "第二章" })).toBeInTheDocument();
+  });
 });

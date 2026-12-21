@@ -33,8 +33,8 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   } as unknown as WorkbenchApi;
 }
 
-function mount(api: WorkbenchApi, readOnly = false) {
-  render(<MaterialWorkspace project={project} api={api} readOnly={readOnly} />);
+function mount(api: WorkbenchApi, readOnly = false, extra: Partial<React.ComponentProps<typeof MaterialWorkspace>> = {}) {
+  render(<MaterialWorkspace project={project} api={api} readOnly={readOnly} {...extra} />);
 }
 
 it("test_素材区默认折叠_展开后才出现录入表单", async () => {
@@ -54,7 +54,7 @@ it("test_检索_回车返回命中并标注来源", async () => {
   await waitFor(() => expect(api.search).toHaveBeenCalledWith("project-1", "雾都"));
   expect(screen.getByText("雨夜")).toBeInTheDocument();
   expect(screen.getByText("章节 · 卷一")).toBeInTheDocument();
-  expect(screen.getByText(/林岚在雾都的雨里/)).toBeInTheDocument();
+  expect(screen.getByText("雨夜").closest("li")).toHaveTextContent("林岚在雾都的雨里");
 });
 
 it("test_检索空结果_提示换更短的词", async () => {
@@ -85,4 +85,45 @@ it("test_只读项目_禁用录入与重建索引", async () => {
 
   expect(screen.getByRole("button", { name: "重建索引" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "＋ 新建" })).toBeDisabled();
+});
+
+it("test_检索增强_按类型分卷角色筛选_高亮摘要并点击定位", async () => {
+  const api = fakeApi({
+    getBible: vi.fn().mockResolvedValue({ entries: [
+      { id: "ch-1", type: "character", name: "林岚", aliases: [], fields: {}, refs: [], body: "" },
+      { id: "s-1", type: "world", name: "雾都", aliases: [], fields: {}, refs: [], body: "" },
+    ] }),
+  });
+  const onLocate = vi.fn();
+  mount(api, false, {
+    volumes: [{ name: "卷一", order: 1, chapterCount: 1, wordCount: 10 }],
+    onLocate,
+  });
+  await waitFor(() => expect(screen.getByLabelText("筛选角色")).toHaveTextContent("林岚"));
+  await userEvent.type(screen.getByLabelText("检索关键词"), "雾都");
+  await userEvent.selectOptions(screen.getByLabelText("检索类型"), "chapter");
+  await userEvent.selectOptions(screen.getByLabelText("筛选分卷"), "卷一");
+  await userEvent.selectOptions(screen.getByLabelText("筛选角色"), "林岚");
+  await userEvent.click(screen.getByRole("button", { name: "检索" }));
+
+  await waitFor(() => expect(api.search).toHaveBeenCalledWith(
+    "project-1", "雾都 林岚", "chapter", "卷一",
+  ));
+  const mark = screen.getByText("雾都", { selector: "mark" });
+  expect(mark).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /雨夜/ }));
+  expect(onLocate).toHaveBeenCalledWith(hit, "雾都 林岚");
+});
+
+it("test_检索增强_仅选角色也可发起检索并传递undefined筛选", async () => {
+  const api = fakeApi({
+    getBible: vi.fn().mockResolvedValue({ entries: [
+      { id: "ch-1", type: "character", name: "林岚", aliases: [], fields: {}, refs: [], body: "" },
+    ] }),
+  });
+  mount(api);
+  await waitFor(() => expect(screen.getByLabelText("筛选角色")).toHaveTextContent("林岚"));
+  await userEvent.selectOptions(screen.getByLabelText("筛选角色"), "林岚");
+  await userEvent.click(screen.getByRole("button", { name: "检索" }));
+  await waitFor(() => expect(api.search).toHaveBeenCalledWith("project-1", "林岚"));
 });

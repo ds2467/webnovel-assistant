@@ -112,6 +112,24 @@ class SnapshotStore:
             raise ConflictError("Snapshot chapter ownership mismatch")
         return LoadedSnapshot(snapshot, metadata, normalize_text(document.body), provenance)
 
+    def rename(self, root: Path, snapshot_id: str, name: str) -> Snapshot:
+        """Update only the display name of one snapshot in the manifest."""
+
+        manifest = self._load_manifest(root)
+        raw = next(
+            (item for item in manifest["snapshots"] if item.get("snapshotId") == snapshot_id),
+            None,
+        )
+        if not raw:
+            raise NotFoundError("Snapshot not found")
+        raw["name"] = name
+        snapshot = Snapshot.model_validate(raw)
+        content = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
+        JournalStore(root, f"snapshot-rename-{snapshot_id}").execute(
+            [_content_operation(root, SNAPSHOT_MANIFEST, content)]
+        )
+        return snapshot
+
     def list(self, root: Path) -> list[Snapshot]:
         """Return every validated snapshot manifest entry without loading bodies."""
 

@@ -8,6 +8,7 @@ from app.domain.diff import build_diff
 from app.domain.provenance import validate_spans
 from app.domain.text import body_hash, count_words, hash_bytes
 from app.models import (
+    BusinessRuleError,
     ChapterProvenance,
     ComparisonSide,
     ConflictError,
@@ -57,6 +58,33 @@ class VersionService:
             provenance = self._provenance.get(context.root, chapter_id)
             snapshot = self._snapshots.create(context.root, chapter, provenance, reason)
             self._remember(context, "snapshot", idempotency_key, fingerprint, snapshot)
+            return snapshot
+
+    def rename_snapshot(
+        self,
+        context: ProjectContext,
+        chapter_id: str,
+        snapshot_id: str,
+        name: str,
+        idempotency_key: str = "",
+    ) -> Snapshot:
+        """Name one snapshot without changing its content or timestamp."""
+
+        clean = name.strip()
+        if not clean:
+            raise BusinessRuleError("快照名称不能为空")
+        fingerprint = _fingerprint(
+            "snapshot-rename",
+            {"chapterId": chapter_id, "snapshotId": snapshot_id, "name": clean},
+        )
+        with self._lock:
+            cached = self._cached(context, "snapshot-rename", idempotency_key, fingerprint)
+            if cached:
+                return cached
+            loaded = self._snapshots.load(context.root, snapshot_id)
+            self._require_snapshot_chapter(loaded, chapter_id)
+            snapshot = self._snapshots.rename(context.root, snapshot_id, clean)
+            self._remember(context, "snapshot-rename", idempotency_key, fingerprint, snapshot)
             return snapshot
 
     def list_snapshots(self, context: ProjectContext, chapter_id: str) -> list[Snapshot]:
@@ -190,10 +218,11 @@ class VersionService:
 def _snapshot_side(loaded) -> ComparisonSide:
     """Describe an immutable snapshot using the shared hash and word-count rules."""
 
+    display_name = loaded.snapshot.name or loaded.snapshot.reason
     return ComparisonSide(
         source="snapshot",
         snapshot_id=loaded.snapshot.snapshot_id,
-        label=f"快照：{loaded.snapshot.reason}",
+        label=f"快照：{display_name}",
         content_hash=body_hash(loaded.body),
         file_hash=loaded.snapshot.file_hash,
         word_count=count_words(loaded.body),

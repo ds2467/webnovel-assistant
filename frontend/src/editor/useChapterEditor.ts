@@ -59,6 +59,17 @@ interface Runtime {
 const AUTO_SAVE_DELAY_MS = 30_000;
 const HISTORY_LIMIT = 80;
 const TYPING_GROUP_MS = 1_200;
+
+/** Keep long chapters cheap to edit by shrinking full-text undo snapshots. */
+function historyLimitFor(bodyLength: number): number {
+  if (bodyLength > 50_000) return 20;
+  if (bodyLength > 20_000) return 40;
+  return HISTORY_LIMIT;
+}
+
+function trimHistory(stack: string[], limit: number): void {
+  while (stack.length > limit) stack.shift();
+}
 const CHINESE_CHAR = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
 const ENGLISH_WORD = /[A-Za-z]+(?:['-][A-Za-z]+)*/g;
 const initialState: EditorState = {
@@ -192,18 +203,19 @@ export function useChapterEditor({
     const changed = next !== current.body;
 
     if (changed) {
+      const historyLimit = historyLimitFor(next.length);
       if (historyMode === "typing") {
         const now = Date.now();
         const continuous = current.historyTypingOpen && now - current.historyTypingAt <= TYPING_GROUP_MS;
         if (!continuous) {
-          if (current.historyPast.length >= HISTORY_LIMIT) current.historyPast.shift();
           current.historyPast.push(current.body);
+          trimHistory(current.historyPast, historyLimit);
         }
         current.historyTypingOpen = true;
         current.historyTypingAt = now;
       } else if (historyMode === "programmatic") {
-        if (current.historyPast.length >= HISTORY_LIMIT) current.historyPast.shift();
         current.historyPast.push(current.body);
+        trimHistory(current.historyPast, historyLimit);
         current.historyTypingOpen = false;
         current.historyTypingAt = 0;
       } else {
@@ -269,8 +281,8 @@ export function useChapterEditor({
     const target = current.historyPast[current.historyPast.length - 1];
     if (current.failure === "conflict" || current.failure === "recovery" || current.failure === "recovery-invalid") return false;
     current.historyPast.pop();
-    if (current.historyFuture.length >= HISTORY_LIMIT) current.historyFuture.shift();
     current.historyFuture.push(current.body);
+    trimHistory(current.historyFuture, historyLimitFor(current.body.length));
     current.historyTypingOpen = false;
     current.historyTypingAt = 0;
     return writeBody(target, "none");
@@ -282,8 +294,8 @@ export function useChapterEditor({
     const target = current.historyFuture[current.historyFuture.length - 1];
     if (current.failure === "conflict" || current.failure === "recovery" || current.failure === "recovery-invalid") return false;
     current.historyFuture.pop();
-    if (current.historyPast.length >= HISTORY_LIMIT) current.historyPast.shift();
     current.historyPast.push(current.body);
+    trimHistory(current.historyPast, historyLimitFor(current.body.length));
     current.historyTypingOpen = false;
     current.historyTypingAt = 0;
     return writeBody(target, "none");

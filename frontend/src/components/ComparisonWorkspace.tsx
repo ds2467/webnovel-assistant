@@ -15,10 +15,13 @@ interface ComparisonProps {
   api: WorkbenchApi;
   chapter: ChapterMetadata | null;
   snapshots: Snapshot[];
+  initialLeftSnapshotId?: string;
 }
 
 /** Compare two saved versions without reading or merging the editor buffer. */
-export function ComparisonWorkspace({ project, api, chapter, snapshots }: ComparisonProps) {
+export function ComparisonWorkspace({
+  project, api, chapter, snapshots, initialLeftSnapshotId,
+}: ComparisonProps) {
   const [leftId, setLeftId] = useState("");
   const [rightId, setRightId] = useState("current");
   const [result, setResult] = useState<VersionComparison | null>(null);
@@ -27,11 +30,14 @@ export function ComparisonWorkspace({ project, api, chapter, snapshots }: Compar
   const [error, setError] = useState("");
 
   useEffect(() => {
-    setLeftId(snapshots[0]?.snapshotId ?? "");
+    const preselected = snapshots.some((item) => item.snapshotId === initialLeftSnapshotId)
+      ? initialLeftSnapshotId!
+      : (snapshots[0]?.snapshotId ?? "");
+    setLeftId(preselected);
     setRightId("current");
     setResult(null);
     setError("");
-  }, [chapter?.id, snapshots]);
+  }, [chapter?.id, snapshots, initialLeftSnapshotId]);
 
   const compare = async () => {
     if (!chapter || !leftId || leftId === rightId) return;
@@ -122,5 +128,5 @@ function SentenceText({ sentence, side }: { sentence: SentenceDiff; side: "left"
 
 function snapshotLabel(snapshot: Snapshot): string {
   const time = new Date(snapshot.timestamp).toLocaleString("zh-CN");
-  return `${snapshot.reason || "未命名快照"} · ${time}`;
+  return `${snapshot.name || snapshot.reason || "未命名快照"} · ${time}`;
 }

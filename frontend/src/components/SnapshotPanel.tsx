@@ -13,12 +13,14 @@ interface SnapshotPanelProps {
   onOpenChange?: (open: boolean) => void;
   onCreate: (reason: string) => void;
   onRollback: (snapshotId: string) => void;
+  onRename?: (snapshotId: string, name: string) => void;
+  onCompare?: (snapshotId: string) => void;
 }
 
 /** Collapsible snapshot manager: create, list, and roll back with confirmation. */
 export function SnapshotPanel({
   snapshots, loading, error, rollbackDisabled, readOnly = false,
-  open: controlledOpen, onOpenChange, onCreate, onRollback,
+  open: controlledOpen, onOpenChange, onCreate, onRollback, onRename, onCompare,
 }: SnapshotPanelProps) {
   const [innerOpen, setInnerOpen] = useState(false);
   const open = controlledOpen ?? innerOpen;
@@ -28,12 +30,28 @@ export function SnapshotPanel({
   };
   const [reason, setReason] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState("");
 
   const submit = () => {
     const trimmed = reason.trim();
     if (!trimmed || loading || readOnly) return;
     onCreate(trimmed);
     setReason("");
+  };
+
+  const startRename = (snapshot: Snapshot) => {
+    setConfirmingId(null);
+    setRenamingId(snapshot.snapshotId);
+    setNameDraft(snapshot.name || snapshot.reason || "");
+  };
+
+  const submitRename = (snapshotId: string) => {
+    const trimmed = nameDraft.trim();
+    if (!trimmed || !onRename || loading || readOnly) return;
+    onRename(snapshotId, trimmed);
+    setRenamingId(null);
+    setNameDraft("");
   };
 
   if (!open) {
@@ -61,10 +79,43 @@ export function SnapshotPanel({
       )}
       {snapshots.map((snapshot) => (
         <li key={snapshot.snapshotId} className="snapshot-item">
-          <div className="flex-1">
-            <p className="text-[11px] text-ink">{snapshot.reason || "未命名快照"}</p>
-            <p className="text-[9px] text-muted">{formatTime(snapshot.timestamp)}</p>
-          </div>
+          {renamingId === snapshot.snapshotId ? (
+            <form className="snapshot-rename-form flex-1" onSubmit={(event) => {
+              event.preventDefault();
+              submitRename(snapshot.snapshotId);
+            }}>
+              <input className="snapshot-input" aria-label="快照名称" autoFocus maxLength={100}
+                value={nameDraft} onChange={(event) => setNameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") { setRenamingId(null); setNameDraft(""); }
+                }} />
+              <div className="flex gap-1">
+                <button type="submit" className="primary-button h-7 px-2 text-[9px]"
+                  disabled={loading || readOnly || !nameDraft.trim()}>保存名称</button>
+                <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+                  onClick={() => { setRenamingId(null); setNameDraft(""); }}>取消</button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="flex-1 min-w-0">
+                <p className="truncate text-[11px] text-ink" title={snapshot.name || snapshot.reason || "未命名快照"}>
+                  {snapshot.name || snapshot.reason || "未命名快照"}</p>
+                <p className="text-[9px] text-muted">{formatTime(snapshot.timestamp)}</p>
+              </div>
+              <div className="snapshot-actions flex flex-wrap justify-end gap-1">
+                {onCompare && (
+                  <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+                    title="与当前已保存版本对比" onClick={() => onCompare(snapshot.snapshotId)}>对比当前</button>
+                )}
+                {onRename && (
+                  <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+                    disabled={loading || readOnly} title={readOnly ? "只读项目不能修改快照名称" : "重命名这个快照"}
+                    onClick={() => startRename(snapshot)}>命名</button>
+                )}
+              </div>
+            </>
+          )}
           {confirmingId === snapshot.snapshotId ? (
             <div className="flex gap-1">
               <button type="button" className="primary-button h-7 px-2 text-[9px]" disabled={rollbackDisabled || loading}

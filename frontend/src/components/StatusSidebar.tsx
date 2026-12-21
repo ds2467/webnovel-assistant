@@ -2,7 +2,7 @@ import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
 import { RAIL_TOOLS, toolLabel } from "../scope";
 import type { RailTab } from "../useAssistantRail";
-import type { ChapterMetadata, Project } from "../types";
+import type { ChapterMetadata, Project, SearchResult, VolumeInfo } from "../types";
 import { ContinueWorkspace } from "./ContinueWorkspace";
 import { DeflavorWorkspace } from "./DeflavorWorkspace";
 import { DraftWorkspace } from "./DraftWorkspace";
@@ -27,6 +27,10 @@ interface StatusSidebarProps {
   railTab?: RailTab;
   railDragging?: boolean;
   onRailResizeStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
+  /** 分卷列表，供全文检索按卷筛选。 */
+  volumes?: VolumeInfo[];
+  /** 点击检索结果定位到章节或设定。 */
+  onLocateSearch?: (result: SearchResult, keyword: string) => void;
   onClose: () => void;
   onRetry: () => void;
   onDisposeRecovery?: () => void;
@@ -81,7 +85,8 @@ export function StatusSidebar(props: StatusSidebarProps) {
             <section className="rail-section" id="assistant-rail-panel" role="tabpanel"
               aria-label={toolLabel(active)}>
               <div className="rail-query" hidden={active !== "materials"}>
-                <MaterialWorkspace project={props.project!} api={props.api!} readOnly={!!props.readOnly} />
+                <MaterialWorkspace project={props.project!} api={props.api!} readOnly={!!props.readOnly}
+                  volumes={props.volumes} onLocate={props.onLocateSearch} />
               </div>
               <div className="rail-query" hidden={active !== "continue"}>
                 <ContinueWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
@@ -130,6 +135,9 @@ export function StatusSidebar(props: StatusSidebarProps) {
         </section>
         <div className="mt-auto px-5 pb-6">
           <div className="shortcut-note"><p><kbd>Ctrl</kbd><span>+</span><kbd>S</kbd><span>立即保存</span></p>
+            <p><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span>命令面板</span></p>
+            <p><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>F</kbd><span>专注写作</span></p>
+            <p><kbd>Alt</kbd><span>+</span><kbd>↑</kbd><span>/</span><kbd>↓</kbd><span>切换章节</span></p>
             <p>失焦保存 · 30 秒空闲自动保存</p></div>
         </div>
       </div>
