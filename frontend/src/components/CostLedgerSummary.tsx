@@ -4,6 +4,8 @@ import type { CostLedgerOperation, CostLedgerView } from "../types";
 
 interface CostLedgerSummaryProps {
   projectId?: string;
+  /** Standalone creative studio ledger (app-level, not attached to a project). */
+  studio?: boolean;
   api: WorkbenchApi;
   /** Change this token after a generation so the ledger summary refetches. */
   refreshKey?: unknown;
@@ -37,7 +39,7 @@ const OP_ORDER: CostLedgerOperation[] = [
  * 80% warns, reaching 100% blocks further paid generations until raised.
  */
 export function CostLedgerSummary({
-  projectId, api, refreshKey, readOnly = false,
+  projectId, studio = false, api, refreshKey, readOnly = false,
 }: CostLedgerSummaryProps) {
   const [ledger, setLedger] = useState<CostLedgerView | null>(null);
   const [error, setError] = useState("");
@@ -47,11 +49,18 @@ export function CostLedgerSummary({
   const [budgetError, setBudgetError] = useState("");
   const [budgetNotice, setBudgetNotice] = useState("");
 
+  const enabled = studio || Boolean(projectId);
+
   useEffect(() => {
-    if (!projectId) return;
+    if (!enabled) return;
     let alive = true;
     setError("");
-    api.getCostLedger(projectId)
+    const request = studio
+      ? (typeof api.getCreativeStudioCostLedger === "function"
+        ? api.getCreativeStudioCostLedger() : null)
+      : api.getCostLedger(projectId!);
+    if (!request) return;
+    request
       .then((next) => {
         if (!alive) return;
         setLedger(next);
@@ -60,10 +69,10 @@ export function CostLedgerSummary({
       })
       .catch((err) => { if (alive) setError(messageOf(err, "成本台账读取失败。")); });
     return () => { alive = false; };
-  }, [api, projectId, refreshKey]);
+  }, [api, projectId, studio, enabled, refreshKey]);
 
   const saveBudget = async () => {
-    if (readOnly || !projectId) return;
+    if (readOnly || !enabled) return;
     setBudgetError("");
     setBudgetNotice("");
     const daily = parseLimit(dailyInput);
@@ -74,9 +83,9 @@ export function CostLedgerSummary({
     }
     setSavingBudget(true);
     try {
-      const next = await api.saveCostBudget(projectId, {
-        dailyLimitCny: daily, monthlyLimitCny: monthly,
-      });
+      const next = studio
+        ? await api.saveCreativeStudioBudget({ dailyLimitCny: daily, monthlyLimitCny: monthly })
+        : await api.saveCostBudget(projectId!, { dailyLimitCny: daily, monthlyLimitCny: monthly });
       setLedger(next);
       setDailyInput(toInput(next.budget?.dailyLimitCny));
       setMonthlyInput(toInput(next.budget?.monthlyLimitCny));
@@ -88,8 +97,9 @@ export function CostLedgerSummary({
     }
   };
 
-  if (!projectId) return null;
+  if (!enabled) return null;
 
+  const scopeLabel = studio ? "独立灵感" : "本作品";
   const totals = ledger?.totals;
   const recent = ledger ? ledger.entries.slice(0, 5) : [];
   const budget = ledger?.budget;
@@ -102,7 +112,7 @@ export function CostLedgerSummary({
       {ledger && totals && (
         <>
           <p className="s1-hint">
-            本作品累计调用 {totals.calls} 次 · 失败 {totals.failedCalls} 次 · {totals.totalTokens} token
+            {scopeLabel}累计调用 {totals.calls} 次 · 失败 {totals.failedCalls} 次 · {totals.totalTokens} token
             · 约 ¥{totals.estimatedCostCny.toFixed(4)}
             {totals.lastErrorCode && ` · 最近错误码 ${totals.lastErrorCode}`}
           </p>
@@ -119,7 +129,7 @@ export function CostLedgerSummary({
           </div>
           {budget && (
             <div className="cost-budget" aria-label="AI 预算">
-              <h6>AI 预算上限（本作品）</h6>
+              <h6>AI 预算上限（{scopeLabel}）</h6>
               <p className="s1-hint">
                 今日已用 ¥{budget.todayCostCny.toFixed(4)}（上限 {limitText(budget.dailyLimitCny)}）
                 · 本月已用 ¥{budget.monthCostCny.toFixed(4)}（上限 {limitText(budget.monthlyLimitCny)}）

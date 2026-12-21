@@ -142,6 +142,29 @@ it("test_成本台账_预算输入非法不发请求_保存失败展示错误", 
   expect(await screen.findByText("预算保存失败。")).toBeInTheDocument();
 });
 
+it("test_成本台账_独立灵感使用studio台账与预算接口", async () => {
+  const getCreativeStudioCostLedger = vi.fn().mockResolvedValue(budgetLedger);
+  const saveCreativeStudioBudget = vi.fn().mockResolvedValue({
+    ...budgetLedger,
+    budget: { ...budgetLedger.budget!, dailyLimitCny: 1, level: "ok", message: "" },
+  });
+  const api = {
+    getCreativeStudioCostLedger,
+    saveCreativeStudioBudget,
+  } as unknown as WorkbenchApi;
+  render(<CostLedgerSummary studio api={api} refreshKey={0} />);
+
+  expect(await screen.findByText(/独立灵感累计调用 3 次/)).toBeInTheDocument();
+  expect(screen.getByText("AI 预算上限（独立灵感）")).toBeInTheDocument();
+  expect(getCreativeStudioCostLedger).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText("日预算（元）"), { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存预算" }));
+  await waitFor(() => expect(saveCreativeStudioBudget).toHaveBeenCalledWith({
+    dailyLimitCny: 1, monthlyLimitCny: 10,
+  }));
+  expect(await screen.findByText("预算已保存。")).toBeInTheDocument();
+});
+
 it("test_成本台账_只读模式可看预算但不可保存", async () => {
   const api = fakeApi({ getCostLedger: vi.fn().mockResolvedValue(budgetLedger) });
   render(<CostLedgerSummary projectId="p1" api={api} refreshKey={0} readOnly />);

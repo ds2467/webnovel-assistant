@@ -61,6 +61,12 @@ class CreativeStudioService:
         self._executor = IdempotentExecutor()
         self._lock = threading.RLock()
 
+    @property
+    def root(self):
+        """App-data root that owns the studio draft and its AI cost ledger."""
+
+        return self._store.root
+
     def get_document(self) -> CreativeStudioDocument:
         with self._lock:
             return self._store.get()

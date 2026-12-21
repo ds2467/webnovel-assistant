@@ -5,6 +5,8 @@ import type {
   CreativeStudioGenerateResult,
   ReferenceSelection,
   ContextPreview,
+  CostBudgetInput,
+  CostLedgerView,
 } from "../types";
 import type { ApiRuntime } from "./core";
 
@@ -39,6 +41,17 @@ export const creativeMethods = {
     return this.request("/api/v1/creative/studio/generate", {
       method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(payload),
+    }, true);
+  },
+
+  // App-level studio AI ledger & budget (stored under the studio app-data root).
+  getCreativeStudioCostLedger(this: ApiRuntime): Promise<CostLedgerView> {
+    return this.request("/api/v1/creative/studio/cost-ledger");
+  },
+
+  saveCreativeStudioBudget(this: ApiRuntime, payload: CostBudgetInput): Promise<CostLedgerView> {
+    return this.request("/api/v1/creative/studio/cost-ledger/budget", {
+      method: "PUT", body: JSON.stringify(payload),
     }, true);
   },
 };

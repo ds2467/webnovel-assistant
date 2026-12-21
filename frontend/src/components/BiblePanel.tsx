@@ -80,6 +80,8 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
   const [editBody, setEditBody] = useState("");
   const [undo, setUndo] = useState<{ message: string; run: () => Promise<void> } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
+  const [repairBusy, setRepairBusy] = useState(false);
+  const [repairNotice, setRepairNotice] = useState("");
 
   // Cold-start wizard state: suggestions are read-only until explicitly adopted.
   const [coldOpen, setColdOpen] = useState(false);
@@ -125,6 +127,24 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
       setFormType((current) => (current === "character" ? "worldview" : current));
     }
   }, [open, initialView]);
+
+  const repairPaths = async () => {
+    if (readOnly) return;
+    setRepairBusy(true);
+    setRepairNotice("");
+    setError("");
+    try {
+      const result = await api.repairChapterPaths(project.projectId);
+      setRepairNotice(result.repaired > 0
+        ? `已修复 ${result.repaired} 个章节路径。`
+        : "没有需要修复的章节路径。");
+      await reload();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "章节路径修复失败。");
+    } finally {
+      setRepairBusy(false);
+    }
+  };
 
   const createEntry = async () => {
     if (readOnly) return;
@@ -358,14 +378,25 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
         <p className="modal-subtitle">{description}</p>
 
         {health && health.issues.length > 0 && (
-          <ul className="bible-health" aria-label="体检问题">
-            {health.issues.map((issue, index) => (
-              <li key={index} className={issue.severity === "error" ? "health-error" : "health-warning"}>
-                <strong>{issue.severity === "error" ? "错误" : "警告"}</strong> {issue.message}
-              </li>
-            ))}
-          </ul>
+          <div className="bible-health-wrap">
+            <ul className="bible-health" aria-label="体检问题">
+              {health.issues.map((issue, index) => (
+                <li key={index} className={issue.severity === "error" ? "health-error" : "health-warning"}>
+                  <strong>{issue.severity === "error" ? "错误" : "警告"}</strong> {issue.message}
+                </li>
+              ))}
+            </ul>
+            {health.issues.some((issue) => issue.code === "CHAPTER_PATH_MISMATCH") && (
+              <div className="s1-actions">
+                <button type="button" className="secondary-button" disabled={repairBusy || readOnly}
+                  onClick={() => void repairPaths()}>
+                  {repairBusy ? "修复中…" : "修复章节路径"}
+                </button>
+              </div>
+            )}
+          </div>
         )}
+        {repairNotice && <p className="s1-hint" role="status">{repairNotice}</p>}
 
         <section className="cold-start" aria-label="冷启动向导">
           <button type="button" className="secondary-button cold-start-toggle"

@@ -4,6 +4,7 @@ import type {
   ChapterMetadata, CreativeKind, CreativeStudioDraft, CreativeStudioDocument, Project, ProjectSummary,
 } from "../types";
 import { BiblePanel } from "./BiblePanel";
+import { CostLedgerSummary } from "./CostLedgerSummary";
 import { BookMetaWorkspace } from "./BookMetaWorkspace";
 import { CreativeIdeasWorkspace } from "./CreativeIdeasWorkspace";
 import { CreativeStudioDraftPanel } from "./CreativeStudioDraftPanel";
@@ -432,15 +433,18 @@ export function CreativeModule({
             </div>
           )}
           {standalone && (
-            <CreativeStudioDraftPanel
-              draft={studioDraft}
-              onChange={updateStudioDraft}
-              onSave={() => void saveStudioPanel()}
-              saving={studioSaving}
-              updatedAt={studioUpdatedAt}
-              error={studioError}
-              notice={studioNotice}
-            />
+            <>
+              <CreativeStudioDraftPanel
+                draft={studioDraft}
+                onChange={updateStudioDraft}
+                onSave={() => void saveStudioPanel()}
+                saving={studioSaving}
+                updatedAt={studioUpdatedAt}
+                error={studioError}
+                notice={studioNotice}
+              />
+              <CostLedgerSummary studio api={api} refreshKey={studioUpdatedAt} />
+            </>
           )}
           <div className="tools-grid">
             {CREATIVE_TOOLS.map((tool) => (

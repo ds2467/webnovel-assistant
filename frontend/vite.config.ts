@@ -12,7 +12,18 @@ export default defineConfig({
   build: {
     outDir: "../app/static",
     emptyOutDir: true,
-    rollupOptions: { input: resolve(__dirname, "workbench.html") },
+    rollupOptions: {
+      input: resolve(__dirname, "workbench.html"),
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules")) return "react-vendor";
+          if (id.includes("/src/components/") || id.includes("\\src\\components\\")) {
+            return "ui-components";
+          }
+          return undefined;
+        },
+      },
+    },
   },
   test: {
     environment: "jsdom",

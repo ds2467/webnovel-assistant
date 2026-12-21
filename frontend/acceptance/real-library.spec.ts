@@ -31,10 +31,10 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
 
   await installShell(page, copy);
 
-  // 新框架：启动落在「作品」库，左侧只保留 作品 / 创意 / 提示词 / 知识卡 四个模块。
+  // 新框架：启动落在「作品」库，左侧保留 作品 / 创意 / 拆书 / 提示词 / 知识卡 五个模块。
   const modules = page.getByRole("navigation", { name: "功能模块" });
-  await expect(modules.getByRole("button", { name: /^(作品|创意|提示词|知识卡)$/ }))
-    .toHaveText(["作品", "创意", "提示词", "知识卡"]);
+  await expect(modules.getByRole("button", { name: /^(作品|创意|拆书|提示词|知识卡)$/ }))
+    .toHaveText(["作品", "创意", "拆书", "提示词", "知识卡"]);
   await expect(modules.getByRole("button", { name: "作品" })).toHaveAttribute("aria-current", "page");
 
   // 侧边栏折叠：宽屏默认展开，可收起成图标窄条且不撑出横向滚动，再展开还原。
@@ -73,14 +73,14 @@ test("test_真书库副本_章节编辑检索面板快照对比候选与收工",
   await modules.getByRole("button", { name: "创意" }).click();
   await expect(page.getByRole("heading", { name: "创意", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /^大纲/ })).toBeEnabled();
-  await expect(page.getByRole("button", { name: /^脑洞/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /^金手指/ })).toBeEnabled();
   await modules.getByRole("button", { name: "提示词" }).click();
   await expect(page.getByRole("heading", { name: "提示词", exact: true })).toBeVisible();
   await modules.getByRole("button", { name: "知识卡" }).click();
   await expect(page.getByRole("heading", { name: "知识卡", exact: true })).toBeVisible();
   await modules.getByRole("button", { name: "作品" }).click();
   await expect(page.getByRole("heading", { name: "作品", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /导入 TXT/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /导入书籍/ }).first()).toBeVisible();
   // 书库副本自带 project.json，打开后沿用书库原名（未必等于此处填写的名称），故按按钮前缀定位。
   await page.getByRole("button", { name: /^继续写作 · / }).click();
   await expect(page.getByLabel("章节正文")).toHaveValue(/今天从这里开始/);

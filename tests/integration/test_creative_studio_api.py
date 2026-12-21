@@ -80,6 +80,36 @@ def test_studio_scratchpad_persists_locally_without_creating_a_project(
     assert len(projects.json()["data"]) == 0
 
 
+def test_studio_cost_ledger_and_budget_are_app_level(
+    client: TestClient, auth_headers
+):
+    fresh = client.get("/api/v1/creative/studio/cost-ledger", headers=auth_headers)
+    assert fresh.status_code == 200, fresh.text
+    assert fresh.json()["data"]["budget"]["level"] == "unconfigured"
+
+    saved = client.put(
+        "/api/v1/creative/studio/cost-ledger/budget",
+        headers=auth_headers,
+        json={"dailyLimitCny": 2.5, "monthlyLimitCny": 30},
+    )
+    assert saved.status_code == 200, saved.text
+    budget = saved.json()["data"]["budget"]
+    assert budget["dailyLimitCny"] == 2.5
+    assert budget["monthlyLimitCny"] == 30
+    assert budget["level"] == "ok"
+
+    again = client.get("/api/v1/creative/studio/cost-ledger", headers=auth_headers)
+    assert again.status_code == 200
+    assert again.json()["data"]["budget"]["dailyLimitCny"] == 2.5
+
+    invalid = client.put(
+        "/api/v1/creative/studio/cost-ledger/budget",
+        headers=auth_headers,
+        json={"dailyLimitCny": -1},
+    )
+    assert invalid.status_code == 422, invalid.text
+
+
 def test_studio_preview_and_guardrails(client: TestClient, auth_headers):
     preview = client.post(
         "/api/v1/creative/studio/context-preview",

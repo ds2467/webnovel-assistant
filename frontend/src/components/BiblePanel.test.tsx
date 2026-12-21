@@ -126,6 +126,30 @@ it("test_派生物过期_显示重新生成按钮并调用重建", async () => {
   await waitFor(() => expect(api.regenerateDerivatives).toHaveBeenCalledWith("project-1"));
 });
 
+it("test_体检发现章节路径不一致_提供修复入口并刷新", async () => {
+  const healthWithPath: HealthReport = {
+    issues: [{
+      severity: "warning",
+      code: "CHAPTER_PATH_MISMATCH",
+      message: "章节《雾都》的文件位置与分卷/序号不一致，可运行路径修复。",
+      entryId: "c-1",
+    }],
+  };
+  const getHealth = vi.fn()
+    .mockResolvedValueOnce(healthWithPath)
+    .mockResolvedValueOnce(healthy);
+  const repairChapterPaths = vi.fn().mockResolvedValue({ repaired: 1, chapterIds: ["c-1"] });
+  const api = fakeApi({ getHealth, repairChapterPaths });
+  mount(api);
+  await waitFor(() => expect(screen.getByText(/文件位置与分卷\/序号不一致/)).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole("button", { name: "修复章节路径" }));
+  await waitFor(() => expect(repairChapterPaths).toHaveBeenCalledWith("project-1"));
+  expect(await screen.findByText("已修复 1 个章节路径。")).toBeInTheDocument();
+  await waitFor(() => expect(getHealth).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("button", { name: "修复章节路径" })).not.toBeInTheDocument();
+});
+
 const graphBible: BibleDocumentResponse = {
   sourceHash: "hash-graph",
   entries: [

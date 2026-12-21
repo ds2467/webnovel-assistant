@@ -129,18 +129,20 @@ def regenerate_snapshot() -> None:
 
 
 def _parse_ts_interfaces() -> dict[str, dict]:
-    text = TYPES_PATH.read_text(encoding="utf-8")
+    sources = [TYPES_PATH, *sorted((TYPES_PATH.parent / "types").glob("*.ts"))]
     interfaces: dict[str, dict] = {}
     pattern = re.compile(
         r"export interface (\w+)(?:<[^>]+>)?(?: extends ([^\{]+))? \{([\s\S]*?)^\}",
         re.MULTILINE,
     )
-    for match in pattern.finditer(text):
-        name, extends, body = match.groups()
-        interfaces[name] = {
-            "extends": extends.strip() if extends else None,
-            "keys": re.findall(r"^\s*(\w+)\??\s*:", body, re.MULTILINE),
-        }
+    for source in sources:
+        text = source.read_text(encoding="utf-8")
+        for match in pattern.finditer(text):
+            name, extends, body = match.groups()
+            interfaces[name] = {
+                "extends": extends.strip() if extends else None,
+                "keys": re.findall(r"^\s*(\w+)\??\s*:", body, re.MULTILINE),
+            }
     return interfaces
 
 

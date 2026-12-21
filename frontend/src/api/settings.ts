@@ -154,6 +154,14 @@ export const settingsMethods = {
     return this.request(`/api/v1/projects/${projectId}/health`);
   },
 
+  repairChapterPaths(this: ApiRuntime, projectId: string): Promise<{ repaired: number; chapterIds: string[] }> {
+    return this.request(
+      `/api/v1/projects/${projectId}/chapters/path-repairs`,
+      { method: "POST" },
+      true,
+    );
+  },
+
   // S1: outline & chapter-card domain
   getOutline(this: ApiRuntime, projectId: string): Promise<OutlineDocument> {
     return this.request(`/api/v1/projects/${projectId}/outline`);

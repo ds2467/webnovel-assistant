@@ -487,6 +487,27 @@ def register_writing_routes(app: FastAPI) -> None:
         require_startup_token(request)
         return success(request.app.state.creative_studio_service.preview(payload))
 
+    def _studio_ledger_context(request: Request):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(root=request.app.state.creative_studio_service.root)
+
+    @app.get("/api/v1/creative/studio/cost-ledger")
+    def get_creative_studio_cost_ledger(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.cost_ledger_service.view(
+            _studio_ledger_context(request)
+        ))
+
+    @app.put("/api/v1/creative/studio/cost-ledger/budget")
+    def update_creative_studio_budget(
+        payload: CostBudgetUpdateRequest, request: Request
+    ):
+        require_write(request)
+        return success(request.app.state.cost_ledger_service.set_budget(
+            _studio_ledger_context(request), payload
+        ))
+
     @app.post("/api/v1/creative/studio/generate")
     def generate_creative_studio(
         payload: CreativeStudioGenerateRequest, request: Request
