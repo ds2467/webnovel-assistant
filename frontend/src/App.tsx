@@ -10,7 +10,9 @@ import { Workbench } from "./components/Workbench";
 import { WorksModule } from "./components/WorksModule";
 import { hydratePreferences, setPreferenceSink } from "./lib/preferences";
 import { connectShell, type ShellBridge } from "./shell";
-import type { Project, ProjectMetadataInput, ProjectSummary, SessionInfo } from "./types";
+import type {
+  DocumentImportInput, Project, ProjectMetadataInput, ProjectSummary, SessionInfo,
+} from "./types";
 
 /**
  * Studio shell: global module rail (作品 / 创意 / 提示词 / 知识卡) + one stage.
@@ -195,21 +197,21 @@ export default function App() {
     return openProject(summary.root, summary.name);
   };
 
-  /** Create a work from a TXT book: register dir, open session, import chapters. */
+  /** Create a work from an imported TXT / Markdown / DOCX book: register dir, open session, import chapters. */
   const importTxt = async (
-    root: string, name: string, filename: string, content: string,
+    root: string, name: string, payload: DocumentImportInput,
   ): Promise<OpenWorkResult> => {
     if (!api) return { ok: false, message: "本地服务尚未就绪。" };
     setBusy(true);
     try {
       const opened = await api.createProject(root, name);
       const openedSession = await api.openSession(opened.projectId);
-      await api.importTxt(opened.projectId, { filename, content });
+      await api.importDocument(opened.projectId, payload);
       activate(api, opened, openedSession);
       return { ok: true };
     } catch (caught) {
       const message = caught instanceof ApiError && /[\u4e00-\u9fff]/.test(caught.message)
-        ? caught.message : "导入失败，请检查 TXT 文件与书库目录后重试。";
+        ? caught.message : "导入失败，请检查文件格式与书库目录后重试。";
       return { ok: false, message };
     } finally {
       setBusy(false);

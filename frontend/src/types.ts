@@ -1066,10 +1066,33 @@ export interface DeflavorGenerateResult {
   rewrittenChars: number;
 }
 
-// Studio framework: TXT-only book import.
+// Studio framework: book import (TXT / Markdown / DOCX).
+export type ImportFormat = "txt" | "markdown" | "docx";
+
 export interface TxtImportInput {
   filename: string;
   content: string;
+}
+
+export interface DocumentImportInput {
+  filename: string;
+  content?: string;
+  contentBase64?: string;
+}
+
+export interface DocumentImportChapterPreview {
+  title: string;
+  charCount: number;
+  preview: string;
+}
+
+export interface DocumentImportPreview {
+  filename: string;
+  format: ImportFormat;
+  chapterCount: number;
+  totalChars: number;
+  chapters: DocumentImportChapterPreview[];
+  note: string;
 }
 
 export interface TxtImportResult {
@@ -1410,6 +1433,22 @@ export interface BookAnalysisGenerateResult {
   totalTokens: number;
   estimatedCostCny: number;
   contextPreview: ContextPreview;
+  note: string;
+}
+
+export type BookAnalysisConvertTarget = "settings" | "characters" | "outline";
+
+export interface BookAnalysisConvertInput {
+  targets: BookAnalysisConvertTarget[];
+}
+
+export interface BookAnalysisConvertResult {
+  settingsCreated: string[];
+  charactersCreated: string[];
+  outlineCreated: boolean;
+  outlineVolumeTitle: string;
+  outlineChaptersCreated: number;
+  skipped: string[];
   note: string;
 }
 

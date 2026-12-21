@@ -8,6 +8,10 @@ import type {
   BookAnalysisGenerateResult,
   BookAnalysisImportInput,
   BookAnalysisRecord,
+  BookAnalysisConvertInput,
+  BookAnalysisConvertResult,
+  DocumentImportInput,
+  DocumentImportPreview,
   BookMetaGenerateInput,
   BookMetaGenerateResult,
   CreativeGenerateInput,
@@ -1009,7 +1013,22 @@ export class WorkbenchApi {
     }, true);
   }
 
-  // Studio framework: import a plain-text book as chapters (TXT only).
+  // Studio framework: import a TXT / Markdown / DOCX book as chapters.
+  previewImport(payload: DocumentImportInput): Promise<DocumentImportPreview> {
+    return this.request("/api/v1/imports/preview", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  importDocument(projectId: string, payload: DocumentImportInput): Promise<TxtImportResult> {
+    return this.request(`/api/v1/projects/${projectId}/imports/document`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
   importTxt(projectId: string, payload: TxtImportInput): Promise<TxtImportResult> {
     return this.request(`/api/v1/projects/${projectId}/imports/txt`, {
       method: "POST",
@@ -1209,6 +1228,19 @@ export class WorkbenchApi {
       method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify({ confirmation: "确认删除" }),
     }, true);
+  }
+
+  convertBookAnalysis(
+    projectId: string, analysisId: string, payload: BookAnalysisConvertInput,
+  ): Promise<BookAnalysisConvertResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/book-analyses/${encodeURIComponent(analysisId)}/convert`,
+      {
+        method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      },
+      true,
+    );
   }
 
   // Studio local library: prompts / knowledge cards / UI preferences persisted

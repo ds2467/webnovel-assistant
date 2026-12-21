@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { ShellBridge } from "../shell";
-import type { Project, ProjectMetadataInput, ProjectSummary, TrashRestoreResult } from "../types";
+import type {
+  DocumentImportInput, Project, ProjectMetadataInput, ProjectSummary, TrashRestoreResult,
+} from "../types";
 import { BeginnerGuide } from "./BeginnerGuide";
 import { Icon } from "./Icon";
 import { TrashDialog } from "./TrashDialog";
@@ -29,7 +31,9 @@ interface WorksModuleProps {
   error?: string;
   onOpenWork: (summary: ProjectSummary) => Promise<OpenWorkResult>;
   onCreateWork: (root: string, name: string) => Promise<OpenWorkResult>;
-  onImportTxt: (root: string, name: string, filename: string, content: string) => Promise<OpenWorkResult>;
+  onImportTxt: (
+    root: string, name: string, payload: DocumentImportInput,
+  ) => Promise<OpenWorkResult>;
   onRenameWork: (summary: ProjectSummary, name: string) => Promise<OpenWorkResult>;
   onUpdateMeta: (summary: ProjectSummary, payload: ProjectMetadataInput) => Promise<OpenWorkResult>;
   onUpdateShelf: (summary: ProjectSummary, patch: WorkShelfPatch) => Promise<OpenWorkResult>;
@@ -46,7 +50,7 @@ type ShelfDialog = { kind: "info" | "rename" | "meta" | "delete"; item: ProjectS
 
 /**
  * 「作品」模块：管理作品与草稿的书架入口。
- * 支持新建本地书库作品、打开已有作品、导入 TXT 书籍，以及每张作品卡的
+ * 支持新建本地书库作品、打开已有作品、导入 TXT / Markdown / DOCX 书籍，以及每张作品卡的
  * 「作品管理」菜单：作品信息、重命名、置顶、归档、复制路径、删除作品。
  */
 export function WorksModule({
@@ -233,7 +237,7 @@ export function WorksModule({
             <div>
               <p className="eyebrow">WORKS</p>
               <h1>作品</h1>
-              <p>管理你的作品与草稿；也可以把已有的 TXT 书稿导入为新作品，按章自动拆分。</p>
+              <p>管理你的作品与草稿；也可以把已有的 TXT / Markdown / DOCX 书稿导入为新作品，预览分章后保存。</p>
             </div>
             <div className="module-actions">
               {api && (
@@ -242,7 +246,7 @@ export function WorksModule({
                 </button>
               )}
               <button type="button" className="secondary-button" onClick={() => { resetMessages(); setImportOpen(true); }}>
-                <Icon name="upload" />导入 TXT
+                <Icon name="upload" />导入书籍
               </button>
               <button type="button" className="primary-button" onClick={() => { resetMessages(); setCreateOpen(true); }}>
                 <Icon name="plus" />新建作品
@@ -271,10 +275,10 @@ export function WorksModule({
             <div className="works-empty">
               <span className="works-empty-icon"><Icon name="book" /></span>
               <h2>还没有作品</h2>
-              <p>新建一个本地书库开始写第一本书，或导入已有的 TXT 书稿自动分章。</p>
+              <p>新建一个本地书库开始写第一本书，或导入已有的 TXT / Markdown / DOCX 书稿并预览分章。</p>
               <div className="module-actions mt-5">
                 <button type="button" className="secondary-button" onClick={() => setImportOpen(true)}>
-                  <Icon name="upload" />导入 TXT
+                  <Icon name="upload" />导入书籍
                 </button>
                 <button type="button" className="primary-button" onClick={() => setCreateOpen(true)}>
                   <Icon name="plus" />新建作品
@@ -299,7 +303,7 @@ export function WorksModule({
               )}
             </div>
           )}
-          <p className="module-footnote">书籍导入当前仅支持 TXT：只读你选中的文件，按章标题分章后存入选定的本地书库目录。删除作品默认只移出书架，本地文件保留在原目录；选择删除本地书库时会先移入本机回收站，可在「回收站」恢复或彻底删除。</p>
+          <p className="module-footnote">书籍导入支持 TXT / Markdown（.md）/ DOCX：只读你选中的文件，先预览分章结果再按章存入选定的本地书库目录。删除作品默认只移出书架，本地文件保留在原目录；选择删除本地书库时会先移入本机回收站，可在「回收站」恢复或彻底删除。</p>
         </div>
       </div>
       <NewWorkDialog open={createOpen} shell={shell} busy={busy} onClose={() => setCreateOpen(false)}
@@ -308,9 +312,10 @@ export function WorksModule({
           if (result.ok) setCreateOpen(false);
           return result;
         }} />
-      <ImportTxtDialog open={importOpen} shell={shell} busy={busy} onClose={() => setImportOpen(false)}
-        onImport={async (root, name, filename, content) => {
-          const result = await onImportTxt(root, name, filename, content);
+      <ImportTxtDialog open={importOpen} shell={shell} api={api} busy={busy}
+        onClose={() => setImportOpen(false)}
+        onImport={async (root, name, payload) => {
+          const result = await onImportTxt(root, name, payload);
           if (result.ok) setImportOpen(false);
           return result;
         }} />

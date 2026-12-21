@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { ApiError, type WorkbenchApi } from "../api/client";
@@ -88,6 +88,40 @@ it("test_回收伏笔_二次确认后以当前章回收", async () => {
 
   await waitFor(() => expect(api.resolveForeshadow).toHaveBeenCalledWith("project-1", "f-1", "c-1"));
   await waitFor(() => expect(api.listForeshadows).toHaveBeenCalledTimes(2));
+});
+
+it("test_伏笔时间线_按埋点章节排序展示预计回收与已回收状态", async () => {
+  const chapter2: ChapterMetadata = { ...chapter, id: "c-2", title: "旧账", order: 2 };
+  const chapter3: ChapterMetadata = { ...chapter, id: "c-3", title: "对质", order: 3 };
+  const resolvedItem: ForeshadowView = {
+    entry: {
+      id: "f-2", type: "线索", plantedChapterId: "c-2", plantedExcerpt: "账本缺页", entityRefs: [],
+      expectedVolume: "", expectedChapterStart: null, expectedChapterEnd: null, importance: "高",
+      status: "已回收", resolvedChapterId: "c-3", notes: "",
+    },
+    plantedParagraph: 1,
+    due: false,
+  };
+  const api = fakeApi({
+    listChapters: vi.fn().mockResolvedValue([chapter, chapter2, chapter3]),
+    listForeshadows: vi.fn().mockResolvedValue([resolvedItem, foreshadow]),
+  });
+  mount(api, chapter2);
+
+  const timeline = await screen.findByRole("region", { name: "伏笔时间线" });
+  await waitFor(() => expect(within(timeline).getAllByRole("listitem")).toHaveLength(2));
+  await waitFor(() => {
+    const items = within(timeline).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("埋点 · 第1章 雨夜");
+  });
+  const items = within(timeline).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("预计回收 · 第7章（卷一）");
+  expect(items[0]).toHaveTextContent("待回收");
+  expect(items[0]).toHaveTextContent("物品：玉佩发烫");
+  expect(items[1]).toHaveTextContent("埋点 · 第2章 旧账");
+  expect(items[1]).toHaveTextContent("回收 · 第3章 对质");
+  expect(items[1]).toHaveTextContent("已回收");
+  expect(items[1]).toHaveTextContent("线索：账本缺页");
 });
 
 it("test_删除伏笔_可取消且确认后才调用接口", async () => {

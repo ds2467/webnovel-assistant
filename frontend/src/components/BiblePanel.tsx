@@ -11,6 +11,7 @@ import type {
   SettingEntryType,
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { RelationshipGraph, type RelationshipDraft } from "./RelationshipGraph";
 
 const TYPE_LABELS: Record<SettingEntryType, string> = {
   worldview: "世界观",
@@ -136,6 +137,24 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
       await reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "条目创建失败。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createRelation = async (draft: RelationshipDraft): Promise<boolean> => {
+    if (readOnly) return false;
+    setBusy(true);
+    setError("");
+    try {
+      await api.createBibleEntry(project.projectId, {
+        type: "relationship", name: draft.name, body: draft.body, refs: draft.refs,
+      });
+      await reload();
+      return true;
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "人物关系创建失败。");
+      return false;
     } finally {
       setBusy(false);
     }
@@ -324,6 +343,11 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
           onChange={(event) => setFormBody(event.target.value)} className="bible-body-input" />
 
         {error && <p className="bible-error" role="alert">{error}</p>}
+
+        {(view === "all" || view === "characters" || view === "relationship") && (
+          <RelationshipGraph entries={allEntries} readOnly={readOnly} busy={busy || loading}
+            onCreateRelation={createRelation} />
+        )}
 
         <div className="bible-groups">
           {TYPE_ORDER.map((type) => {

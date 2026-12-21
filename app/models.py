@@ -2195,6 +2195,8 @@ class DeflavorGenerateResult(ContractModel):
 # ---------------------------------------------------------------------------
 
 TXT_IMPORT_MAX_CHARS = 2_000_000
+DOCUMENT_IMPORT_BASE64_MAX_CHARS = 8_000_000
+ImportFormat = Literal["txt", "markdown", "docx"]
 
 
 class TxtImportRequest(ContractModel):
@@ -2202,6 +2204,35 @@ class TxtImportRequest(ContractModel):
 
     filename: str = Field(min_length=1, max_length=260)
     content: str = Field(min_length=1, max_length=TXT_IMPORT_MAX_CHARS)
+
+
+class DocumentImportRequest(ContractModel):
+    """TXT / Markdown text or DOCX base64 uploaded for parsing and import."""
+
+    filename: str = Field(min_length=1, max_length=260)
+    content: str = Field(default="", max_length=TXT_IMPORT_MAX_CHARS)
+    content_base64: str = Field(default="", max_length=DOCUMENT_IMPORT_BASE64_MAX_CHARS)
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        if bool(self.content) == bool(self.content_base64):
+            raise ValueError("content 与 contentBase64 必须二选一")
+        return self
+
+
+class DocumentImportChapterPreview(ContractModel):
+    title: str
+    char_count: int = Field(ge=0)
+    preview: str = ""
+
+
+class DocumentImportPreview(ContractModel):
+    filename: str
+    format: ImportFormat
+    chapter_count: int = Field(ge=0)
+    total_chars: int = Field(ge=0)
+    chapters: list[DocumentImportChapterPreview] = Field(default_factory=list)
+    note: str = ""
 
 
 class TxtImportResult(ContractModel):
@@ -2490,6 +2521,31 @@ class BookAnalysisGenerateResult(ContractModel):
     total_tokens: int = Field(ge=0)
     estimated_cost_cny: float = Field(default=0, ge=0)
     context_preview: ContextPreview
+    note: str = ""
+
+
+BookAnalysisConvertTarget = Literal["settings", "characters", "outline"]
+
+
+class BookAnalysisConvertRequest(ContractModel):
+    """Convert a saved book-analysis report into project bible/outline data."""
+
+    targets: list[BookAnalysisConvertTarget] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def validate_unique_targets(self):
+        if len(set(self.targets)) != len(self.targets):
+            raise ValueError("targets 不能重复")
+        return self
+
+
+class BookAnalysisConvertResult(ContractModel):
+    settings_created: list[str] = Field(default_factory=list)
+    characters_created: list[str] = Field(default_factory=list)
+    outline_created: bool = False
+    outline_volume_title: str = ""
+    outline_chapters_created: int = Field(default=0, ge=0)
+    skipped: list[str] = Field(default_factory=list)
     note: str = ""
 
 

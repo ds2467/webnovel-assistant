@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ShellBridge } from "../shell";
-import type { ProjectSummary } from "../types";
+import type { DocumentImportInput, ProjectSummary } from "../types";
 import { WorksModule } from "./WorksModule";
 
 const summaries: ProjectSummary[] = [
@@ -12,8 +12,17 @@ const summaries: ProjectSummary[] = [
 
 function setup(overrides: Record<string, unknown> = {}) {
   const shell = { selectDirectory: vi.fn().mockResolvedValue("C:/Books/新书") } as unknown as ShellBridge;
+  const previewImport = vi.fn().mockImplementation(async (payload: DocumentImportInput) => ({
+    filename: payload.filename,
+    format: payload.filename.toLowerCase().endsWith(".md") ? "markdown" : "txt",
+    chapterCount: 1,
+    totalChars: 24,
+    chapters: [{ title: "第一章 初遇", charCount: 24, preview: "风雪夜里，他推开了客栈的门。" }],
+    note: "",
+  }));
+  const api = { previewImport };
   const props = {
-    shell, projects: summaries, project: null, busy: false,
+    shell, api, projects: summaries, project: null, busy: false,
     onOpenWork: vi.fn().mockResolvedValue({ ok: true }),
     onCreateWork: vi.fn().mockResolvedValue({ ok: true }),
     onImportTxt: vi.fn().mockResolvedValue({ ok: true }),
@@ -33,7 +42,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     onContinue: vi.fn(),
     ...overrides,
   };
-  render(<WorksModule {...(props as Parameters<typeof WorksModule>[0])} />);
+  render(<WorksModule {...(props as unknown as Parameters<typeof WorksModule>[0])} />);
   return props;
 }
 
@@ -81,28 +90,71 @@ it("test_作品库_作品卡片可打开已有作品并标出当前作品", asyn
   expect(props.onOpenWork).toHaveBeenLastCalledWith(summaries[0]);
 });
 
-it("test_导入TXT_仅接受txt并传递文件名与正文", async () => {
+it("test_导入书籍_支持TXT分章预览并传递文件名与正文", async () => {
   const user = userEvent.setup({ applyAccept: false });
   const props = setup({ projects: [] });
-  await user.click(screen.getAllByRole("button", { name: /导入 TXT/ })[0]);
-  const dialog = screen.getByRole("dialog", { name: "导入书籍（TXT）" });
-  expect(within(dialog).getByText(/仅支持 TXT 格式/)).toBeInTheDocument();
+  await user.click(screen.getAllByRole("button", { name: /导入书籍/ })[0]);
+  const dialog = screen.getByRole("dialog", { name: "导入书籍" });
+  expect(within(dialog).getByText(/支持 TXT \/ Markdown/)).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "开始导入" })).toBeDisabled();
 
-  const fileInput = within(dialog).getByLabelText("选择 TXT 文件");
-  await user.upload(fileInput, new File(["正文"], "树状图.md", { type: "text/markdown" }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("仅支持导入 TXT");
+  const fileInput = within(dialog).getByLabelText("选择导入文件");
+  await user.upload(fileInput, new File(["PDF"], "参考.pdf", { type: "application/pdf" }));
+  expect(await within(dialog).findByRole("alert"))
+    .toHaveTextContent("仅支持导入 TXT / Markdown / DOCX");
 
   const content = "第一章 初遇\n风雪夜里，他推开了客栈的门。\n";
   await user.upload(fileInput, new File([content], "雪中行.txt", { type: "text/plain" }));
   expect(await within(dialog).findByText(/雪中行\.txt/)).toBeInTheDocument();
+  expect(await within(dialog).findByText(/TXT 文本 · 1 章 · 24 字/)).toBeInTheDocument();
+  const preview = within(dialog).getByRole("region", { name: "分章预览" });
+  expect(within(preview).getByText("第一章 初遇")).toBeInTheDocument();
+  expect(props.api.previewImport).toHaveBeenCalledWith({ filename: "雪中行.txt", content });
   expect(within(dialog).getByLabelText("作品名称")).toHaveValue("雪中行");
 
   await user.click(within(dialog).getByRole("button", { name: /选择本地文件夹/ }));
   await user.click(within(dialog).getByRole("button", { name: "开始导入" }));
   await waitFor(() => expect(props.onImportTxt)
-    .toHaveBeenCalledWith("C:/Books/新书", "雪中行", "雪中行.txt", content));
+    .toHaveBeenCalledWith("C:/Books/新书", "雪中行", { filename: "雪中行.txt", content }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it("test_导入书籍_Markdown预览取作品名与DOCX以base64提交", async () => {
+  const user = userEvent.setup({ applyAccept: false });
+  const props = setup({ projects: [] });
+  await user.click(screen.getAllByRole("button", { name: /导入书籍/ })[0]);
+  const dialog = screen.getByRole("dialog", { name: "导入书籍" });
+  const fileInput = within(dialog).getByLabelText("选择导入文件");
+
+  await user.upload(fileInput, new File(["# 雪中行\n## 第一章 初遇\n正文"], "雪中行.md", { type: "text/markdown" }));
+  expect(await within(dialog).findByText(/Markdown · 1 章/)).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("作品名称")).toHaveValue("雪中行");
+  expect(props.api.previewImport).toHaveBeenLastCalledWith({
+    filename: "雪中行.md", content: "# 雪中行\n## 第一章 初遇\n正文",
+  });
+
+  props.api.previewImport.mockImplementationOnce(async (payload: DocumentImportInput) => ({
+    filename: payload.filename, format: "docx", chapterCount: 2, totalChars: 320,
+    chapters: [
+      { title: "第一章", charCount: 160, preview: "开篇" },
+      { title: "第二章", charCount: 160, preview: "转折" },
+    ],
+    note: "已读取正文段落。",
+  }));
+  await user.upload(fileInput, new File([new Uint8Array([80, 75, 3, 4])], "长夜.docx",
+    { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }));
+  expect(await within(dialog).findByText(/DOCX · 2 章 · 320 字/)).toBeInTheDocument();
+  expect(within(dialog).getByText("已读取正文段落。")).toBeInTheDocument();
+  const docxCall = props.api.previewImport.mock.calls.at(-1)?.[0] as DocumentImportInput;
+  expect(docxCall.filename).toBe("长夜.docx");
+  expect(docxCall.contentBase64?.length).toBeGreaterThan(0);
+  expect(docxCall.content).toBeUndefined();
+
+  await user.click(within(dialog).getByRole("button", { name: /选择本地文件夹/ }));
+  await user.click(within(dialog).getByRole("button", { name: "开始导入" }));
+  await waitFor(() => expect(props.onImportTxt).toHaveBeenCalledWith(
+    "C:/Books/新书", "长夜", expect.objectContaining({ filename: "长夜.docx" }),
+  ));
 });
 
 it("test_作品管理菜单_列出全部管理项并支持外部点击与Esc收起", async () => {

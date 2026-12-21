@@ -24,6 +24,7 @@ from app.models import (
     BannedTermCreateRequest,
     BookAnalysisGenerateRequest,
     BookAnalysisImportRequest,
+    BookAnalysisConvertRequest,
     BookMetaGenerateRequest,
     CreativeGenerateRequest,
     CreativeStudioDraft,
@@ -41,6 +42,7 @@ from app.models import (
     ContinueGenerateRequest,
     CostBudgetUpdateRequest,
     DeflavorGenerateRequest,
+    DocumentImportRequest,
     DraftGenerateRequest,
     ModelConfigSaveRequest,
     ModelConfigView,
@@ -1203,6 +1205,29 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(result)
 
+    @app.post("/api/v1/imports/preview")
+    def preview_import(payload: DocumentImportRequest, request: Request):
+        """Parse TXT / Markdown / DOCX in memory and return the chapter split."""
+
+        require_write(request)
+        return success(request.app.state.txt_import_service.preview_document(payload))
+
+    @app.post("/api/v1/projects/{project_id}/imports/document", status_code=201)
+    def import_document(project_id: str, payload: DocumentImportRequest, request: Request):
+        """Split an uploaded TXT / Markdown / DOCX manuscript into chapters."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.txt_import_service.import_document(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=import_document project_id=%s filename_ext=%s chapters=%d words=%d",
+            context.project_id, Path(payload.filename).suffix.lower() or "txt",
+            result.chapter_count, result.total_words,
+        )
+        return success(result, 201)
+
     @app.post("/api/v1/projects/{project_id}/imports/txt", status_code=201)
     def import_txt(project_id: str, payload: TxtImportRequest, request: Request):
         """Split a plain-text book into chapters and persist them (TXT only)."""
@@ -1819,6 +1844,31 @@ def register_routes(app: FastAPI) -> None:
             analysis_id, payload.confirmation
         )
         return Response(status_code=204)
+
+    @app.post("/api/v1/projects/{project_id}/book-analyses/{analysis_id}/convert")
+    def convert_book_analysis(
+        project_id: str,
+        analysis_id: str,
+        payload: BookAnalysisConvertRequest,
+        request: Request,
+    ):
+        """Copy a saved analysis report into the project's bible and outline."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.book_analysis_convert_service.convert(
+            context,
+            analysis_id,
+            payload,
+            required_header(request, "Idempotency-Key"),
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=book_analysis_convert project_id=%s analysis_id=%s "
+            "settings=%d characters=%d outline=%s",
+            context.project_id, analysis_id, len(result.settings_created),
+            len(result.characters_created), result.outline_created,
+        )
+        return success(result)
 
     # --- Studio local library: prompts, knowledge cards, UI preferences ---
     # App-level data under %LOCALAPPDATA%\\ShimoWritingWorkbench (not project data).

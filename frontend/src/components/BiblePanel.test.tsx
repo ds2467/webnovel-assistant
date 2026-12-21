@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
@@ -77,6 +77,51 @@ it("test_派生物过期_显示重新生成按钮并调用重建", async () => {
   const button = await screen.findByRole("button", { name: "重新生成派生物" });
   await userEvent.click(button);
   await waitFor(() => expect(api.regenerateDerivatives).toHaveBeenCalledWith("project-1"));
+});
+
+const graphBible: BibleDocumentResponse = {
+  sourceHash: "hash-graph",
+  entries: [
+    {
+      id: "ch-1", type: "character", name: "林朔", aliases: ["阿朔"], fields: {}, refs: [], body: "剑客",
+    },
+    {
+      id: "ch-2", type: "character", name: "顾雪", aliases: [], fields: {}, refs: [], body: "药师",
+    },
+    {
+      id: "rel-1", type: "relationship", name: "师徒", aliases: [], fields: {},
+      refs: ["ch-1", "ch-2"], body: "雪夜收徒",
+    },
+    {
+      id: "rel-2", type: "relationship", name: "旧怨", aliases: [], fields: {},
+      refs: [], body: "与无名氏结仇",
+    },
+  ],
+};
+
+it("test_人物关系图谱_解析关系边并快速添加关系", async () => {
+  const api = fakeApi({ getBible: vi.fn().mockResolvedValue(graphBible) });
+  mount(api);
+  const graph = await screen.findByRole("region", { name: "人物关系图谱" });
+  expect(within(graph).getByText("林朔 — 师徒 → 顾雪")).toBeInTheDocument();
+  expect(within(graph).getByText(/与无名氏结仇/)).toBeInTheDocument();
+  expect(within(graph).getByText("2 位人物 · 1 条关系")).toBeInTheDocument();
+
+  const source = within(graph).getByLabelText("关系人物 A");
+  const target = within(graph).getByLabelText("关系人物 B");
+  await userEvent.selectOptions(source, "ch-1");
+  await userEvent.selectOptions(target, "ch-1");
+  await userEvent.type(within(graph).getByLabelText("关系名称"), "盟友");
+  await userEvent.click(within(graph).getByRole("button", { name: "添加关系" }));
+  expect(within(graph).getByRole("alert")).toHaveTextContent("关系需要连接两位不同的人物。");
+  expect(api.createBibleEntry).not.toHaveBeenCalled();
+
+  await userEvent.selectOptions(target, "ch-2");
+  await userEvent.type(within(graph).getByLabelText("关系说明"), "并肩作战");
+  await userEvent.click(within(graph).getByRole("button", { name: "添加关系" }));
+  await waitFor(() => expect(api.createBibleEntry).toHaveBeenCalledWith("project-1", {
+    type: "relationship", name: "盟友", body: "并肩作战", refs: ["ch-1", "ch-2"],
+  }));
 });
 
 const scanResult: ColdStartScanResult = {

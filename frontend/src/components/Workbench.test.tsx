@@ -423,7 +423,7 @@ describe("Workbench", () => {
     }
     await userEvent.click(within(menu).getByRole("menuitem", { name: /角色库/ }));
     const dialog = await screen.findByRole("dialog", { name: "角色库" });
-    expect(await within(dialog).findByText("沈砚")).toBeInTheDocument();
+    expect((await within(dialog).findAllByText("沈砚")).length).toBeGreaterThan(0);
     expect(within(dialog).queryByText("雾都")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
 

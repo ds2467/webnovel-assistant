@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
-  BookAnalysisRecord, ContextPreview, ModelConfigView, Project,
+  BookAnalysisConvertTarget, BookAnalysisRecord, ContextPreview, ModelConfigView, Project,
 } from "../types";
 import { Icon } from "./Icon";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
@@ -78,6 +78,8 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [distillKey, setDistillKey] = useState("");
   const [distillDone, setDistillDone] = useState<Record<string, boolean>>({});
+  const [convertKey, setConvertKey] = useState("");
+  const [convertDone, setConvertDone] = useState<Record<string, boolean>>({});
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -111,6 +113,7 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
     setConsent(false);
     setDeleteArmed(false);
     setDistillDone({});
+    setConvertDone({});
     setError("");
     if (!selectedId) return;
     let alive = true;
@@ -185,6 +188,7 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
       setConsent(false);
       setNotice(`拆书报告已生成，仅保存在本机拆书区。${result.note}`);
       setDistillDone({});
+      setConvertDone({});
       api.getModelConfig().then(setConfig).catch(() => undefined);
     } catch (err) {
       setError(messageOf(err, "拆解失败，请检查模型配置后重试。"));
@@ -244,6 +248,30 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
       setError(messageOf(err, "沉淀失败，请稍后重试。"));
     } finally {
       setDistillKey("");
+    }
+  };
+
+  const convertReport = async (targets: BookAnalysisConvertTarget[], key: string) => {
+    if (!current?.report || convertKey) return;
+    if (!project) { setError("请先在「作品」里打开一部作品，再转换拆书结果。"); return; }
+    if (projectReadOnly) { setError("当前作品只读，不能写入设定、角色库或大纲。"); return; }
+    setConvertKey(key); setError(""); setNotice("");
+    try {
+      const result = await api.convertBookAnalysis(project.projectId, current.id, { targets });
+      const parts: string[] = [];
+      if (result.settingsCreated.length > 0) parts.push(`新建 ${result.settingsCreated.length} 条设定`);
+      if (result.charactersCreated.length > 0) parts.push(`新建 ${result.charactersCreated.length} 个角色`);
+      if (result.outlineCreated) {
+        parts.push(`追加大纲卷「${result.outlineVolumeTitle}」（${result.outlineChaptersCreated} 章）`);
+      }
+      if (parts.length === 0) parts.push("没有新增内容");
+      const skipped = result.skipped.length > 0 ? `；跳过：${result.skipped.join("、")}` : "";
+      setNotice(`已转换到当前作品：${parts.join("、")}${skipped}。${result.note}`);
+      setConvertDone((done) => ({ ...done, [key]: true }));
+    } catch (err) {
+      setError(messageOf(err, "拆书结果转换失败，请稍后重试。"));
+    } finally {
+      setConvertKey("");
     }
   };
 
@@ -395,6 +423,42 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
                         </button>
                       </div>
                       {!project && <p className="s1-hint">打开一部作品后，可把报告或开篇节选沉淀为作品素材与风格参考。</p>}
+                      <div className="analysis-convert" aria-label="转为当前作品">
+                        <div className="analysis-convert-head">
+                          <h4>转为当前作品</h4>
+                          <span className="s1-hint">把拆书结论写入当前作品的设定、角色库与大纲</span>
+                        </div>
+                        <div className="analysis-convert-actions">
+                          <button type="button" className="secondary-button"
+                            disabled={!!convertKey || !project || projectReadOnly}
+                            onClick={() => void convertReport(["settings"], "settings")}>
+                            {convertKey === "settings" ? "转换中…" : convertDone.settings ? "已转设定" : "转为设定"}
+                          </button>
+                          <button type="button" className="secondary-button"
+                            disabled={!!convertKey || !project || projectReadOnly}
+                            onClick={() => void convertReport(["characters"], "characters")}>
+                            {convertKey === "characters" ? "转换中…" : convertDone.characters ? "已转角色" : "转为角色"}
+                          </button>
+                          <button type="button" className="secondary-button"
+                            disabled={!!convertKey || !project || projectReadOnly}
+                            onClick={() => void convertReport(["outline"], "outline")}>
+                            {convertKey === "outline" ? "转换中…" : convertDone.outline ? "已转大纲" : "转为大纲"}
+                          </button>
+                          <button type="button" className="primary-button"
+                            disabled={!!convertKey || !project || projectReadOnly}
+                            onClick={() => void convertReport(
+                              ["settings", "characters", "outline"], "all",
+                            )}>
+                            {convertKey === "all" ? "转换中…" : "一键转为设定/角色/大纲"}
+                          </button>
+                        </div>
+                        {!project && (
+                          <p className="s1-hint">请先在「作品」里打开一部作品，再一键转换拆书结果。</p>
+                        )}
+                        {project && projectReadOnly && (
+                          <p className="s1-hint">当前作品只读，无法写入设定、角色库或大纲。</p>
+                        )}
+                      </div>
                     </section>
                   )}
 

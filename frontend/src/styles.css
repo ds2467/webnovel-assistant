@@ -356,6 +356,32 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .derivative-stale { @apply text-accent; }
   .derivative-fresh { @apply text-[#6e8973]; }
   .bible-stale-badge { @apply rounded-full bg-accent/15 px-2 py-0.5 text-[10px] text-accent; }
+  .relationship-graph { @apply mt-4 space-y-2 rounded-lg border border-line/70 bg-white/50 p-3; }
+  .relationship-graph-head { @apply flex flex-wrap items-baseline justify-between gap-2; }
+  .relationship-graph-head h4 { @apply text-xs font-semibold text-ink; }
+  .relationship-graph-svg { @apply h-52 w-full rounded-md bg-paper/70; }
+  .graph-edge line { @apply stroke-line; stroke-width: 1.5; }
+  .graph-edge text { @apply fill-muted text-[9px]; }
+  .graph-edge.is-active line { @apply stroke-accent; }
+  .graph-edge.is-active text { @apply fill-ink; }
+  .graph-node { cursor: pointer; }
+  .graph-node circle { @apply fill-white stroke-line; stroke-width: 1.5; }
+  .graph-node text { @apply pointer-events-none fill-ink text-[10px] font-medium; }
+  .graph-node.is-selected circle { @apply fill-accent/15 stroke-accent; stroke-width: 2.5; }
+  .graph-node.is-dim { opacity: 0.3; }
+  .relationship-graph-detail { @apply rounded-md border border-accent/30 bg-accent/5 px-2.5 py-2 text-[11px]; }
+  .relationship-graph-detail strong { @apply flex items-center justify-between gap-2 text-xs text-ink; }
+  .relationship-graph-detail ul { @apply mt-1 space-y-1 text-muted; }
+  .relationship-edge-list { @apply max-h-24 space-y-1 overflow-y-auto text-[11px]; }
+  .relationship-edge-list li { @apply flex flex-wrap gap-x-2; }
+  .relationship-edge-list strong { @apply font-medium text-ink; }
+  .relationship-edges-empty,
+  .relationship-unlinked ul { @apply max-h-20 space-y-0.5 overflow-y-auto text-[10px] text-muted; }
+  .relationship-form { @apply space-y-1.5 border-t border-line/60 pt-2; }
+  .relationship-form-row { @apply flex flex-wrap items-center gap-2; }
+  .relationship-form-row select,
+  .relationship-form-row input { @apply h-8 min-w-0 flex-1 rounded border border-line bg-white/70 px-2 text-[11px] text-ink outline-none focus:border-accent; }
+  .relationship-form-row .secondary-button { @apply h-8 shrink-0 px-3 text-[11px]; }
   .link-button { @apply text-[10px] text-muted underline hover:text-ink; }
   .danger-button { @apply rounded border border-accent/50 bg-accent/10 px-2 py-1 text-[10px] text-accent hover:bg-accent/20; }
 
@@ -425,6 +451,22 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-foreshadow-list > li.is-due { @apply border-accent/50 bg-accent/5; }
   .s1-foreshadow-list p { @apply mt-2 break-words text-[11px] leading-5 text-muted; }
   .s1-foreshadow-list .s1-actions { @apply mt-3; }
+  .foreshadow-timeline { @apply mt-3 space-y-2 rounded-lg border border-line/70 bg-white/50 p-3; }
+  .foreshadow-timeline-head { @apply flex flex-wrap items-baseline justify-between gap-2; }
+  .foreshadow-timeline-head h5 { @apply text-[11px] font-semibold text-ink; }
+  .foreshadow-timeline-list { @apply space-y-2; }
+  .foreshadow-timeline-item { @apply rounded-md border border-line/60 bg-paper/70 px-2.5 py-2; }
+  .foreshadow-timeline-item.is-due { @apply border-accent/40 bg-accent/5; }
+  .foreshadow-timeline-track { @apply flex flex-wrap items-center gap-1.5 text-[10px]; }
+  .foreshadow-marker { @apply rounded-full px-2 py-0.5; }
+  .foreshadow-marker.is-planted { @apply bg-ink/[0.06] text-ink; }
+  .foreshadow-marker.is-expected { @apply bg-accent/10 text-accent; }
+  .foreshadow-marker.is-resolved { @apply bg-[#6e8973]/15 text-[#4f7a58]; }
+  .foreshadow-marker.is-pending { @apply bg-ink/[0.04] text-muted; }
+  .foreshadow-arrow { @apply text-muted; }
+  .foreshadow-timeline-status { @apply ml-auto font-medium text-muted; }
+  .foreshadow-timeline-status.is-due { @apply text-accent; }
+  .foreshadow-timeline-item p { @apply mt-1 break-words text-[11px] text-muted; }
   .s1-report { @apply space-y-3; }
   .s1-report-meta { @apply flex flex-wrap items-center justify-between gap-2 rounded bg-black/[0.025] px-3 py-2 text-[10px] text-muted; }
   .s1-issue-list { @apply space-y-2; }
@@ -851,6 +893,21 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .analysis-char span { @apply ml-2 rounded bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent; }
 .analysis-char p { @apply mt-1 text-[11px] leading-5 text-muted; }
 .analysis-distill { @apply flex flex-wrap gap-2 border-t border-line/60 pt-3; }
+.analysis-convert { @apply space-y-2 border-t border-line/60 pt-3; }
+.analysis-convert-head { @apply flex flex-wrap items-baseline gap-2; }
+.analysis-convert-head h4 { @apply text-xs font-semibold text-ink; }
+.analysis-convert-actions { @apply flex flex-wrap gap-2; }
+.analysis-convert-actions .secondary-button, .analysis-convert-actions .primary-button { @apply h-8 px-3 text-[11px]; }
+.import-preview { @apply space-y-2 rounded-lg border border-line bg-white/60 p-3; }
+.import-preview-head { @apply flex items-start justify-between gap-3; }
+.import-preview-head strong { @apply block text-xs text-ink; }
+.import-preview-head span { @apply text-[10px] text-muted; }
+.import-preview-list { @apply max-h-44 space-y-1.5 overflow-y-auto pr-1; }
+.import-preview-list li { @apply rounded border border-line/70 bg-paper/70 px-2.5 py-1.5; }
+.import-preview-list li > div { @apply flex items-center justify-between gap-2 text-[11px]; }
+.import-preview-list li strong { @apply truncate font-medium text-ink; }
+.import-preview-list li span { @apply shrink-0 text-[10px] text-muted; }
+.import-preview-list li p { @apply mt-0.5 max-h-8 overflow-hidden break-words text-[10px] leading-4 text-muted; }
 .analysis-distill .secondary-button { @apply h-8 px-3 text-[11px]; }
 .analysis-generate { @apply space-y-3 rounded-lg border border-line bg-white/40 p-4; }
 .analysis-generate h4 { @apply text-sm font-medium text-ink; }

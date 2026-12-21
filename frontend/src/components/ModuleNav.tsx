@@ -8,7 +8,7 @@ export type StudioModule = "works" | "ideas" | "analysis" | "prompts" | "cards";
 export const STUDIO_MODULES: readonly {
   key: StudioModule; label: string; icon: IconName; hint: string;
 }[] = [
-  { key: "works", label: "作品", icon: "book", hint: "管理作品与草稿 · 导入 TXT" },
+  { key: "works", label: "作品", icon: "book", hint: "管理作品与草稿 · 导入 TXT / Markdown / DOCX" },
   { key: "ideas", label: "创意", icon: "bulb", hint: "大纲 · 细纲 · 开篇 · 脑洞 · 起名" },
   { key: "analysis", label: "拆书", icon: "analysis", hint: "导入参考 TXT · AI 拆解报告" },
   { key: "prompts", label: "提示词", icon: "spark", hint: "我自己总结的提示词" },

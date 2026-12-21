@@ -69,6 +69,15 @@ function fakeApi(overrides: Record<string, unknown> = {}) {
     createPrompt: vi.fn().mockResolvedValue({ id: "pr-1", title: "拆书·雾都参考", category: "拆书", content: "", updatedAt: "" }),
     createMaterial: vi.fn().mockResolvedValue({ material: {}, indexUpdated: true }),
     createStyleSample: vi.fn().mockResolvedValue({}),
+    convertBookAnalysis: vi.fn().mockResolvedValue({
+      settingsCreated: ["拆书设定·雾都参考"],
+      charactersCreated: ["黄金陆沉"],
+      outlineCreated: true,
+      outlineVolumeTitle: "拆书参考·雾都参考",
+      outlineChaptersCreated: 3,
+      skipped: [],
+      note: "拆书结果已写入当前作品。",
+    }),
     ...overrides,
   };
   return api as WorkbenchApi & typeof api;
@@ -124,6 +133,18 @@ describe("AnalysisModule", () => {
     await waitFor(() => expect(api.createStyleSample).toHaveBeenCalledTimes(1));
     expect(api.createStyleSample.mock.calls[0][1].label).toBe("拆书参考：雾都参考");
     expect(api.createStyleSample.mock.calls[0][1].text).toContain("雨落在码头上");
+
+    await userEvent.click(within(reportRegion).getByRole("button", { name: "转为角色" }));
+    await waitFor(() => expect(api.convertBookAnalysis).toHaveBeenLastCalledWith(
+      "p-1", "ba-1234567890ab", { targets: ["characters"] },
+    ));
+    expect(await screen.findByText(/新建 1 条设定/)).toBeInTheDocument();
+
+    await userEvent.click(within(reportRegion).getByRole("button", { name: "一键转为设定/角色/大纲" }));
+    await waitFor(() => expect(api.convertBookAnalysis).toHaveBeenLastCalledWith(
+      "p-1", "ba-1234567890ab", { targets: ["settings", "characters", "outline"] },
+    ));
+    expect(await screen.findByText(/追加大纲卷「拆书参考·雾都参考」（3 章）/)).toBeInTheDocument();
   });
 
   it("未打开作品时可存为知识卡和提示词，但作品沉淀按钮禁用", async () => {
@@ -136,6 +157,21 @@ describe("AnalysisModule", () => {
     expect(within(reportRegion).getByRole("button", { name: "存为提示词草稿" })).toBeEnabled();
     expect(within(reportRegion).getByRole("button", { name: "存为当前作品素材" })).toBeDisabled();
     expect(within(reportRegion).getByRole("button", { name: "存入风格参考" })).toBeDisabled();
+    for (const name of ["转为设定", "转为角色", "转为大纲", "一键转为设定/角色/大纲"]) {
+      expect(within(reportRegion).getByRole("button", { name })).toBeDisabled();
+    }
+  });
+
+  it("拆书转换在当前作品只读时禁用并保留说明", async () => {
+    const api = fakeApi({
+      listBookAnalyses: vi.fn().mockResolvedValue([record({ report })]),
+    });
+    render(<AnalysisModule api={api} project={{ projectId: "p-1", name: "雾都余烬" }} projectReadOnly />);
+    const reportRegion = await screen.findByRole("region", { name: "拆书报告" });
+    expect(within(reportRegion).getByRole("button", { name: "转为设定" })).toBeDisabled();
+    expect(within(reportRegion).getByRole("button", { name: "一键转为设定/角色/大纲" })).toBeDisabled();
+    expect(within(reportRegion).getByText(/当前作品只读/)).toBeInTheDocument();
+    expect(api.convertBookAnalysis).not.toHaveBeenCalled();
   });
 
   it("拒绝非 TXT 文件，删除参考需两步确认", async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, ForeshadowView, Project } from "../types";
+import { ForeshadowTimeline } from "./ForeshadowTimeline";
 
 interface ForeshadowProps {
   project: Project;
@@ -12,6 +13,7 @@ interface ForeshadowProps {
 /** Create reversible ledger rows and resolve due foreshadowing with confirmation. */
 export function ForeshadowWorkspace({ project, api, chapter, readOnly }: ForeshadowProps) {
   const [items, setItems] = useState<ForeshadowView[]>([]);
+  const [chapters, setChapters] = useState<ChapterMetadata[]>(chapter ? [chapter] : []);
   const [type, setType] = useState("事件");
   const [excerpt, setExcerpt] = useState("");
   const [expectedStart, setExpectedStart] = useState("");
@@ -24,6 +26,17 @@ export function ForeshadowWorkspace({ project, api, chapter, readOnly }: Foresha
     catch (err) { setError(messageOf(err, "伏笔台账读取失败。")); }
   }, [api, chapter?.id, project.projectId]);
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    if (typeof api.listChapters !== "function") {
+      setChapters(chapter ? [chapter] : []);
+      return;
+    }
+    let alive = true;
+    api.listChapters(project.projectId)
+      .then((list) => { if (alive) setChapters(list); })
+      .catch(() => { if (alive) setChapters(chapter ? [chapter] : []); });
+    return () => { alive = false; };
+  }, [api, project.projectId, chapter?.id]);
 
   const create = async () => {
     if (!chapter || !excerpt.trim() || readOnly) { setError("请选择章节并填写原文埋点摘录。"); return; }
@@ -62,6 +75,7 @@ export function ForeshadowWorkspace({ project, api, chapter, readOnly }: Foresha
     <input aria-label="伏笔备注" placeholder="备注（可选）" value={notes} onChange={(e) => setNotes(e.target.value)} />
     <button type="button" className="primary-button" disabled={busy || !chapter || readOnly} onClick={() => void create()}>登记伏笔</button>
     {error && <p className="bible-error" role="alert">{error}</p>}
+    <ForeshadowTimeline items={items} chapters={chapters} />
     <ForeshadowList items={items} confirming={confirming} readOnly={readOnly} onConfirm={setConfirming}
       onResolve={(id) => void resolve(id)} onDelete={(id) => void remove(id)} />
   </section>;

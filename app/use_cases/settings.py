@@ -72,6 +72,37 @@ class SettingService:
 
         return self._execute(context, idempotency_key, fingerprint, operation)
 
+    def append_entries(
+        self,
+        context: ProjectContext,
+        payloads: list[SettingEntryCreateRequest],
+        idempotency_key: str,
+    ) -> BibleDocumentResponse:
+        """Append several new entries in one bible journal transaction."""
+
+        fingerprint = _fingerprint(
+            "append-entries",
+            {"payloads": [item.model_dump(mode="json") for item in payloads]},
+        )
+
+        def operation():
+            document = self._load_document(context)
+            if not payloads:
+                return self._to_response(document)
+            for payload in payloads:
+                document.entries.append(SettingEntry(
+                    id=f"s-{uuid4().hex[:12]}",
+                    type=payload.type,
+                    name=payload.name,
+                    aliases=list(payload.aliases),
+                    fields=dict(payload.fields),
+                    refs=list(payload.refs),
+                    body=payload.body,
+                ))
+            return self._commit(context, document)
+
+        return self._execute(context, idempotency_key, fingerprint, operation)
+
     def update_entry(
         self,
         context: ProjectContext,

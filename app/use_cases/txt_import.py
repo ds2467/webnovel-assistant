@@ -1,15 +1,24 @@
-"""TXT import use case: persist parsed chapters as normal, fully covered manuscripts."""
+"""Book import use case: persist parsed chapters as normal, fully covered manuscripts."""
 
 from datetime import datetime, timezone
 import hashlib
+import re
 import threading
 
 from app.domain.provenance import initial_spans
 from app.domain.text import body_hash, count_words, normalize_text
-from app.domain.txt_import import TXT_IMPORT_VOLUME, parse_txt_chapters
+from app.domain.txt_import import (
+    TXT_IMPORT_VOLUME,
+    ImportedChapter,
+    parse_document,
+    parse_txt_chapters,
+)
 from app.models import (
     ChapterMetadata,
     ChapterProvenance,
+    DocumentImportChapterPreview,
+    DocumentImportPreview,
+    DocumentImportRequest,
     ProjectContext,
     TxtImportRequest,
     TxtImportResult,
@@ -18,15 +27,52 @@ from app.storage.journal import JournalStore
 from app.storage.repositories import ChapterRepository, ProvenanceRepository
 from app.use_cases.bounded_cache import BoundedIdempotencyCache
 
+PREVIEW_EXCERPT_CHARS = 80
+_WHITESPACE = re.compile(r"\s+")
+
+
+def _char_count(text: str) -> int:
+    return len(_WHITESPACE.sub("", text))
+
 
 class TxtImportService:
-    """Create chapters straight from a TXT manuscript without an edit-session round trip."""
+    """Create chapters straight from an imported manuscript without an edit-session round trip."""
 
     def __init__(self):
         self._chapters = ChapterRepository()
         self._provenance = ProvenanceRepository()
         self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
+
+    def preview_document(self, payload: DocumentImportRequest) -> DocumentImportPreview:
+        """Parse without writing anything; returns the chapter split for preview."""
+
+        parsed = parse_document(payload.filename, payload.content, payload.content_base64)
+        total_chars = sum(_char_count(item.body) for item in parsed.chapters)
+        previews = []
+        for item in parsed.chapters:
+            body = item.body.strip()
+            excerpt = body[:PREVIEW_EXCERPT_CHARS]
+            if len(body) > PREVIEW_EXCERPT_CHARS:
+                excerpt += "…"
+            previews.append(DocumentImportChapterPreview(
+                title=item.title,
+                char_count=_char_count(body),
+                preview=excerpt,
+            ))
+        notes = {
+            "txt": "TXT 按独占一行的「第 X 章」标题分章。",
+            "markdown": "Markdown 按 # 标题分章，开头的书名标题会自动跳过。",
+            "docx": "DOCX 读取正文段落，按标题样式或「第 X 章」标题分章。",
+        }
+        return DocumentImportPreview(
+            filename=payload.filename,
+            format=parsed.format,
+            chapter_count=len(parsed.chapters),
+            total_chars=total_chars,
+            chapters=previews,
+            note=notes.get(parsed.format, ""),
+        )
 
     def import_txt(
         self,
@@ -38,6 +84,28 @@ class TxtImportService:
         fingerprint = hashlib.sha256(
             f"{payload.filename}\0{payload.content}".encode("utf-8")
         ).hexdigest()
+        return self._persist(context, chapters, fingerprint, idempotency_key)
+
+    def import_document(
+        self,
+        context: ProjectContext,
+        payload: DocumentImportRequest,
+        idempotency_key: str = "",
+    ) -> TxtImportResult:
+        parsed = parse_document(payload.filename, payload.content, payload.content_base64)
+        source = payload.content if payload.content else payload.content_base64
+        fingerprint = hashlib.sha256(
+            f"{payload.filename}\0{parsed.format}\0{source}".encode("utf-8")
+        ).hexdigest()
+        return self._persist(context, parsed.chapters, fingerprint, idempotency_key)
+
+    def _persist(
+        self,
+        context: ProjectContext,
+        chapters: list[ImportedChapter],
+        fingerprint: str,
+        idempotency_key: str,
+    ) -> TxtImportResult:
         cache_key = f"{context.project_id}:{idempotency_key}" if idempotency_key else ""
         with self._lock:
             if cache_key:
