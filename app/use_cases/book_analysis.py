@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import threading
 from uuid import UUID, uuid4
 
 from app.domain.book_analysis import (
@@ -34,22 +35,27 @@ class BookAnalysisService:
         self._store = store
         self._gateway = gateway
         self._executor = IdempotentExecutor()
+        self._lock = threading.RLock()
 
     def list(self) -> list[BookAnalysisRecord]:
+        with self._lock:
+            records = self._store.list()
         return sorted(
-            self._store.list(),
+            records,
             key=lambda record: (record.updated_at, record.created_at),
             reverse=True,
         )
 
     def get(self, analysis_id: str) -> BookAnalysisRecord:
-        return self._store.get(analysis_id)
+        with self._lock:
+            return self._store.get(analysis_id)
 
     def context_preview(
         self, analysis_id: str, instruction: str = ""
     ) -> ContextPreview:
-        record = self._store.get(analysis_id)
-        text = self._store.read_text(analysis_id)
+        with self._lock:
+            record = self._store.get(analysis_id)
+            text = self._store.read_text(analysis_id)
         return build_analysis_context(
             title=record.title,
             filename=record.filename,
@@ -82,7 +88,8 @@ class BookAnalysisService:
                 created_at=now,
                 updated_at=now,
             )
-            return self._store.add(record, prepared.text)
+            with self._lock:
+                return self._store.add(record, prepared.text)
 
         return self._executor.execute(
             STUDIO_SCOPE_ID, "book-analysis-import", key, fingerprint, apply
@@ -99,8 +106,9 @@ class BookAnalysisService:
         )
 
         def apply() -> BookAnalysisGenerateResult:
-            record = self._store.get(analysis_id)
-            text = self._store.read_text(analysis_id)
+            with self._lock:
+                record = self._store.get(analysis_id)
+                text = self._store.read_text(analysis_id)
             preview = build_analysis_context(
                 title=record.title,
                 filename=record.filename,
@@ -130,13 +138,14 @@ class BookAnalysisService:
                 raise LLMUnavailableError(
                     "E_LLM_BAD_RESPONSE", "模型返回的拆书报告无法解析，请重试"
                 ) from exc
-            saved = self._store.save_report(
-                analysis_id,
-                report=report,
-                model=response.model,
-                total_tokens=response.total_tokens,
-                estimated_cost_cny=response.estimated_cost_cny,
-            )
+            with self._lock:
+                saved = self._store.save_report(
+                    analysis_id,
+                    report=report,
+                    model=response.model,
+                    total_tokens=response.total_tokens,
+                    estimated_cost_cny=response.estimated_cost_cny,
+                )
             notes = ["拆书报告只保存在本机拆书区，不会写入任何作品或书架。"]
             if record.chapter_count <= 1:
                 notes.append("未识别到章节标题，本次按整篇节选拆解，结构判断仅供参考。")
@@ -157,5 +166,6 @@ class BookAnalysisService:
     def delete(self, analysis_id: str, confirmation: str) -> None:
         if confirmation != BOOK_ANALYSIS_DELETE_CONFIRMATION:
             raise BusinessRuleError("删除拆书参考需要显式确认")
-        self._store.get(analysis_id)
-        self._store.delete(analysis_id)
+        with self._lock:
+            self._store.get(analysis_id)
+            self._store.delete(analysis_id)

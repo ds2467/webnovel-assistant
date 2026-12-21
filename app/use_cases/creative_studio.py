@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 from app.domain.creative_brief import (
     append_knowledge_cards,
     compose_brief_instruction,
@@ -57,12 +59,15 @@ class CreativeStudioService:
         self._gateway = gateway
         self._library = library
         self._executor = IdempotentExecutor()
+        self._lock = threading.RLock()
 
     def get_document(self) -> CreativeStudioDocument:
-        return self._store.get()
+        with self._lock:
+            return self._store.get()
 
     def save_draft(self, draft: CreativeStudioDraft) -> CreativeStudioDocument:
-        return self._store.save(draft)
+        with self._lock:
+            return self._store.save(draft)
 
     def preview(self, payload: CreativeStudioPreviewRequest) -> ContextPreview:
         base = build_studio_context(
