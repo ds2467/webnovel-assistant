@@ -166,6 +166,30 @@ def test_empty_input_and_changed_idempotency_request_are_rejected(
     assert conflict.status_code == 409
 
 
+def test_new_volume_restarts_order_but_keeps_previous_volume_summary_in_context(
+    client: TestClient, auth_headers: dict, tmp_path: Path
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "多卷摘要")
+    pid = project["projectId"]
+    first = create_chapter(client, headers, pid, "vol1-ch1")
+    second = client.post(
+        f"/api/v1/projects/{pid}/chapters",
+        headers={**headers, "Idempotency-Key": "vol2-ch1"},
+        json={"title": "卷二第一章", "volume": "卷二"},
+    ).json()["data"]
+    assert first["metadata"]["order"] == 1 and second["metadata"]["order"] == 1
+    save_body(client, headers, pid, first, "卷一结尾的关键线索。", "vol1-body")
+    generate_chapter(client, headers, pid, first["id"], "vol1-summary")
+
+    preview = client.get(
+        f"/api/v1/projects/{pid}/draft/context-preview",
+        headers=headers, params={"chapterId": second["id"]},
+    )
+    assert preview.status_code == 200, preview.text
+    text = json.dumps(preview.json()["data"], ensure_ascii=False)
+    assert "卷一结尾的关键线索" in text
+
+
 def test_corrupt_summary_json_is_an_error_health_issue(
     client: TestClient, auth_headers: dict, tmp_path: Path
 ):

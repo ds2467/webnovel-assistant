@@ -53,9 +53,31 @@ class JournalStore:
     ) -> TransactionResult:
         """Prepare, apply, verify, commit, and clean one transaction."""
 
-        paths = [PathGuard.resolve_relative(self.root, op.path) for op in operations]
+        effective_operations = [
+            operation
+            for operation in operations
+            if not (
+                operation.before_state == FileState.PRESENT
+                and operation.after_state == FileState.PRESENT
+                and operation.before_hash is not None
+                and operation.before_hash == operation.after_hash
+            )
+        ]
+        all_after_hashes = {
+            operation.path: operation.after_hash for operation in operations
+        }
+        if not effective_operations:
+            return TransactionResult(
+                tx_id=tx_id or str(uuid4()),
+                status=JournalStatus.COMMITTED,
+                after_hashes=all_after_hashes,
+            )
+        paths = [
+            PathGuard.resolve_relative(self.root, op.path)
+            for op in effective_operations
+        ]
         with self._locks.transaction(paths):
-            record = self._prepare(operations, tx_id)
+            record = self._prepare(effective_operations, tx_id)
             self._write_record(record)
             self._fault_point("prepared")
             record.status = JournalStatus.APPLYING
@@ -75,6 +97,12 @@ class JournalStore:
             self._fault_point("committed")
             self._verify_committed(record)
             result = self._result(record)
+            if len(record.ops) != len(operations):
+                result = TransactionResult(
+                    tx_id=result.tx_id,
+                    status=result.status,
+                    after_hashes={**all_after_hashes, **result.after_hashes},
+                )
             self._cleanup(record, self._journal_path)
             return result
 

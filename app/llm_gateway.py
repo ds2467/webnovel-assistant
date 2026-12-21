@@ -68,6 +68,10 @@ class LLMResponse:
     attempts: int
     estimated_cost_cny: float
     usage_reported: bool = True
+    # True when the provider stopped because it hit max_tokens: the text may end
+    # mid-sentence. Callers decide whether to warn, reject or restrict adoption.
+    truncated: bool = False
+    finish_reason: str = ""
 
 
 @dataclass
@@ -281,8 +285,10 @@ class ModelGateway:
     ) -> LLMResponse:
         try:
             payload = json.loads(raw)
-            text = payload["choices"][0]["message"]["content"]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            choice = payload["choices"][0]
+            text = choice["message"]["content"]
+            finish_reason = choice.get("finish_reason")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMUnavailableError("E_LLM_BAD_RESPONSE", "模型返回内容无法解析") from exc
         if not isinstance(text, str) or not text.strip():
             raise LLMUnavailableError("E_LLM_EMPTY", "模型返回空内容")
@@ -312,6 +318,8 @@ class ModelGateway:
             attempts=attempt,
             estimated_cost_cny=estimate_cost_cny(prompt_tokens, completion_tokens),
             usage_reported=usage_reported,
+            truncated=finish_reason == "length",
+            finish_reason=finish_reason if isinstance(finish_reason, str) else "",
         )
 
     def _validate(self, request: LLMRequest) -> None:

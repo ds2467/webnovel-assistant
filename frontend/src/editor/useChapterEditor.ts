@@ -34,6 +34,8 @@ interface EditorState {
   title: string;
   failureKind: FailureKind | null;
   editVersion: number;
+  canUndo: boolean;
+  canRedo: boolean;
 }
 
 interface Runtime {
@@ -48,15 +50,21 @@ interface Runtime {
   savePromise: Promise<boolean> | null;
   failure: SaveStatus | null;
   queue: EditQueue | null;
+  historyPast: string[];
+  historyFuture: string[];
+  historyTypingOpen: boolean;
+  historyTypingAt: number;
 }
 
 const AUTO_SAVE_DELAY_MS = 30_000;
+const HISTORY_LIMIT = 80;
+const TYPING_GROUP_MS = 1_200;
 const CHINESE_CHAR = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
 const ENGLISH_WORD = /[A-Za-z]+(?:['-][A-Za-z]+)*/g;
 const initialState: EditorState = {
   body: "", status: "loading", wordCount: 0, lastSavedAt: null,
   recoveryCount: 0, recoveryBody: "", fileHash: "", message: "", title: "",
-  failureKind: null, editVersion: 0,
+  failureKind: null, editVersion: 0, canUndo: false, canRedo: false,
 };
 
 /** Mirror the backend word count so recovery previews show the same total. */
@@ -76,7 +84,15 @@ export function useChapterEditor({
   const runtime = useRef<Runtime>({
     body: "", queuedBody: "", pendingBody: null, fileHash: "", nextRevision: 0,
     composing: false, saving: false, savePromise: null, failure: null, queue: null,
+    historyPast: [], historyFuture: [], historyTypingOpen: false, historyTypingAt: 0,
   });
+
+  const resetHistory = (current: Runtime) => {
+    current.historyPast = [];
+    current.historyFuture = [];
+    current.historyTypingOpen = false;
+    current.historyTypingAt = 0;
+  };
 
   const showFailure = useCallback((error: unknown) => {
     const failure = classifyFailure(error);
@@ -94,6 +110,7 @@ export function useChapterEditor({
     if (!chapter) {
       runtime.current.queue?.dispose();
       runtime.current.queue = null;
+      resetHistory(runtime.current);
       setState({ ...initialState, status: "clean" });
       return () => { active = false; };
     }
@@ -124,6 +141,7 @@ export function useChapterEditor({
         current.pendingBody = null;
         current.fileHash = record.fileHash;
         current.nextRevision = record.metadata.lastAppliedSeq;
+        resetHistory(current);
         current.failure = recoveryFailure
           ?? (candidates.length ? "recovery" : null);
         current.queue = new EditQueue({
@@ -150,7 +168,7 @@ export function useChapterEditor({
             ? recoveryMessage
             : candidate ? "下方展示待恢复正文预览，点击「恢复接管」后才会写入书库。" : "",
           failureKind: recoveryFailure,
-          editVersion: 0,
+          editVersion: 0, canUndo: false, canRedo: false,
         });
       } catch (error) {
         if (active) showFailure(error);
@@ -160,24 +178,58 @@ export function useChapterEditor({
     return () => { active = false; runtime.current.queue?.dispose(); };
   }, [api, chapter?.id, projectId, reloadNonce, showFailure]);
 
-  const changeBody = useCallback((value: string) => {
+  /**
+   * Write a body value through the diff queue. `historyMode` decides whether the
+   * previous body becomes an undo step: typing coalesces into ~1.2s groups,
+   * programmatic edits (paste / formatting) always create one explicit step,
+   * and undo/redo/none replays without recording.
+   */
+  const writeBody = useCallback((value: string, historyMode: "typing" | "programmatic" | "none"): boolean => {
     const current = runtime.current;
     if (projectReadOnly || current.failure === "conflict"
-      || current.failure === "recovery" || current.failure === "recovery-invalid") return;
+      || current.failure === "recovery" || current.failure === "recovery-invalid") return false;
     const next = normalizeText(value);
-    current.body = next;
-    setState((previous) => ({ ...previous, body: next }));
-    if (current.composing) return;
+    const changed = next !== current.body;
+
+    if (changed) {
+      if (historyMode === "typing") {
+        const now = Date.now();
+        const continuous = current.historyTypingOpen && now - current.historyTypingAt <= TYPING_GROUP_MS;
+        if (!continuous) {
+          if (current.historyPast.length >= HISTORY_LIMIT) current.historyPast.shift();
+          current.historyPast.push(current.body);
+        }
+        current.historyTypingOpen = true;
+        current.historyTypingAt = now;
+      } else if (historyMode === "programmatic") {
+        if (current.historyPast.length >= HISTORY_LIMIT) current.historyPast.shift();
+        current.historyPast.push(current.body);
+        current.historyTypingOpen = false;
+        current.historyTypingAt = 0;
+      } else {
+        current.historyTypingOpen = false;
+        current.historyTypingAt = 0;
+      }
+      if (historyMode !== "none") current.historyFuture = [];
+
+      current.body = next;
+      setState((previous) => ({
+        ...previous, body: next,
+        canUndo: current.historyPast.length > 0,
+        canRedo: current.historyFuture.length > 0,
+      }));
+    }
+    if (current.composing) return true;
 
     // While saving, keep typing responsive by deferring the durable edit. It is
     // replayed after the save returns the new file hash, so no characters are
     // lost and no stale-hash edit is sent mid-save.
     if (current.saving) {
       current.pendingBody = next;
-      return;
+      return true;
     }
     const operation = createTextOperation(current.queuedBody, next);
-    if (!operation) return;
+    if (!operation) return changed;
     current.queuedBody = next;
     const batch: EditBatch = {
       baseFileHash: current.fileHash, editorRevision: current.nextRevision++,
@@ -188,14 +240,61 @@ export function useChapterEditor({
       ...previous, status: current.failure ?? "pending", failureKind: null,
       editVersion: previous.editVersion + 1,
     }));
+    return true;
   }, [projectReadOnly]);
 
-  const save = useCallback((): Promise<boolean> => {
+  const changeBody = useCallback((value: string) => {
+    writeBody(value, "typing");
+  }, [writeBody]);
+
+  /**
+   * Replace one text range in the live buffer (AI selection rewrite / one-click
+   * formatting). Goes through the normal diff queue + save chain and records a
+   * single undo step; returns false when the range or editor state blocks it.
+   */
+  const replaceRange = useCallback((start: number, end: number, text: string): boolean => {
+    const current = runtime.current;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start
+      || end > current.body.length) return false;
+    if (projectReadOnly || current.failure === "conflict"
+      || current.failure === "recovery" || current.failure === "recovery-invalid") return false;
+    const next = normalizeText(current.body.slice(0, start) + text + current.body.slice(end));
+    if (next === current.body) return true;
+    return writeBody(next, "programmatic");
+  }, [projectReadOnly, writeBody]);
+
+  const undo = useCallback((): boolean => {
+    const current = runtime.current;
+    if (projectReadOnly || current.historyPast.length === 0) return false;
+    const target = current.historyPast[current.historyPast.length - 1];
+    if (current.failure === "conflict" || current.failure === "recovery" || current.failure === "recovery-invalid") return false;
+    current.historyPast.pop();
+    if (current.historyFuture.length >= HISTORY_LIMIT) current.historyFuture.shift();
+    current.historyFuture.push(current.body);
+    current.historyTypingOpen = false;
+    current.historyTypingAt = 0;
+    return writeBody(target, "none");
+  }, [projectReadOnly, writeBody]);
+
+  const redo = useCallback((): boolean => {
+    const current = runtime.current;
+    if (projectReadOnly || current.historyFuture.length === 0) return false;
+    const target = current.historyFuture[current.historyFuture.length - 1];
+    if (current.failure === "conflict" || current.failure === "recovery" || current.failure === "recovery-invalid") return false;
+    current.historyFuture.pop();
+    if (current.historyPast.length >= HISTORY_LIMIT) current.historyPast.shift();
+    current.historyPast.push(current.body);
+    current.historyTypingOpen = false;
+    current.historyTypingAt = 0;
+    return writeBody(target, "none");
+  }, [projectReadOnly, writeBody]);
+
+  const save = useCallback((force = false): Promise<boolean> => {
     const current = runtime.current;
     const chapterId = chapter?.id;
     if (current.savePromise) return current.savePromise;
     if (!chapterId || current.composing) return Promise.resolve(false);
-    if (["clean", "saved"].includes(state.status)) return Promise.resolve(true);
+    if (!force && ["clean", "saved"].includes(state.status)) return Promise.resolve(true);
     if (projectReadOnly) return Promise.resolve(false);
     if (blockingStatuses.includes(state.status)) return Promise.resolve(false);
     current.saving = true;
@@ -262,6 +361,7 @@ export function useChapterEditor({
       current.pendingBody = null;
       current.fileHash = record.fileHash;
       current.nextRevision = record.metadata.lastAppliedSeq;
+      resetHistory(current);
       current.failure = candidates.length ? "recovery" : null;
       const candidate = candidates[0];
       setState({
@@ -275,7 +375,7 @@ export function useChapterEditor({
         title: candidates.length ? "待恢复版本已锁定正文" : "",
         message: candidates.length ? "仍有未处理的待恢复版本。" : "待恢复版本已接管并写入书库。",
         failureKind: null,
-        editVersion: 0,
+        editVersion: 0, canUndo: false, canRedo: false,
       });
       return true;
     } catch (error) {
@@ -302,7 +402,7 @@ export function useChapterEditor({
   }, [save]);
 
   return {
-    ...state, save, retry, adoptRecovery, changeBody,
+    ...state, save, retry, adoptRecovery, changeBody, replaceRange, undo, redo,
     startComposition: () => { runtime.current.composing = true; },
     endComposition: (value: string) => { runtime.current.composing = false; changeBody(value); },
     readOnly: projectReadOnly || blockingStatuses.includes(state.status),

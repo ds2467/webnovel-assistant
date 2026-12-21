@@ -87,6 +87,8 @@ class SettingService:
             entry = self._find_entry(document, entry_id)
             updates = payload.model_dump(exclude_none=True)
             updated = entry.model_copy(update=updates)
+            if updated == entry:
+                return self._to_response(document)
             document.entries = [updated if item.id == entry_id else item for item in document.entries]
             return self._commit(context, document)
 

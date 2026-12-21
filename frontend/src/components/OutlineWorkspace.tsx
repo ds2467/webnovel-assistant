@@ -7,6 +7,10 @@ import type {
   OutlineResult,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import {
+  CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefToPayload,
+  briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
+} from "./CreativeBriefPanel";
 
 interface OutlineWorkspaceProps {
   projectId: string;
@@ -31,15 +35,25 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
   const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
-  const [instruction, setInstruction] = useState("");
+  const [brief, setBrief] = useState<CreativeBriefValue>(EMPTY_CREATIVE_BRIEF);
   const [sceneCount, setSceneCount] = useState(4);
   const [consent, setConsent] = useState(false);
 
   const reload = useCallback(async () => {
     try {
+      const cardIds = brief.knowledgeCardIds;
+      const selection = briefReferenceSelection(brief);
       const [cfg, ctx] = await Promise.all([
         api.getModelConfig(),
-        chapter ? api.getOutlineAiContextPreview(projectId, chapter.id) : Promise.resolve(null),
+        chapter
+          ? loadPreviewWithSelection(
+            () => api.getOutlineAiContextPreview(projectId, chapter.id),
+            (cards) => api.getOutlineAiContextPreview(projectId, chapter.id, cards),
+            (cards, sel) => api.getOutlineAiContextPreview(projectId, chapter.id, cards, sel),
+            (sel) => api.getOutlineAiContextPreview(projectId, chapter.id, [], sel),
+            cardIds, selection,
+          )
+          : Promise.resolve(null),
       ]);
       setConfig(cfg);
       setPreview(ctx);
@@ -47,7 +61,7 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
     } catch (err) {
       setError(messageOf(err, "读取细纲配置失败。"));
     }
-  }, [api, projectId, chapter]);
+  }, [api, projectId, chapter, brief.knowledgeCardIds, brief.includeMemo, brief.referenceEntryIds]);
 
   useEffect(() => {
     if (active) void reload();
@@ -60,7 +74,7 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
     try {
       const next = await api.generateOutlineAi(projectId, {
         chapterId: chapter.id,
-        instruction: instruction.trim(),
+        ...briefToPayload(brief),
         sceneCount,
         consentSendContext: true,
       });
@@ -110,10 +124,17 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
         <input type="number" value={sceneCount} onChange={(e) => setSceneCount(Number(e.target.value) || 4)}
           min={2} max={8} aria-label="分场数量" />
       </label>
-      <label>细纲侧重（可选）
-        <input value={instruction} onChange={(e) => setInstruction(e.target.value)}
-          placeholder="例如：先抑后扬、突出守卫刁难" aria-label="细纲附加要求" maxLength={300} />
-      </label>
+      <CreativeBriefPanel
+        api={api}
+        value={brief}
+        onChange={setBrief}
+        instructionLabel="细纲侧重（可选）"
+        instructionAria="细纲附加要求"
+        instructionPlaceholder="例如：先抑后扬、突出守卫刁难"
+        instructionMaxLength={1200}
+        knowledgeHint="勾选的知识卡、备忘录与词条/角色卡会在上下文预览中显示，并随本次细纲生成发送。"
+        projectId={projectId}
+      />
       <label className="s1-consent">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} aria-label="确认发送细纲上下文" />
         我确认发送上述上下文用于生成分场细纲

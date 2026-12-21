@@ -6,17 +6,20 @@ import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
 
 const OVERWRITE_CONFIRMATION = "确认覆盖";
-const EXTENSIONS: Record<ExportFormat, string> = { txt: ".txt", markdown: ".md" };
+const EXTENSIONS: Record<ExportFormat, string> = { txt: ".txt", markdown: ".md", docx: ".docx", epub: ".epub" };
 const SUBTITLES: Record<ExportFormat, string> = {
   txt: "把所选章节按卷与章合并为一份 TXT 整书稿（带目录，UTF-8）。",
   markdown: "把所选章节合并导出为单个 Markdown 文件。",
+  docx: "生成 Word 文档（.docx），包含卷/章标题，可用 Word、WPS 直接打开编辑。",
+  epub: "生成 EPUB 3 电子书，包含目录导航，适合手机与阅读器导入。",
 };
 
 type Feedback = { tone: "error" | "success"; text: string } | null;
+type ExportExtras = { includeOutline: boolean; includeSettings: boolean };
 
 /** Normalize a user-supplied filename to the extension of the chosen format. */
 export function withExportExtension(name: string, format: ExportFormat): string {
-  const base = name.trim().replace(/\.(md|txt)$/i, "").trim();
+  const base = name.trim().replace(/\.(md|txt|docx|epub)$/i, "").trim();
   return `${base || "untitled"}${EXTENSIONS[format]}`;
 }
 
@@ -45,7 +48,12 @@ export function ExportDialog({
   const [filename, setFilename] = useState(sanitizeFilename(project.name) + ".txt");
   const [destinationDir, setDestinationDir] = useState("");
   const [busy, setBusy] = useState(false);
-  const [overwrite, setOverwrite] = useState<{ chapterIds: string[]; destination: string; format: ExportFormat } | null>(null);
+  const [includeOutline, setIncludeOutline] = useState(false);
+  const [includeSettings, setIncludeSettings] = useState(false);
+  const [overwrite, setOverwrite] = useState<{
+    chapterIds: string[]; destination: string; format: ExportFormat;
+    includeOutline: boolean; includeSettings: boolean;
+  } | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   // Read the latest catalog only when the dialog opens, so background refreshes
   // never wipe the user's in-progress selection.
@@ -59,6 +67,8 @@ export function ExportDialog({
     setSelected(new Set(chaptersRef.current.map((chapter) => chapter.id)));
     setFilename(sanitizeFilename(project.name) + ".txt");
     setDestinationDir("");
+    setIncludeOutline(false);
+    setIncludeSettings(false);
     setFeedback(null);
     setOverwrite(null);
   }, [open, defaultChapterId, project.name]);
@@ -89,21 +99,32 @@ export function ExportDialog({
 
   // Issue a fresh destination-bound grant, then export; surface 409 as overwrite prompt.
   const runExport = async (
-    chapterIds: string[], destination: string, exportFormat: ExportFormat, confirmation?: string,
+    chapterIds: string[],
+    destination: string,
+    exportFormat: ExportFormat,
+    extras: ExportExtras,
+    confirmation?: string,
   ) => {
     setBusy(true);
     setFeedback(null);
     try {
       const grant = await api.issueGrant(project.projectId, "export", destinationDir);
-      const result = await api.exportChapters(
-        project.projectId, chapterIds, destination, grant.token, exportFormat, confirmation,
-      );
+      const include = extras.includeOutline || extras.includeSettings
+        ? { includeOutline: extras.includeOutline, includeSettings: extras.includeSettings }
+        : undefined;
+      const result = include
+        ? await api.exportChapters(
+            project.projectId, chapterIds, destination, grant.token, exportFormat, confirmation, include,
+          )
+        : await api.exportChapters(
+            project.projectId, chapterIds, destination, grant.token, exportFormat, confirmation,
+          );
       setFeedback({ tone: "success", text: `已导出到 ${result.path}` });
       setOverwrite(null);
       onExported?.({ path: result.path });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
-        setOverwrite({ chapterIds, destination, format: exportFormat });
+        setOverwrite({ chapterIds, destination, format: exportFormat, ...extras });
         setFeedback({ tone: "error", text: "目标文件已存在，确认后将覆盖原文件。" });
       } else {
         setFeedback({ tone: "error", text: "导出失败，请检查目录权限后重试。" });
@@ -117,15 +138,26 @@ export function ExportDialog({
     const chapterIds = chapters.filter((chapter) => selected.has(chapter.id)).map((chapter) => chapter.id);
     if (chapterIds.length === 0) { setFeedback({ tone: "error", text: "请至少选择一个章节。" }); return; }
     if (!destinationDir) { setFeedback({ tone: "error", text: "请选择导出目录。" }); return; }
-    if (!filename.trim() || !filename.trim().replace(/\.(md|txt)$/i, "").trim()) {
+    if (!filename.trim() || !filename.trim().replace(/\.(md|txt|docx|epub)$/i, "").trim()) {
       setFeedback({ tone: "error", text: "请填写文件名。" }); return;
     }
-    void runExport(chapterIds, joinPath(destinationDir, withExportExtension(filename, format)), format);
+    void runExport(
+      chapterIds,
+      joinPath(destinationDir, withExportExtension(filename, format)),
+      format,
+      { includeOutline, includeSettings },
+    );
   };
 
   const handleOverwriteConfirm = () => {
     if (!overwrite || busy) return;
-    void runExport(overwrite.chapterIds, overwrite.destination, overwrite.format, OVERWRITE_CONFIRMATION);
+    void runExport(
+      overwrite.chapterIds,
+      overwrite.destination,
+      overwrite.format,
+      { includeOutline: overwrite.includeOutline, includeSettings: overwrite.includeSettings },
+      OVERWRITE_CONFIRMATION,
+    );
   };
 
   if (!open) return null;
@@ -143,6 +175,27 @@ export function ExportDialog({
           <label>
             <input type="radio" name="export-format" checked={format === "markdown"}
               onChange={() => changeFormat("markdown")} />Markdown
+          </label>
+          <label>
+            <input type="radio" name="export-format" checked={format === "docx"}
+              onChange={() => changeFormat("docx")} />Word DOCX
+          </label>
+          <label>
+            <input type="radio" name="export-format" checked={format === "epub"}
+              onChange={() => changeFormat("epub")} />EPUB 电子书
+          </label>
+        </div>
+
+        <div className="export-extras" aria-label="附加内容">
+          <label className="s1-consent">
+            <input type="checkbox" checked={includeOutline} aria-label="附带作品大纲"
+              onChange={(event) => setIncludeOutline(event.target.checked)} />
+            附带作品大纲（附录）
+          </label>
+          <label className="s1-consent">
+            <input type="checkbox" checked={includeSettings} aria-label="附带作品设定"
+              onChange={(event) => setIncludeSettings(event.target.checked)} />
+            附带作品设定（附录）
           </label>
         </div>
 

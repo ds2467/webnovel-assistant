@@ -38,6 +38,7 @@ from app.models import (
     TextCandidate,
 )
 from app.storage.candidates import CandidateRepository
+from app.storage.emergence import EmergenceRepository, revert_adoption_for_candidate
 from app.storage.journal import JournalStore
 from app.storage.recovery import RecoveryStore
 from app.storage.repositories import ChapterRepository, ProvenanceRepository
@@ -56,6 +57,7 @@ class CandidateService:
         self._chapters = ChapterRepository()
         self._provenance = ProvenanceRepository()
         self._candidates = CandidateRepository()
+        self._emergence = EmergenceRepository()
         self._snapshots = SnapshotStore()
         self._executor = IdempotentExecutor()
 
@@ -77,12 +79,21 @@ class CandidateService:
         chapter_id: str,
         payload: CandidateCreateRequest,
         key: str,
+        truncated: bool = False,
     ) -> CandidateView:
-        """Store a candidate bound to the chapter's current saved version."""
+        """Store a candidate bound to the chapter's current saved version.
+
+        ``truncated`` records that the source model hit its output-token limit,
+        so the UI can keep the author from replacing a chapter with cut-off text.
+        """
 
         fingerprint = request_fingerprint(
             "candidate-create",
-            {"chapterId": chapter_id, "payload": payload.model_dump(mode="json")},
+            {
+                "chapterId": chapter_id,
+                "payload": payload.model_dump(mode="json"),
+                "truncated": truncated,
+            },
         )
 
         def apply() -> CandidateView:
@@ -100,6 +111,7 @@ class CandidateService:
                 base_file_hash=record.file_hash,
                 created_at=now,
                 updated_at=now,
+                truncated=truncated,
             )
             document = self._candidates.get(context.root)
             document.candidates[candidate.candidate_id] = candidate
@@ -239,12 +251,18 @@ class CandidateService:
             candidate = self._require(document, chapter_id, candidate_id)
             if candidate.status != "pending":
                 raise BusinessRuleError("只有待定的候选可以忽略")
+            emergence = revert_adoption_for_candidate(
+                context.root, candidate_id, "candidate_dismissed"
+            )
             now = datetime.now(timezone.utc)
             dismissed = candidate.model_copy(
                 update={"status": "dismissed", "updated_at": now}
             )
             document.candidates[candidate_id] = dismissed
-            self._commit(context, document, f"candidate-{chapter_id}")
+            operations = [self._candidates.operation_for(context.root, document)]
+            if emergence is not None:
+                operations.append(self._emergence.operation_for(context.root, emergence))
+            JournalStore(context.root, f"candidate-{chapter_id}").execute(operations)
             record = self._chapters.get(context.root, chapter_id)
             return CandidateView(
                 candidate=dismissed, stale=_is_stale(dismissed, record.file_hash)
@@ -292,6 +310,9 @@ class CandidateService:
                 raise ConflictError("Chapter has changed on disk")
             if record.file_hash != candidate.adoption.after_file_hash:
                 raise ConflictError("采纳后正文又有改动，请到版本快照中回滚")
+            emergence = revert_adoption_for_candidate(
+                context.root, candidate_id, "candidate_rolled_back"
+            )
             restored = self._versions.rollback(
                 context,
                 candidate.adoption.snapshot_id,
@@ -304,7 +325,10 @@ class CandidateService:
                 update={"status": "rolled_back", "updated_at": now, "rolled_back_at": now}
             )
             document.candidates[candidate_id] = rolled_back
-            self._commit(context, document, f"candidate-{chapter_id}")
+            operations = [self._candidates.operation_for(context.root, document)]
+            if emergence is not None:
+                operations.append(self._emergence.operation_for(context.root, emergence))
+            JournalStore(context.root, f"candidate-{chapter_id}").execute(operations)
             return CandidateRollbackResult(
                 candidate=rolled_back,
                 file_hash=restored.file_hash,

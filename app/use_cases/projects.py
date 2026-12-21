@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import secrets
+import shutil
 import threading
 from uuid import UUID, uuid4
 
@@ -10,22 +11,26 @@ from app.models import (
     AuthorizationError,
     BackupResult,
     BackupStatus,
+    BusinessRuleError,
     ConflictError,
     GrantKind,
     NotFoundError,
     Platform,
     ProjectConfig,
     ProjectContext,
+    ProjectMetadataUpdate,
+    ProjectOverview,
     ProjectSummary,
     SessionInfo,
     WorkbenchError,
     WriteGrant,
 )
 from app.storage.locks import LockManager
-from app.storage.repositories import ProjectRegistry, ProjectRepository
+from app.storage.repositories import ChapterRepository, ProjectRegistry, ProjectRepository
 
 
 ONE_TIME_GRANT_TTL = timedelta(minutes=10)
+DELETE_CONFIRMATION = "确认删除"
 
 
 class ProjectService:
@@ -35,8 +40,10 @@ class ProjectService:
         self,
         repository: ProjectRepository | None = None,
         registry_path: Path | None = None,
+        trash=None,
     ):
         self._repository = repository or ProjectRepository()
+        self._trash = trash
         self._roots: dict[UUID, Path] = {}
         self._configs: dict[UUID, ProjectConfig] = {}
         self._sessions: dict[str, ProjectContext] = {}
@@ -70,16 +77,309 @@ class ProjectService:
 
         with self._lock:
             projects = [
-                ProjectSummary(
-                    project_id=project_id,
-                    name=config.name,
-                    root=str(self._roots[project_id]),
-                    platform=config.platform,
-                    schema_version=config.schema_version,
-                )
+                self._summary(project_id, config, self._roots[project_id])
                 for project_id, config in self._configs.items()
             ]
         return sorted(projects, key=lambda item: (item.name, str(item.project_id)))
+
+    def summary_for(self, project_id: UUID) -> ProjectSummary:
+        """Return the registered summary of one project."""
+
+        with self._lock:
+            config = self._configs.get(project_id)
+            root = self._roots.get(project_id)
+        if not config or not root:
+            raise NotFoundError("Project is not registered")
+        return self._summary(project_id, config, root)
+
+    @staticmethod
+    def _summary(project_id: UUID, config: ProjectConfig, root: Path) -> ProjectSummary:
+        return ProjectSummary(
+            project_id=project_id,
+            name=config.name,
+            root=str(root),
+            platform=config.platform,
+            schema_version=config.schema_version,
+            created_at=config.created_at,
+        )
+
+    def rename(self, project_id: UUID, name: str) -> ProjectSummary:
+        """Rename a work (project.json only; the shelf folder stays where it is)."""
+
+        cleaned = name.strip()
+        if not cleaned:
+            raise BusinessRuleError("作品名称不能为空")
+        if len(cleaned) > 200:
+            raise BusinessRuleError("作品名称不能超过 200 个字符")
+        with self._lock:
+            config = self._configs.get(project_id)
+            root = self._roots.get(project_id)
+        if not config or not root:
+            raise NotFoundError("Project is not registered")
+        with LockManager(root).transaction([root / "project.json"]):
+            latest = self._repository.load(root)
+            if latest.project_id != project_id:
+                raise ConflictError("书库目录与作品登记不一致，已取消重命名")
+            updated = latest if latest.name == cleaned else self._repository.save_name(root, cleaned)
+        with self._lock:
+            self._configs[project_id] = updated
+        return self._summary(project_id, updated, root)
+
+    def update_metadata(
+        self, project_id: UUID, payload: ProjectMetadataUpdate
+    ) -> ProjectSummary:
+        """Atomically update display name / description / tags / target words."""
+
+        raw = payload.model_dump(exclude_unset=True)
+        updates: dict = {}
+        if "name" in raw and raw["name"] is not None:
+            cleaned = str(raw["name"]).strip()
+            if not cleaned:
+                raise BusinessRuleError("作品名称不能为空")
+            if len(cleaned) > 200:
+                raise BusinessRuleError("作品名称不能超过 200 个字符")
+            updates["name"] = cleaned
+        if "description" in raw and raw["description"] is not None:
+            updates["description"] = str(raw["description"]).strip()
+        if "tags" in raw and raw["tags"] is not None:
+            tags: list[str] = []
+            for item in raw["tags"]:
+                tag = str(item).strip()
+                if not tag:
+                    continue
+                if len(tag) > 20:
+                    raise BusinessRuleError("单个标签不能超过 20 个字符")
+                if tag not in tags:
+                    tags.append(tag)
+            if len(tags) > 12:
+                raise BusinessRuleError("标签最多 12 个")
+            updates["tags"] = tags
+        if "target_words" in raw:
+            target = raw["target_words"]
+            if target is None or target == 0:
+                updates["target_words"] = None
+            else:
+                updates["target_words"] = int(target)
+        if "daily_goal_words" in raw:
+            goal = raw["daily_goal_words"]
+            if goal is None or goal == 0:
+                updates["daily_goal_words"] = None
+            else:
+                updates["daily_goal_words"] = int(goal)
+        with self._lock:
+            config = self._configs.get(project_id)
+            root = self._roots.get(project_id)
+        if not config or not root:
+            raise NotFoundError("Project is not registered")
+        with LockManager(root).transaction([root / "project.json"]):
+            latest = self._repository.load(root)
+            if latest.project_id != project_id:
+                raise ConflictError("书库目录与作品登记不一致，已取消保存")
+            changed = {
+                key: value for key, value in updates.items() if getattr(latest, key) != value
+            }
+            updated = self._repository.save_fields(root, changed) if changed else latest
+        with self._lock:
+            self._configs[project_id] = updated
+        return self._summary(project_id, updated, root)
+
+    def remove(
+        self,
+        project_id: UUID,
+        confirmation: str,
+        delete_files: bool = False,
+        confirm_name: str = "",
+    ) -> None:
+        """Remove a work from the shelf, optionally deleting its local folder.
+
+        Without ``delete_files`` only the registration is dropped: the author's
+        folder and every file stay untouched and can be re-registered later by
+        choosing the same directory. Deleting files needs the exact work name.
+        """
+
+        if confirmation != DELETE_CONFIRMATION:
+            raise BusinessRuleError("移除作品需要明确确认")
+        with self._lock:
+            config = self._configs.get(project_id)
+            root = self._roots.get(project_id)
+        if not config or not root:
+            raise NotFoundError("Project is not registered")
+        if delete_files:
+            if confirm_name.strip() != config.name:
+                raise BusinessRuleError("请输入完整作品名称以确认删除本地文件")
+            self._delete_project_directory(project_id, root, config.name, config.platform)
+        with self._lock:
+            self._configs.pop(project_id, None)
+            self._roots.pop(project_id, None)
+            self._sessions = {
+                token: context
+                for token, context in self._sessions.items()
+                if context.project_id != project_id
+            }
+            self._one_time_grants = {
+                token: scoped
+                for token, scoped in self._one_time_grants.items()
+                if scoped[0] != project_id
+            }
+        if self._registry:
+            try:
+                self._registry.forget(root)
+            except (OSError, ConflictError):
+                pass
+
+    def overview(self, project_id: UUID) -> ProjectOverview:
+        """Read-only work info for the shelf dialog (chapter / word totals)."""
+
+        with self._lock:
+            config = self._configs.get(project_id)
+            root = self._roots.get(project_id)
+        if not config or not root:
+            raise NotFoundError("Project is not registered")
+        if not root.exists():
+            raise ConflictError("书库目录不存在或已被移动，请检查磁盘")
+        records = ChapterRepository().list(root)
+        return ProjectOverview(
+            project_id=config.project_id,
+            name=config.name,
+            root=str(root),
+            platform=config.platform,
+            schema_version=config.schema_version,
+            created_at=config.created_at,
+            chapter_count=len(records),
+            total_words=sum(record.metadata.word_count for record in records),
+            description=config.description,
+            tags=list(config.tags),
+            target_words=config.target_words,
+            daily_goal_words=config.daily_goal_words,
+        )
+
+    def writing_stats(self, project_id: UUID):
+        """Compute read-only writing progress without changing project files."""
+
+        from app.storage.writing_stats import build_writing_stats
+
+        with self._lock:
+            root = self._roots.get(project_id)
+        if not root:
+            raise NotFoundError("Project is not registered")
+        if not root.exists():
+            raise ConflictError("书库目录不存在或已被移动，请检查磁盘")
+        return build_writing_stats(root)
+
+    def set_volume_order(self, project_id: UUID, names: list[str]) -> ProjectConfig:
+        """Persist one validated volume display order into project.json."""
+
+        with self._lock:
+            root = self._roots.get(project_id)
+        if not root:
+            raise NotFoundError("Project is not registered")
+        with LockManager(root).transaction([root / "project.json"]):
+            latest = self._repository.load(root)
+            changed = {"volume_order": list(names)} if latest.volume_order != names else {}
+            updated = self._repository.save_fields(root, changed) if changed else latest
+        with self._lock:
+            self._configs[project_id] = updated
+        return updated
+
+    def update_backup_settings(self, context: ProjectContext, payload) -> BackupStatus:
+        """Persist automatic backup preferences after explicit directory consent."""
+
+        with self._lock:
+            latest = self._configs.get(context.project_id)
+        if not latest:
+            raise NotFoundError("Project is not registered")
+        auto_dir = (payload.auto_dir or "").strip() or latest.backup.auto_dir
+        if payload.auto_enabled:
+            if not auto_dir:
+                raise BusinessRuleError("启用自动备份前需要选择备份目录")
+            directory = Path(auto_dir).expanduser()
+            if not directory.is_absolute():
+                raise BusinessRuleError("自动备份目录必须是绝对路径")
+            directory = directory.resolve(strict=False)
+            root = context.root.resolve(strict=False)
+            try:
+                import os
+                if os.path.commonpath([str(root), str(directory)]) in {str(root), str(directory)}:
+                    raise BusinessRuleError("自动备份目录不能与书库目录重叠")
+            except ValueError:
+                pass
+            auto_dir = str(directory)
+            if payload.one_time_grant:
+                grant = self.one_time_grant_for(context, payload.one_time_grant, GrantKind.BACKUP)
+                if grant.root.resolve(strict=False) != directory:
+                    raise AuthorizationError("备份授权目录与自动备份目录不一致")
+            elif directory != (
+                Path(latest.backup.auto_dir).expanduser().resolve(strict=False)
+                if latest.backup.auto_dir else None
+            ):
+                raise AuthorizationError("更改自动备份目录需要重新选择目录授权")
+        with LockManager(context.root).transaction([context.root / "project.json"]):
+            current = self._repository.load(context.root)
+            settings = current.backup.model_copy(update={
+                "auto_enabled": bool(payload.auto_enabled),
+                "auto_dir": auto_dir,
+                "auto_keep": int(payload.auto_keep),
+                "last_auto_error": "" if payload.auto_enabled else current.backup.last_auto_error,
+            })
+            updated = self._repository.save_backup_settings(context.root, context.grant, settings)
+        if payload.one_time_grant:
+            self.consume_one_time_grant(context, payload.one_time_grant, GrantKind.BACKUP)
+        with self._lock:
+            self._configs[updated.project_id] = updated
+        return self.backup_status(context)
+
+    def mark_auto_backup(
+        self, context: ProjectContext, day: str | None, error: str = ""
+    ) -> BackupStatus:
+        """Persist the last automatic-backup date or failure message."""
+
+        with LockManager(context.root).transaction([context.root / "project.json"]):
+            latest = self._repository.load(context.root)
+            updates: dict = {"last_auto_error": error[:400]}
+            if day:
+                updates["last_auto_date"] = day
+            settings = latest.backup.model_copy(update=updates)
+            updated = self._repository.save_backup_settings(context.root, context.grant, settings)
+        with self._lock:
+            self._configs[updated.project_id] = updated
+        return self.backup_status(context)
+
+    def _delete_project_directory(
+        self, project_id: UUID, root: Path, project_name: str = "", platform: str = "无"
+    ) -> None:
+        """Delete or trash one verified project folder after refusing dangerous targets."""
+
+        canonical = root.resolve(strict=False)
+        home = Path.home().resolve(strict=False)
+        anchor = Path(canonical.anchor) if canonical.anchor else home
+        if canonical == anchor or canonical == home or canonical in home.parents or canonical in anchor.parents:
+            raise BusinessRuleError("拒绝删除磁盘根目录或用户主目录")
+        if not canonical.exists():
+            raise ConflictError("书库目录已不存在，无法删除本地文件")
+        if not canonical.is_dir():
+            raise ConflictError("书库路径不是目录，已取消删除")
+        project_file = canonical / "project.json"
+        if project_file.is_symlink() or not project_file.is_file():
+            raise ConflictError("书库目录缺少 project.json，已取消删除")
+        try:
+            latest = self._repository.load(canonical)
+        except ConflictError as exc:
+            raise ConflictError("书库目录的 project.json 无法校验，已取消删除") from exc
+        if latest.project_id != project_id:
+            raise ConflictError("书库目录与当前作品不一致，已取消删除")
+        if self._trash is not None:
+            platform_value = platform.value if hasattr(platform, "value") else str(platform or "无")
+            self._trash.archive_project(
+                project_id=project_id,
+                root=canonical,
+                project_name=project_name or latest.name,
+                platform=platform_value or str(latest.platform.value),
+            )
+            return
+        try:
+            shutil.rmtree(canonical)
+        except OSError as exc:
+            raise ConflictError("删除本地文件失败，请关闭占用该目录的程序后重试") from exc
 
     def open_session(self, project_id: UUID, csrf_token: str) -> SessionInfo:
         """Revoke old page tokens and issue one project-bound page token."""
@@ -273,6 +573,11 @@ class ProjectService:
             fault_domain=backup.last_fault_domain,
             independent_fault_domain=backup.last_independent_fault_domain,
             rpo_verified=backup.last_rpo_verified,
+            auto_enabled=backup.auto_enabled,
+            auto_dir=backup.auto_dir,
+            auto_keep=backup.auto_keep,
+            last_auto_date=backup.last_auto_date,
+            last_auto_error=backup.last_auto_error,
         )
 
     def _purge_inactive_grants(self) -> None:

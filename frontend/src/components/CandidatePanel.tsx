@@ -36,6 +36,9 @@ interface CandidatePanelProps {
   chapterBody: string;
   /** Body captured right before an adoption, so the adopted diff can be shown. */
   baselineFor?: (candidateId: string) => string | null;
+  /** Optional controlled open state (used when opening from the collapsed rail). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onCreate: (title: string, text: string) => Promise<boolean>;
   onAdopt: (candidateId: string, mode: CandidateMode) => void;
   onDismiss: (candidateId: string) => void;
@@ -48,7 +51,12 @@ interface CandidatePanelProps {
  * changed and can be rolled back in one step.
  */
 export function CandidatePanel(props: CandidatePanelProps) {
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = props.open ?? innerOpen;
+  const setOpen = (next: boolean) => {
+    if (props.onOpenChange) props.onOpenChange(next);
+    else setInnerOpen(next);
+  };
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -109,6 +117,7 @@ export function CandidatePanel(props: CandidatePanelProps) {
       {props.candidates.map(({ candidate, stale }) => {
         const id = candidate.candidateId;
         const expanded = expandedId === id;
+        const truncated = candidate.truncated === true;
         const mode = adoptId === id ? adoptMode : "replace";
         const baseline = candidate.status === "adopted" ? props.baselineFor?.(id) ?? null : null;
         const showDiff = diffId === id;
@@ -120,9 +129,13 @@ export function CandidatePanel(props: CandidatePanelProps) {
           </div>
           <p className="candidate-meta">{formatTime(candidate.createdAt)}
             {candidate.status === "pending" && stale && <em className="candidate-stale">已过期</em>}
+            {candidate.status === "pending" && truncated && <em className="candidate-stale">AI 输出被截断</em>}
           </p>
           {candidate.status === "pending" && stale && (
             <p className="candidate-hint is-warn">正文已变化，此候选基于旧版，不能再采纳；可以忽略它。</p>
+          )}
+          {candidate.status === "pending" && truncated && (
+            <p className="candidate-hint is-warn">生成时达到模型输出上限，文本可能不完整；为防止截断章节，只能追加到末尾。</p>
           )}
           <p className={`candidate-text ${expanded ? "is-expanded" : ""}`}>{candidate.text}</p>
           {candidate.text.length > PREVIEW_LIMIT && (
@@ -148,8 +161,9 @@ export function CandidatePanel(props: CandidatePanelProps) {
                 <button type="button" className="secondary-button"
                   disabled={busy || props.readOnly || props.adoptDisabled || stale}
                   title={stale ? "候选已过期，不能再采纳"
-                    : props.adoptDisabled ? "请先保存当前正文再采纳" : "把候选写入正文"}
-                  onClick={() => { setAdoptId(adoptId === id ? null : id); setAdoptMode("replace"); setRollbackId(null); }}>
+                    : props.adoptDisabled ? "请先保存当前正文再采纳"
+                    : truncated ? "输出被截断，只能追加到末尾" : "把候选写入正文"}
+                  onClick={() => { setAdoptId(adoptId === id ? null : id); setAdoptMode(truncated ? "append" : "replace"); setRollbackId(null); }}>
                   采纳</button>
                 <button type="button" className="link-button" disabled={busy || props.readOnly}
                   onClick={() => props.onDismiss(id)}>忽略</button>
@@ -185,10 +199,12 @@ export function CandidatePanel(props: CandidatePanelProps) {
               <p>采纳后会写入正文，写入前自动创建快照；写入后可在这里一键回滚。</p>
               <div className="candidate-mode">
                 <label><input type="radio" name={`candidate-mode-${id}`} checked={adoptMode === "replace"}
+                  disabled={truncated}
                   onChange={() => setAdoptMode("replace")} />替换全文</label>
                 <label><input type="radio" name={`candidate-mode-${id}`} checked={adoptMode === "append"}
                   onChange={() => setAdoptMode("append")} />追加到末尾</label>
               </div>
+              {truncated && <p className="candidate-hint is-warn">该候选生成时达到模型输出上限，文本可能不完整；为防止截断章节，只能追加到末尾。</p>}
               {props.adoptDisabled && <p className="candidate-hint is-warn">请先保存当前正文，再采纳候选。</p>}
               <div className="candidate-actions">
                 <button type="button" className="primary-button" disabled={busy || props.adoptDisabled}

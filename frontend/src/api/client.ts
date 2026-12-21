@@ -1,13 +1,35 @@
 import type {
+  AutoBackupResult,
+  AutoBackupSettingsInput,
   BackupResult,
   BackupStatus,
   BannedTermInput,
+  BookAnalysisGenerateInput,
+  BookAnalysisGenerateResult,
+  BookAnalysisImportInput,
+  BookAnalysisRecord,
+  BookMetaGenerateInput,
+  BookMetaGenerateResult,
+  CreativeGenerateInput,
+  CreativeGenerateResult,
+  CreativeStudioDocument,
+  CreativeStudioDraft,
+  CreativeStudioGenerateInput,
+  CreativeStudioGenerateResult,
+  ComplianceCheckResult,
+  FormatInput,
+  FormatResult,
+  ProjectMetadataInput,
+  RewriteGenerateInput,
+  RewriteGenerateResult,
+  RewritePreviewInput,
   CandidateAdoptResult,
   CandidateCreateInput,
   CandidateMode,
   CandidateRollbackResult,
   CandidateView,
   BibleDocumentResponse,
+  MemoDocument,
   ChapterCard,
   ColdStartApplyResult,
   ColdStartPick,
@@ -19,11 +41,14 @@ import type {
   EditBatch,
   ExportFormat,
   ExportResult,
+  VolumeInfo,
+  WritingStats,
   GrantToken,
   HealthReport,
   OutlineDocument,
   Project,
   ProjectSummary,
+  ReferenceSelection,
   ConflictCopy,
   ConflictCopyContent,
   ConflictResolutionResult,
@@ -62,17 +87,33 @@ import type {
   DeflavorGenerateResult,
   DraftGenerateInput,
   DraftGenerateResult,
+  EmergenceAdoptResult,
+  EmergenceGenerateInput,
+  EmergenceStateInput,
+  EmergenceView,
   FilterPreviewResult,
+  KnowledgeCard,
+  KnowledgeCardInput,
   ModelConfigInput,
   ModelConfigView,
   OutlineGenerateInput,
   OutlineResult,
+  ProjectOverview,
+  PromptCard,
+  PromptCardInput,
   ReviewGenerateInput,
   ReviewResult,
   StyleProfileView,
+  StyleImitationDraft,
+  StyleImitationExtractInput,
+  StyleImitationExtractResult,
   StyleSampleInput,
+  TrashEntry,
+  TrashRestoreResult,
   TxtImportInput,
   TxtImportResult,
+  UiPreferences,
+  UiPreferencesUpdate,
   VersionComparison,
 } from "../types";
 
@@ -113,6 +154,86 @@ export class WorkbenchApi {
     }, true);
   }
 
+  getProjectOverview(projectId: string): Promise<ProjectOverview> {
+    return this.request(`/api/v1/projects/${projectId}/overview`);
+  }
+
+  getWritingStats(projectId: string): Promise<WritingStats> {
+    return this.request(`/api/v1/projects/${projectId}/stats`);
+  }
+
+  listVolumes(projectId: string): Promise<VolumeInfo[]> {
+    return this.request(`/api/v1/projects/${projectId}/volumes`);
+  }
+
+  addVolume(projectId: string, name: string): Promise<VolumeInfo[]> {
+    return this.request(`/api/v1/projects/${projectId}/volumes`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }, true);
+  }
+
+  renameVolume(projectId: string, volume: string, name: string): Promise<VolumeInfo[]> {
+    return this.request(`/api/v1/projects/${projectId}/volumes/${encodeURIComponent(volume)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }, true);
+  }
+
+  deleteVolume(projectId: string, volume: string): Promise<VolumeInfo[]> {
+    return this.request(`/api/v1/projects/${projectId}/volumes/${encodeURIComponent(volume)}`, {
+      method: "DELETE",
+    }, true);
+  }
+
+  reorderVolumes(projectId: string, names: string[]): Promise<VolumeInfo[]> {
+    return this.request(`/api/v1/projects/${projectId}/volumes/order`, {
+      method: "PUT",
+      body: JSON.stringify({ names }),
+    }, true);
+  }
+
+  moveChapter(projectId: string, chapterId: string, volume: string, position: number): Promise<ChapterRecord> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}/moves`, {
+      method: "POST",
+      body: JSON.stringify({ volume, position }),
+    }, true);
+  }
+
+  renameProject(projectId: string, name: string): Promise<ProjectSummary> {
+    return this.request(`/api/v1/projects/${projectId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }, true);
+  }
+
+  updateProjectMetadata(projectId: string, payload: ProjectMetadataInput): Promise<ProjectSummary> {
+    return this.request(`/api/v1/projects/${projectId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  updateShelfState(
+    projectId: string,
+    payload: { pinned?: boolean; archived?: boolean },
+  ): Promise<ProjectSummary> {
+    return this.request(`/api/v1/projects/${projectId}/shelf`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deleteProject(
+    projectId: string,
+    payload: { confirmation: string; deleteFiles: boolean; confirmName: string },
+  ): Promise<void> {
+    return this.request(`/api/v1/projects/${projectId}`, {
+      method: "DELETE",
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
   async openSession(projectId: string): Promise<SessionInfo> {
     const session = await this.request<SessionInfo>(`/api/v1/projects/${projectId}/sessions`, {
       method: "POST",
@@ -145,7 +266,15 @@ export class WorkbenchApi {
     }, true);
   }
 
-  deleteChapter(projectId: string, chapterId: string, fileHash: string): Promise<void> {
+  setChapterStatus(projectId: string, chapterId: string, status: "草稿" | "定稿", fileHash: string): Promise<ChapterRecord> {
+    return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}`, {
+      method: "PATCH",
+      headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
+      body: JSON.stringify({ status }),
+    }, true);
+  }
+
+  deleteChapter(projectId: string, chapterId: string, fileHash: string): Promise<TrashEntry | null> {
     return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}`, {
       method: "DELETE",
       headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },
@@ -365,13 +494,25 @@ export class WorkbenchApi {
     );
   }
 
-  exportChapters(projectId: string, chapterIds: string[], destination: string, oneTimeGrant: string, format: ExportFormat, overwriteConfirmation?: string): Promise<ExportResult> {
+  exportChapters(
+    projectId: string,
+    chapterIds: string[],
+    destination: string,
+    oneTimeGrant: string,
+    format: ExportFormat,
+    overwriteConfirmation?: string,
+    include?: { includeOutline?: boolean; includeSettings?: boolean },
+  ): Promise<ExportResult> {
     return this.request(
       `/api/v1/projects/${projectId}/exports`,
       {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
-        body: JSON.stringify({ chapterIds, destination, oneTimeGrant, format, overwriteConfirmation }),
+        body: JSON.stringify({
+          chapterIds, destination, oneTimeGrant, format, overwriteConfirmation,
+          ...(include?.includeOutline ? { includeOutline: true } : {}),
+          ...(include?.includeSettings ? { includeSettings: true } : {}),
+        }),
       },
       true,
     );
@@ -379,6 +520,19 @@ export class WorkbenchApi {
 
   getBackupStatus(projectId: string): Promise<BackupStatus> {
     return this.request(`/api/v1/projects/${projectId}/backup-status`);
+  }
+
+  updateBackupSettings(projectId: string, payload: AutoBackupSettingsInput): Promise<BackupStatus> {
+    return this.request(`/api/v1/projects/${projectId}/backup-settings`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  runAutoBackup(projectId: string): Promise<AutoBackupResult> {
+    return this.request(`/api/v1/projects/${projectId}/auto-backups`, {
+      method: "POST",
+    }, true);
   }
 
   createBackup(projectId: string, target: string, oneTimeGrant: string): Promise<BackupResult> {
@@ -418,6 +572,63 @@ export class WorkbenchApi {
   }
 
   // S1: bible single-source setting domain
+  getMemo(projectId: string): Promise<MemoDocument> {
+    return this.request(`/api/v1/projects/${projectId}/memo`);
+  }
+
+  getEmergence(projectId: string): Promise<EmergenceView> {
+    return this.request(`/api/v1/projects/${projectId}/emergence`);
+  }
+
+  updateEmergenceState(projectId: string, payload: EmergenceStateInput): Promise<EmergenceView> {
+    return this.request(`/api/v1/projects/${projectId}/emergence/state`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  syncEmergenceCharacters(projectId: string, expectedRevision: number): Promise<EmergenceView> {
+    return this.request(`/api/v1/projects/${projectId}/emergence/sync-characters`, {
+      method: "POST",
+      body: JSON.stringify({ expectedRevision }),
+    }, true);
+  }
+
+  generateEmergencePreview(
+    projectId: string, payload: EmergenceGenerateInput,
+  ): Promise<EmergenceView> {
+    return this.request(`/api/v1/projects/${projectId}/emergence/preview`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  discardEmergencePreview(projectId: string, previewId: string): Promise<EmergenceView> {
+    return this.request(`/api/v1/projects/${projectId}/emergence/preview/discard`, {
+      method: "POST",
+      body: JSON.stringify({ previewId }),
+    }, true);
+  }
+
+  adoptEmergencePreview(
+    projectId: string, payload: { previewId: string; expectedRevision: number; confirmation: string },
+  ): Promise<EmergenceAdoptResult> {
+    return this.request(`/api/v1/projects/${projectId}/emergence/adopt`, {
+      method: "POST",
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  updateMemo(projectId: string, content: string, sourceHash: string | null): Promise<MemoDocument> {
+    return this.request(
+      `/api/v1/projects/${projectId}/memo`,
+      { method: "PUT", body: JSON.stringify({ content, sourceHash }) },
+      true,
+    );
+  }
+
   getBible(projectId: string): Promise<BibleDocumentResponse> {
     return this.request(`/api/v1/projects/${projectId}/bible`);
   }
@@ -720,6 +931,27 @@ export class WorkbenchApi {
     });
   }
 
+  extractStyleImitation(projectId: string, payload: StyleImitationExtractInput): Promise<StyleImitationExtractResult> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/imitations/extract`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  saveStyleImitation(projectId: string, payload: StyleImitationDraft): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/imitations`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deleteStyleImitation(projectId: string, imitationId: string): Promise<StyleProfileView> {
+    return this.request(`/api/v1/projects/${projectId}/style-profile/imitations/${imitationId}`, {
+      method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
   // 2.0 A13/A14/A15: model config, context preview, candidate drafts.
   getModelConfig(): Promise<ModelConfigView> {
     return this.request("/api/v1/model/config");
@@ -790,9 +1022,19 @@ export class WorkbenchApi {
     return this.request(`/api/v1/projects/${projectId}/cost-ledger`);
   }
 
-  getOutlineAiContextPreview(projectId: string, chapterId: string): Promise<ContextPreview> {
+  getOutlineAiContextPreview(
+    projectId: string, chapterId: string, cards: string[] = [], selection?: ReferenceSelection,
+  ): Promise<ContextPreview> {
+    const params = new URLSearchParams({ chapterId });
+    if (cards.length > 0) params.set("cards", cards.join(","));
+    if (typeof selection?.includeMemo === "boolean") {
+      params.set("includeMemo", selection.includeMemo ? "true" : "false");
+    }
+    if (selection?.referenceEntryIds !== undefined) {
+      params.set("entries", selection.referenceEntryIds.join(","));
+    }
     return this.request(
-      `/api/v1/projects/${projectId}/outline-ai/context-preview?chapterId=${encodeURIComponent(chapterId)}`,
+      `/api/v1/projects/${projectId}/outline-ai/context-preview?${params.toString()}`,
     );
   }
 
@@ -813,6 +1055,230 @@ export class WorkbenchApi {
     return this.request(`/api/v1/projects/${projectId}/deflavor/generate`, {
       method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
       body: JSON.stringify(payload),
+    }, true);
+  }
+
+  // P0-1: selection rewrite (context preview + generate).
+  getRewriteContextPreview(projectId: string, payload: RewritePreviewInput): Promise<ContextPreview> {
+    return this.request(`/api/v1/projects/${projectId}/rewrite/context-preview`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  generateRewrite(projectId: string, payload: RewriteGenerateInput): Promise<RewriteGenerateResult> {
+    return this.request(`/api/v1/projects/${projectId}/rewrite/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  // P0-2: local compliance check + formatting preview (no model, no cost).
+  checkCompliance(projectId: string, text: string): Promise<ComplianceCheckResult> {
+    return this.request(`/api/v1/projects/${projectId}/compliance/check`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    });
+  }
+
+  previewFormat(projectId: string, payload: FormatInput): Promise<FormatResult> {
+    return this.request(`/api/v1/projects/${projectId}/compliance/format`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // P0-3: book metadata generators (title / synopsis).
+  getBookMetaContextPreview(
+    projectId: string, cards: string[] = [], selection?: ReferenceSelection,
+  ): Promise<ContextPreview> {
+    return this.request(
+      `/api/v1/projects/${projectId}/book-meta/context-preview${this.previewQuery(cards, selection)}`,
+    );
+  }
+
+  generateBookMeta(projectId: string, payload: BookMetaGenerateInput): Promise<BookMetaGenerateResult> {
+    return this.request(`/api/v1/projects/${projectId}/book-meta/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  // P1-5: creative toolbox (golden opening / golden finger / names).
+  getCreativeContextPreview(
+    projectId: string, cards: string[] = [], selection?: ReferenceSelection,
+  ): Promise<ContextPreview> {
+    return this.request(
+      `/api/v1/projects/${projectId}/creative/context-preview${this.previewQuery(cards, selection)}`,
+    );
+  }
+
+  private previewQuery(cards: string[], selection?: ReferenceSelection): string {
+    const params = new URLSearchParams();
+    if (cards.length > 0) params.set("cards", cards.join(","));
+    if (typeof selection?.includeMemo === "boolean") {
+      params.set("includeMemo", selection.includeMemo ? "true" : "false");
+    }
+    if (selection?.referenceEntryIds !== undefined) {
+      params.set("entries", selection.referenceEntryIds.join(","));
+    }
+    const query = params.toString();
+    return query ? `?${query}` : "";
+  }
+
+  generateCreative(projectId: string, payload: CreativeGenerateInput): Promise<CreativeGenerateResult> {
+    return this.request(`/api/v1/projects/${projectId}/creative/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  // Standalone creative studio (app-level idea scratchpad; no project required).
+  getCreativeStudio(): Promise<CreativeStudioDocument> {
+    return this.request("/api/v1/creative/studio");
+  }
+
+  saveCreativeStudio(draft: CreativeStudioDraft): Promise<CreativeStudioDocument> {
+    return this.request("/api/v1/creative/studio", {
+      method: "PUT", body: JSON.stringify(draft),
+    }, true);
+  }
+
+  previewCreativeStudio(
+    draft: CreativeStudioDraft,
+    knowledgeCardIds: string[] = [],
+    selection?: ReferenceSelection,
+  ): Promise<ContextPreview> {
+    const body: Record<string, unknown> = { draft, knowledgeCardIds };
+    if (typeof selection?.includeMemo === "boolean") body.includeMemo = selection.includeMemo;
+    if (selection?.referenceEntryIds !== undefined) {
+      body.referenceEntryIds = selection.referenceEntryIds;
+    }
+    return this.request("/api/v1/creative/studio/context-preview", {
+      method: "POST", body: JSON.stringify(body),
+    });
+  }
+
+  generateCreativeStudio(payload: CreativeStudioGenerateInput): Promise<CreativeStudioGenerateResult> {
+    return this.request("/api/v1/creative/studio/generate", {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  // P1-4: AI 拆书 (app-level; never creates a shelf project).
+  listBookAnalyses(): Promise<BookAnalysisRecord[]> {
+    return this.request("/api/v1/book-analyses");
+  }
+
+  importBookAnalysis(payload: BookAnalysisImportInput): Promise<BookAnalysisRecord> {
+    return this.request("/api/v1/book-analyses", {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  getBookAnalysis(analysisId: string): Promise<BookAnalysisRecord> {
+    return this.request(`/api/v1/book-analyses/${encodeURIComponent(analysisId)}`);
+  }
+
+  getBookAnalysisContextPreview(analysisId: string, instruction = ""): Promise<ContextPreview> {
+    const query = instruction ? `?instruction=${encodeURIComponent(instruction)}` : "";
+    return this.request(`/api/v1/book-analyses/${encodeURIComponent(analysisId)}/context-preview${query}`);
+  }
+
+  generateBookAnalysis(
+    analysisId: string, payload: BookAnalysisGenerateInput,
+  ): Promise<BookAnalysisGenerateResult> {
+    return this.request(`/api/v1/book-analyses/${encodeURIComponent(analysisId)}/generate`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deleteBookAnalysis(analysisId: string): Promise<void> {
+    return this.request(`/api/v1/book-analyses/${encodeURIComponent(analysisId)}`, {
+      method: "DELETE", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
+  // Studio local library: prompts / knowledge cards / UI preferences persisted
+  // by the local backend under %LOCALAPPDATA% (survives restarts; not browser storage).
+  listPrompts(): Promise<PromptCard[]> {
+    return this.request("/api/v1/library/prompts");
+  }
+
+  createPrompt(payload: PromptCardInput): Promise<PromptCard> {
+    return this.request("/api/v1/library/prompts", {
+      method: "POST", body: JSON.stringify(payload),
+    }, true);
+  }
+
+  updatePrompt(promptId: string, payload: PromptCardInput): Promise<PromptCard> {
+    return this.request(`/api/v1/library/prompts/${encodeURIComponent(promptId)}`, {
+      method: "PUT", body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deletePrompt(promptId: string): Promise<void> {
+    return this.request(`/api/v1/library/prompts/${encodeURIComponent(promptId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
+  restoreBuiltinPrompts(): Promise<PromptCard[]> {
+    return this.request("/api/v1/library/prompts/builtin", {
+      method: "POST", body: "{}",
+    }, true);
+  }
+
+  listKnowledgeCards(): Promise<KnowledgeCard[]> {
+    return this.request("/api/v1/library/knowledge-cards");
+  }
+
+  createKnowledgeCard(payload: KnowledgeCardInput): Promise<KnowledgeCard> {
+    return this.request("/api/v1/library/knowledge-cards", {
+      method: "POST", body: JSON.stringify(payload),
+    }, true);
+  }
+
+  updateKnowledgeCard(cardId: string, payload: KnowledgeCardInput): Promise<KnowledgeCard> {
+    return this.request(`/api/v1/library/knowledge-cards/${encodeURIComponent(cardId)}`, {
+      method: "PUT", body: JSON.stringify(payload),
+    }, true);
+  }
+
+  deleteKnowledgeCard(cardId: string): Promise<void> {
+    return this.request(`/api/v1/library/knowledge-cards/${encodeURIComponent(cardId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  }
+
+  // P2-9: app-level recoverable trash.
+  listTrash(): Promise<TrashEntry[]> {
+    return this.request("/api/v1/trash");
+  }
+
+  restoreTrash(trashId: string): Promise<TrashRestoreResult> {
+    return this.request(`/api/v1/trash/${encodeURIComponent(trashId)}/restore`, {
+      method: "POST", body: "{}",
+    }, true);
+  }
+
+  deleteTrashPermanent(trashId: string): Promise<void> {
+    return this.request(`/api/v1/trash/${encodeURIComponent(trashId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认彻底删除" }),
+    }, true);
+  }
+
+  getPreferences(): Promise<UiPreferences> {
+    return this.request("/api/v1/preferences");
+  }
+
+  savePreferences(payload: UiPreferencesUpdate): Promise<UiPreferences> {
+    return this.request("/api/v1/preferences", {
+      method: "PUT", body: JSON.stringify(payload),
     }, true);
   }
 

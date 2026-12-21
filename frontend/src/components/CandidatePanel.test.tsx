@@ -99,4 +99,19 @@ describe("CandidatePanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "忽略" }));
     expect(onDismiss).toHaveBeenCalledWith(base.candidateId);
   });
+
+  it("test_候选面板_截断候选只能追加到末尾", async () => {
+    const onAdopt = vi.fn();
+    const truncated: TextCandidate = { ...base, truncated: true };
+    render(<CandidatePanel {...props({ candidates: [{ candidate: truncated, stale: false }], onAdopt })} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /候选/ }));
+    expect(screen.getByText("AI 输出被截断")).toBeInTheDocument();
+    expect(screen.getByText(/生成时达到模型输出上限/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "采纳" }));
+    expect(screen.getByLabelText("替换全文")).toBeDisabled();
+    expect(screen.getByLabelText("追加到末尾")).toBeChecked();
+    await userEvent.click(screen.getByRole("button", { name: "确认采纳" }));
+    expect(onAdopt).toHaveBeenCalledWith(truncated.candidateId, "append");
+  });
 });

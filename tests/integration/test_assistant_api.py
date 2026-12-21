@@ -222,13 +222,14 @@ def test_review_requires_consent_and_returns_findings_without_writing(
 
     no_consent = client.post(
         f"/api/v1/projects/{pid}/review/generate",
-        headers=headers, json={"chapterId": chapter["id"]},
+        headers={**headers, "Idempotency-Key": "review-generate-no-consent"},
+        json={"chapterId": chapter["id"]},
     )
     assert no_consent.status_code == 422, no_consent.text
 
     resp = client.post(
         f"/api/v1/projects/{pid}/review/generate",
-        headers=headers,
+        headers={**headers, "Idempotency-Key": "review-generate-1"},
         json={"chapterId": chapter["id"], "focus": "时间线", "consentSendContext": True},
     )
     assert resp.status_code == 200, resp.text
@@ -250,6 +251,25 @@ def test_review_requires_consent_and_returns_findings_without_writing(
     assert candidates == []  # review never creates a candidate
 
 
+def test_review_generate_is_idempotent(
+    client: TestClient, auth_headers, tmp_path: Path
+):
+    captured: list = []
+    configure(client, tmp_path, REVIEW_JSON, captured)
+    project, headers = open_project(client, auth_headers, tmp_path / "作品审查幂等")
+    pid = project["projectId"]
+    chapter = create_chapter(client, headers, pid, "ch-review-idem")
+    write_body(client, headers, pid, chapter, "林岚推门而入。窗外雨声很大。", "review-idem")
+    body = {"chapterId": chapter["id"], "consentSendContext": True}
+    req_headers = {**headers, "Idempotency-Key": "review-idem-key"}
+
+    first = client.post(f"/api/v1/projects/{pid}/review/generate", headers=req_headers, json=body)
+    second = client.post(f"/api/v1/projects/{pid}/review/generate", headers=req_headers, json=body)
+    assert first.status_code == 200 and second.status_code == 200
+    assert len(captured) == 1
+    assert first.json()["data"]["findings"] == second.json()["data"]["findings"]
+
+
 def test_review_requires_chapter_body(client: TestClient, auth_headers, tmp_path: Path):
     configure(client, tmp_path, REVIEW_JSON)
     project, headers = open_project(client, auth_headers, tmp_path / "作品审查空章")
@@ -258,7 +278,8 @@ def test_review_requires_chapter_body(client: TestClient, auth_headers, tmp_path
 
     resp = client.post(
         f"/api/v1/projects/{pid}/review/generate",
-        headers=headers, json={"chapterId": chapter["id"], "consentSendContext": True},
+        headers={**headers, "Idempotency-Key": "review-generate-empty"},
+        json={"chapterId": chapter["id"], "consentSendContext": True},
     )
     assert resp.status_code == 422, resp.text
 
@@ -274,7 +295,8 @@ def test_review_malformed_model_output_is_typed_error(
 
     resp = client.post(
         f"/api/v1/projects/{pid}/review/generate",
-        headers=headers, json={"chapterId": chapter["id"], "consentSendContext": True},
+        headers={**headers, "Idempotency-Key": "review-generate-bad"},
+        json={"chapterId": chapter["id"], "consentSendContext": True},
     )
     assert resp.status_code == 502, resp.text
     assert resp.json()["code"] == "E_LLM_BAD_RESPONSE"

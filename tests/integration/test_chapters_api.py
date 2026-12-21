@@ -259,7 +259,10 @@ def test_chapter_delete_removes_file_provenance_and_recovery_artifacts(
         json={"confirmation": "确认删除"},
     )
 
-    assert deleted.status_code == 204, deleted.text
+    assert deleted.status_code == 200, deleted.text
+    entry = deleted.json()["data"]
+    assert entry["kind"] == "chapter" and entry["chapterId"] == chapter["id"]
+    assert entry["trashId"] and entry["title"] == chapter["title"]
     assert not chapter_path.exists()
     assert not recovery_log.exists()
     assert not checkpoint.exists()

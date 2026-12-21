@@ -23,6 +23,7 @@ import stat
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.models import BusinessRuleError, ConflictError
 
@@ -64,6 +65,17 @@ class ModelConfig:
             raise BusinessRuleError("模型名不能为空")
         if len(model) > 120:
             raise BusinessRuleError("模型名过长")
+        parsed = urlsplit(base_url)
+        hostname = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme not in ("https", "http")
+            or not hostname
+            or parsed.username is not None
+            or parsed.password is not None
+        ):
+            raise BusinessRuleError("接口地址必须为 HTTPS 或本机地址")
+        if parsed.scheme == "http" and hostname not in ("127.0.0.1", "localhost", "::1"):
+            raise BusinessRuleError("接口地址必须为 HTTPS 或本机地址")
         return ModelConfig(provider=provider, base_url=base_url, model=model)
 
 

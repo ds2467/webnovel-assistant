@@ -97,6 +97,27 @@ describe("useChapterEditor", () => {
     expect(result.current.wordCount).toBe(4);
   });
 
+  it("test_选区替换_边界校验与强制保存", async () => {
+    const api = fakeApi();
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("正文新增"));
+
+    let accepted = false;
+    act(() => { accepted = result.current.replaceRange(0, 2, "新"); });
+    expect(accepted).toBe(true);
+    await waitFor(() => expect(result.current.body).toBe("新新增"));
+    expect(result.current.replaceRange(0, 99, "越界")).toBe(false);
+    expect(result.current.replaceRange(-1, 1, "负数")).toBe(false);
+    expect(result.current.replaceRange(1.5, 2, "小数")).toBe(false);
+    expect(result.current.body).toBe("新新增");
+
+    let saved = false;
+    await act(async () => { saved = await result.current.save(true); });
+    expect(saved).toBe(true);
+    expect(api.saveChapter).toHaveBeenCalledTimes(1);
+  });
+
   it("test_失焦与切换同时保存_共享同一次请求", async () => {
     const api = fakeApi({
       getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(record),
@@ -236,6 +257,46 @@ describe("useChapterEditor", () => {
 
     await waitFor(() => expect(result.current.status).toBe("readonly"));
     expect(result.current.body).toBe("草稿");
+  });
+
+  it("test_撤销重做_合并连续输入并支持替换后逐步回退", async () => {
+    const api = fakeApi();
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(false);
+
+    act(() => { result.current.changeBody("正文甲"); });
+    act(() => { result.current.changeBody("正文甲乙"); });
+    expect(result.current.canUndo).toBe(true);
+    expect(result.current.canRedo).toBe(false);
+
+    act(() => { expect(result.current.undo()).toBe(true); });
+    expect(result.current.body).toBe("正文");
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(true);
+
+    act(() => { expect(result.current.redo()).toBe(true); });
+    expect(result.current.body).toBe("正文甲乙");
+    expect(result.current.canRedo).toBe(false);
+
+    act(() => { expect(result.current.replaceRange(0, 2, "新章")).toBe(true); });
+    expect(result.current.body).toBe("新章甲乙");
+    act(() => { expect(result.current.undo()).toBe(true); });
+    expect(result.current.body).toBe("正文甲乙");
+  });
+
+  it("test_只读项目禁止撤销重做", async () => {
+    const api = fakeApi();
+    const { result } = renderHook(() => useChapterEditor({
+      api, projectId: "project-1", chapter: metadata, projectReadOnly: true,
+    }));
+    await waitFor(() => expect(result.current.status).toBe("clean"));
+    act(() => { result.current.changeBody("不应进入缓冲区"); });
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.undo()).toBe(false);
+    expect(result.current.redo()).toBe(false);
+    expect(result.current.body).toBe("正文");
   });
 
   it("test_保存期间继续输入_不丢失且保存后重放", async () => {

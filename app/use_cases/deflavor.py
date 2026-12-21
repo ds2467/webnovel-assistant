@@ -14,7 +14,7 @@ from app.domain.deflavor import (
     build_deflavor_messages,
 )
 from app.domain.style import find_banned_hits
-from app.llm_gateway import LLMCallContext, LLMRequest, ModelGateway
+from app.llm_gateway import LLMCallContext, LLMRequest, LLMUnavailableError, ModelGateway
 from app.models import (
     BusinessRuleError,
     CandidateCreateRequest,
@@ -26,6 +26,8 @@ from app.models import (
 from app.storage.bible_repository import BibleRepository
 from app.use_cases.candidates import CandidateService
 from app.use_cases.draft import gather_context
+from app.use_cases.execution import IdempotentExecutor, request_fingerprint
+from app.use_cases.reference import reference_kwargs
 from app.use_cases.style_profile import StyleProfileService
 
 
@@ -36,6 +38,7 @@ class DeflavorService:
         self._gateway = gateway
         self._candidates = candidates
         self._styles = styles
+        self._executor = IdempotentExecutor()
 
     def preview(self, context: ProjectContext, chapter_id: str) -> ContextPreview:
         record, card, _names, chars, summaries, view = gather_context(
@@ -48,14 +51,28 @@ class DeflavorService:
             banned_terms=[term.term for term in view.document.banned.values()],
             parameters=view.parameters,
             body=record.body,
+            **reference_kwargs(context.root),
         )
 
     def generate(
         self, context: ProjectContext, payload: DeflavorGenerateRequest, key: str
     ) -> DeflavorGenerateResult:
+        """Rewrite the chapter into a candidate; idempotent on the request key."""
+
         if not payload.consentSendContext:
             raise BusinessRuleError("需确认发送本章正文与上下文后才能去味")
+        fingerprint = request_fingerprint(
+            "deflavor-generate",
+            {"chapterId": payload.chapterId, "payload": payload.model_dump(mode="json")},
+        )
+        return self._executor.execute(
+            context.project_id, "deflavor-generate", key, fingerprint,
+            lambda: self._generate(context, payload, key),
+        )
 
+    def _generate(
+        self, context: ProjectContext, payload: DeflavorGenerateRequest, key: str
+    ) -> DeflavorGenerateResult:
         record, card, _names, chars, summaries, view = gather_context(
             context, payload.chapterId, self._styles
         )
@@ -75,6 +92,7 @@ class DeflavorService:
             banned_terms=[term.term for term in view.document.banned.values()],
             parameters=view.parameters,
             body=body,
+            **reference_kwargs(context.root),
         )
         messages = build_deflavor_messages(preview, payload.instruction)
         response = self._gateway.generate(LLMRequest(
@@ -86,6 +104,14 @@ class DeflavorService:
                 operation="deflavor", chapter_id=payload.chapterId,
             ),
         ))
+
+        # A truncated rewrite would silently cut the chapter on "替换正文", so a
+        # rewrite that hit the output-token limit is rejected instead of stored.
+        if response.truncated:
+            raise LLMUnavailableError(
+                "E_LLM_TRUNCATED",
+                "模型输出达到长度上限，改写不完整，本次未生成候选；请缩短章节或分段处理后重试",
+            )
 
         banned = list(view.document.banned.values())
         hits = find_banned_hits(response.text, banned)

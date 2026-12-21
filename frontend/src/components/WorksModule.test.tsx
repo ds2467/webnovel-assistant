@@ -6,8 +6,8 @@ import type { ProjectSummary } from "../types";
 import { WorksModule } from "./WorksModule";
 
 const summaries: ProjectSummary[] = [
-  { projectId: "p-1", name: "旧梦", root: "C:/Books/旧梦", platform: "无", schemaVersion: 1 },
-  { projectId: "p-2", name: "长夜", root: "C:/Books/长夜", platform: "番茄", schemaVersion: 1 },
+  { projectId: "p-1", name: "旧梦", root: "C:/Books/旧梦", platform: "无", schemaVersion: 2 },
+  { projectId: "p-2", name: "长夜", root: "C:/Books/长夜", platform: "番茄", schemaVersion: 2 },
 ];
 
 function setup(overrides: Record<string, unknown> = {}) {
@@ -17,11 +17,34 @@ function setup(overrides: Record<string, unknown> = {}) {
     onOpenWork: vi.fn().mockResolvedValue({ ok: true }),
     onCreateWork: vi.fn().mockResolvedValue({ ok: true }),
     onImportTxt: vi.fn().mockResolvedValue({ ok: true }),
+    onRenameWork: vi.fn().mockResolvedValue({ ok: true }),
+    onUpdateMeta: vi.fn().mockResolvedValue({ ok: true }),
+    onUpdateShelf: vi.fn().mockResolvedValue({ ok: true }),
+    onDeleteWork: vi.fn().mockResolvedValue({ ok: true }),
+    onFetchOverview: vi.fn().mockResolvedValue({
+      ok: true,
+      overview: {
+        projectId: "p-1", name: "旧梦", root: "C:/Books/旧梦", platform: "无",
+        schemaVersion: 2, createdAt: "2026-12-01T08:00:00+08:00",
+        chapterCount: 3, totalWords: 12345,
+        description: "雾都雨夜里的旧梦。", tags: ["系统流", "悬疑"], targetWords: 800000,
+      },
+    }),
     onContinue: vi.fn(),
     ...overrides,
   };
   render(<WorksModule {...(props as Parameters<typeof WorksModule>[0])} />);
   return props;
+}
+
+function cardOf(name: string): HTMLElement {
+  const grid = document.querySelector(".works-grid") as HTMLElement;
+  return within(grid).getByText(name).closest("article") as HTMLElement;
+}
+
+async function openWorkMenu(user: ReturnType<typeof userEvent.setup>, name: string): Promise<HTMLElement> {
+  await user.click(within(cardOf(name)).getByRole("button", { name: /作品管理/ }));
+  return screen.getByRole("menu", { name: `${name} 作品管理` });
 }
 
 it("test_作品库_空态提示并可新建作品进入写作台", async () => {
@@ -45,12 +68,11 @@ it("test_作品库_空态提示并可新建作品进入写作台", async () => {
 
 it("test_作品库_作品卡片可打开已有作品并标出当前作品", async () => {
   const props = setup({ project: { projectId: "p-1", name: "旧梦" } });
-  const grid = document.querySelector(".works-grid") as HTMLElement;
-  const oldCard = within(grid).getByText("旧梦").closest("article") as HTMLElement;
+  const oldCard = cardOf("旧梦");
   expect(within(oldCard).getByText("当前作品")).toBeInTheDocument();
   expect(within(oldCard).getByRole("button", { name: "继续写作" })).toBeInTheDocument();
 
-  const newCard = within(grid).getByText("长夜").closest("article") as HTMLElement;
+  const newCard = cardOf("长夜");
   expect(within(newCard).getByText("番茄书库")).toBeInTheDocument();
   await userEvent.click(within(newCard).getByRole("button", { name: "打开" }));
   expect(props.onOpenWork).toHaveBeenLastCalledWith(summaries[1]);
@@ -81,4 +103,216 @@ it("test_导入TXT_仅接受txt并传递文件名与正文", async () => {
   await waitFor(() => expect(props.onImportTxt)
     .toHaveBeenCalledWith("C:/Books/新书", "雪中行", "雪中行.txt", content));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it("test_作品管理菜单_列出全部管理项并支持外部点击与Esc收起", async () => {
+  const user = userEvent.setup();
+  setup();
+  const menu = await openWorkMenu(user, "旧梦");
+  const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+  expect(items).toEqual(["作品信息", "编辑作品信息", "重命名", "置顶", "归档", "复制书库路径", "删除作品"]);
+
+  await user.click(screen.getByRole("heading", { name: "作品", level: 1 }));
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+  await openWorkMenu(user, "长夜");
+  expect(screen.getByRole("menu", { name: "长夜 作品管理" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+});
+
+it("test_置顶归档_菜单调用书架状态更新并展示结果与失败提示", async () => {
+  const user = userEvent.setup();
+  const props = setup();
+  let menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "置顶" }));
+  expect(props.onUpdateShelf).toHaveBeenLastCalledWith(summaries[0], { pinned: true });
+  expect(screen.getByRole("status")).toHaveTextContent("已将「旧梦」置顶");
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+  menu = await openWorkMenu(user, "长夜");
+  await user.click(within(menu).getByRole("menuitem", { name: "归档" }));
+  expect(props.onUpdateShelf).toHaveBeenLastCalledWith(summaries[1], { archived: true });
+  expect(screen.getByRole("status")).toHaveTextContent("已归档「长夜」");
+
+  props.onUpdateShelf.mockResolvedValueOnce({ ok: false, message: "书架数据文件写入失败" });
+  menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "置顶" }));
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent("书架数据文件写入失败"));
+});
+
+it("test_置顶归档视图_已归档作品默认隐藏且可切换查看并取消归档", async () => {
+  const user = userEvent.setup();
+  const props = setup({
+    projects: [{ ...summaries[0], pinned: true }, { ...summaries[1], archived: true }],
+  });
+  expect(within(cardOf("旧梦")).getByText("置顶")).toBeInTheDocument();
+  expect(screen.queryByText("长夜")).not.toBeInTheDocument();
+
+  const tabs = screen.getAllByRole("tab");
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["书架 1", "已归档 1"]);
+  await user.click(screen.getByRole("tab", { name: "已归档 1" }));
+
+  const archivedCard = cardOf("长夜");
+  expect(within(archivedCard).getByText("已归档")).toBeInTheDocument();
+  expect(document.querySelector(".work-card-new")).toBeNull();
+
+  const menu = await openWorkMenu(user, "长夜");
+  expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent))
+    .toContain("取消归档");
+  await user.click(within(menu).getByRole("menuitem", { name: "取消归档" }));
+  expect(props.onUpdateShelf).toHaveBeenLastCalledWith({ ...summaries[1], archived: true }, { archived: false });
+  expect(screen.getByRole("status")).toHaveTextContent("已取消「长夜」归档");
+});
+
+it("test_删除作品_默认只移出书架且直接确认", async () => {
+  const user = userEvent.setup();
+  const props = setup();
+  const menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "删除作品" }));
+
+  const dialog = screen.getByRole("dialog", { name: "删除作品" });
+  expect(within(dialog).getByText(/只从书架移除登记/)).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText(/输入作品名称/)).not.toBeInTheDocument();
+  const submit = within(dialog).getByRole("button", { name: "移出书架" });
+  expect(submit).toBeEnabled();
+
+  await user.click(submit);
+  expect(props.onDeleteWork).toHaveBeenCalledWith(summaries[0], { deleteFiles: false, confirmName: "" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).toHaveTextContent("已将「旧梦」移出书架，本地文件保留");
+});
+
+it("test_删除作品_删除本地目录需输入完整作品名称", async () => {
+  const user = userEvent.setup();
+  const props = setup({ project: { projectId: "p-1", name: "旧梦" } });
+  const menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "删除作品" }));
+
+  const dialog = screen.getByRole("dialog", { name: "删除作品" });
+  expect(within(dialog).getByText(/当前打开的作品/)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("radio", { name: /删除本地书库目录并移入回收站/ }));
+
+  const permanent = within(dialog).getByRole("button", { name: "移入回收站" });
+  expect(permanent).toBeDisabled();
+  const confirmInput = within(dialog).getByLabelText(/输入作品名称/);
+  await user.type(confirmInput, "旧");
+  expect(permanent).toBeDisabled();
+  await user.type(confirmInput, "梦");
+  expect(permanent).toBeEnabled();
+
+  props.onDeleteWork.mockResolvedValueOnce({ ok: false, message: "确认名称与作品名称不一致" });
+  await user.click(permanent);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("确认名称与作品名称不一致");
+  expect(screen.getByRole("dialog", { name: "删除作品" })).toBeInTheDocument();
+
+  props.onDeleteWork.mockResolvedValueOnce({ ok: true });
+  await user.click(permanent);
+  expect(props.onDeleteWork).toHaveBeenLastCalledWith(summaries[0], { deleteFiles: true, confirmName: "旧梦" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).toHaveTextContent("已删除「旧梦」的本地书库目录并移出书架");
+});
+
+it("test_重命名_提交新名称并在失败时保留对话框提示", async () => {
+  const user = userEvent.setup();
+  const props = setup();
+  let menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "重命名" }));
+
+  let dialog = screen.getByRole("dialog", { name: "重命名作品" });
+  const input = within(dialog).getByLabelText("作品名称");
+  expect(input).toHaveValue("旧梦");
+  await user.clear(input);
+  await user.type(input, " 雾都余烬 ");
+  props.onRenameWork.mockResolvedValueOnce({ ok: false, message: "书库目录不可写" });
+  await user.click(within(dialog).getByRole("button", { name: "保存名称" }));
+  expect(props.onRenameWork).toHaveBeenLastCalledWith(summaries[0], "雾都余烬");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("书库目录不可写");
+
+  props.onRenameWork.mockResolvedValueOnce({ ok: true });
+  await user.click(within(dialog).getByRole("button", { name: "保存名称" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).toHaveTextContent("已重命名为「雾都余烬」");
+
+  menu = await openWorkMenu(user, "长夜");
+  await user.click(within(menu).getByRole("menuitem", { name: "重命名" }));
+  dialog = screen.getByRole("dialog", { name: "重命名作品" });
+  await user.clear(within(dialog).getByLabelText("作品名称"));
+  expect(within(dialog).getByRole("button", { name: "保存名称" })).toBeDisabled();
+});
+
+it("test_作品信息_读取概览并展示章节字数与书库路径", async () => {
+  const user = userEvent.setup();
+  const props = setup();
+  const menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "作品信息" }));
+
+  expect(props.onFetchOverview).toHaveBeenCalledWith(summaries[0]);
+  const dialog = screen.getByRole("dialog", { name: "作品信息" });
+  expect(await within(dialog).findByText("3 章 · 12,345 字")).toBeInTheDocument();
+  expect(within(dialog).getByText("本地书库")).toBeInTheDocument();
+  expect(within(dialog).getAllByText("C:/Books/旧梦").length).toBeGreaterThan(0);
+  expect(within(dialog).getByText(/2026/)).toBeInTheDocument();
+  expect(await within(dialog).findByText("雾都雨夜里的旧梦。")).toBeInTheDocument();
+  expect(within(dialog).getByText("系统流、悬疑")).toBeInTheDocument();
+  expect(within(dialog).getByText("800,000 字")).toBeInTheDocument();
+});
+
+it("test_编辑作品信息_回填概览并提交名称简介标签与目标字数", async () => {
+  const user = userEvent.setup();
+  const props = setup();
+  const menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "编辑作品信息" }));
+
+  const dialog = screen.getByRole("dialog", { name: "编辑作品信息" });
+  const nameInput = await within(dialog).findByLabelText("作品名称");
+  expect(nameInput).toHaveValue("旧梦");
+  expect(within(dialog).getByLabelText("简介")).toHaveValue("雾都雨夜里的旧梦。");
+  expect(within(dialog).getByLabelText(/标签/)).toHaveValue("系统流、悬疑");
+  expect(within(dialog).getByLabelText(/目标字数/)).toHaveValue("800000");
+
+  await user.clear(within(dialog).getByLabelText(/标签/));
+  await user.type(within(dialog).getByLabelText(/标签/), "系统流，重生、系统流");
+  await user.clear(within(dialog).getByLabelText(/目标字数/));
+  await user.type(within(dialog).getByLabelText(/目标字数/), "1200000");
+  await user.clear(within(dialog).getByLabelText("简介"));
+  await user.type(within(dialog).getByLabelText("简介"), "新简介");
+
+  props.onUpdateMeta.mockResolvedValueOnce({ ok: false, message: "作品名称不能为空" });
+  await user.click(within(dialog).getByRole("button", { name: "保存作品信息" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("作品名称不能为空");
+  expect(props.onUpdateMeta).toHaveBeenLastCalledWith(summaries[0], {
+    name: "旧梦", description: "新简介", tags: ["系统流", "重生"], targetWords: 1200000,
+  });
+
+  props.onUpdateMeta.mockResolvedValueOnce({ ok: true });
+  await user.click(within(dialog).getByRole("button", { name: "保存作品信息" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("status")).toHaveTextContent("已保存「旧梦」的作品信息");
+});
+
+it("test_编辑作品信息_非法目标字数与空标签字数提示", async () => {
+  const user = userEvent.setup();
+  const props = setup();
+  const menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "编辑作品信息" }));
+  const dialog = screen.getByRole("dialog", { name: "编辑作品信息" });
+  const target = await within(dialog).findByLabelText(/目标字数/);
+  await user.clear(target);
+  await user.type(target, "abc");
+  await user.click(within(dialog).getByRole("button", { name: "保存作品信息" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("目标字数请填写正整数");
+  expect(props.onUpdateMeta).not.toHaveBeenCalled();
+});
+
+it("test_复制书库路径_写入剪贴板并提示", async () => {
+  const user = userEvent.setup();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  setup();
+  const menu = await openWorkMenu(user, "旧梦");
+  await user.click(within(menu).getByRole("menuitem", { name: "复制书库路径" }));
+  expect(writeText).toHaveBeenCalledWith("C:/Books/旧梦");
+  expect(await screen.findByRole("status")).toHaveTextContent("已复制书库路径");
 });

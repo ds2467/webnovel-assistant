@@ -1,13 +1,12 @@
-import { useMemo, useState, type FormEvent } from "react";
-import type { Project } from "../types";
-import {
-  loadKnowledgeCards, newLocalId, saveKnowledgeCards, type KnowledgeCard,
-} from "../lib/localLibrary";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { ApiError, type WorkbenchApi } from "../api/client";
+import type { KnowledgeCard, Project } from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
 import { ModuleHeader } from "./ModuleHeader";
 
 interface KnowledgeModuleProps {
+  api: WorkbenchApi;
   project: Project | null;
   onContinue?: () => void;
 }
@@ -32,15 +31,36 @@ function formatCardDate(iso: string): string {
 
 /**
  * 「知识卡」模块：一个小知识库，用来收集整理写作技巧、结构与读书笔记，方便后期学习。
- * 网格卡片 + 弹窗编辑；数据暂存在浏览器本地存储。
+ * 网格卡片 + 弹窗编辑；数据由本地后端落盘到
+ * %LOCALAPPDATA%/ShimoWritingWorkbench/library/knowledge-cards.json（重启后仍在）。
  */
-export function KnowledgeModule({ project, onContinue }: KnowledgeModuleProps) {
-  const [items, setItems] = useState<KnowledgeCard[]>(() => sortByUpdated(loadKnowledgeCards()));
+export function KnowledgeModule({ api, project, onContinue }: KnowledgeModuleProps) {
+  const [items, setItems] = useState<KnowledgeCard[]>([]);
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardDraft>(EMPTY_DRAFT);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [pageError, setPageError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setItems(sortByUpdated(await api.listKnowledgeCards()));
+      setPageError("");
+    } catch (err) {
+      setItems([]);
+      setPageError(messageOf(err, "知识卡读取失败，请稍后重试。"));
+    } finally {
+      setLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -63,30 +83,40 @@ export function KnowledgeModule({ project, onContinue }: KnowledgeModuleProps) {
     setEditorOpen(true);
   };
 
-  const save = (event: FormEvent) => {
+  const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (saving) return;
     const title = draft.title.trim();
     const content = draft.content.trim();
     if (!title || !content) {
       setError("标题和内容不能为空。");
       return;
     }
-    const updatedAt = new Date().toISOString();
-    const tag = draft.tag.trim();
-    const next = editingId
-      ? items.map((item) => item.id === editingId ? { ...item, title, tag, content, updatedAt } : item)
-      : [{ id: newLocalId("card"), title, tag, content, updatedAt }, ...items];
-    const sorted = sortByUpdated(next);
-    saveKnowledgeCards(sorted);
-    setItems(sorted);
-    setEditorOpen(false);
-    setError("");
+    const payload = { title, tag: draft.tag.trim(), content };
+    setSaving(true);
+    try {
+      const saved = editingId
+        ? await api.updateKnowledgeCard(editingId, payload)
+        : await api.createKnowledgeCard(payload);
+      setItems(sortByUpdated(items.filter((item) => item.id !== saved.id).concat(saved)));
+      setEditorOpen(false);
+      setError("");
+      setPageError("");
+    } catch (err) {
+      setError(messageOf(err, "保存失败，请稍后重试。"));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const remove = (id: string) => {
-    const next = items.filter((item) => item.id !== id);
-    saveKnowledgeCards(next);
-    setItems(next);
+  const remove = async (id: string) => {
+    try {
+      await api.deleteKnowledgeCard(id);
+      setItems((current) => current.filter((item) => item.id !== id));
+      setPageError("");
+    } catch (err) {
+      setPageError(messageOf(err, "删除失败，请稍后重试。"));
+    }
   };
 
   return (
@@ -109,7 +139,10 @@ export function KnowledgeModule({ project, onContinue }: KnowledgeModuleProps) {
             </div>
           </div>
 
-          {items.length === 0 ? (
+          {pageError && <p role="alert" className="form-error">{pageError}</p>}
+          {loading ? (
+            <p className="library-placeholder">正在读取本机知识卡…</p>
+          ) : items.length === 0 ? (
             <div className="works-empty">
               <span className="works-empty-icon"><Icon name="cards" /></span>
               <h2>还没有知识卡</h2>
@@ -136,7 +169,7 @@ export function KnowledgeModule({ project, onContinue }: KnowledgeModuleProps) {
                     <button type="button" onClick={() => openEdit(item)}>
                       <Icon name="edit" />编辑
                     </button>
-                    <button type="button" className="is-danger" onClick={() => remove(item.id)}>
+                    <button type="button" className="is-danger" onClick={() => void remove(item.id)}>
                       <Icon name="trash" />删除
                     </button>
                   </footer>
@@ -144,7 +177,7 @@ export function KnowledgeModule({ project, onContinue }: KnowledgeModuleProps) {
               ))}
             </div>
           )}
-          <p className="module-footnote">知识卡目前保存在本机浏览器，后续可同步到本地文件或书库索引。</p>
+          <p className="module-footnote">知识卡保存在本机应用数据目录，重启后仍在；不写入书库，也不随书库备份带出。</p>
         </div>
       </div>
       {editorOpen && (
@@ -169,11 +202,16 @@ export function KnowledgeModule({ project, onContinue }: KnowledgeModuleProps) {
             {error && <p role="alert" className="form-error">{error}</p>}
             <div className="modal-actions">
               <button type="button" className="secondary-button" onClick={() => setEditorOpen(false)}>取消</button>
-              <button type="submit" className="primary-button">保存</button>
+              <button type="submit" className="primary-button" disabled={saving}>{saving ? "保存中…" : "保存"}</button>
             </div>
           </form>
         </ModalWindow>
       )}
     </div>
   );
+}
+
+function messageOf(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return error.message || fallback;
+  return error instanceof Error ? error.message || fallback : fallback;
 }

@@ -9,6 +9,7 @@ import type {
   Project,
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { OutlineGenerator } from "./OutlineGenerator";
 
 const STATUS_OPTIONS: ChapterCardStatus[] = ["规划中", "写作中", "已完成"];
 
@@ -30,7 +31,7 @@ export function parseRefs(text: string): string[] {
 export function OutlinePanel({
   open, onClose, project, api, chapters, readOnly = false,
 }: OutlinePanelProps) {
-  const [tab, setTab] = useState<"outline" | "cards">("outline");
+  const [tab, setTab] = useState<"outline" | "outline-ai" | "cards">("outline");
   const [outline, setOutline] = useState<OutlineDocument>({ volumes: [] });
   const [cards, setCards] = useState<ChapterCard[]>([]);
   const [loading, setLoading] = useState(false);
@@ -77,15 +78,27 @@ export function OutlinePanel({
         <p className="modal-subtitle">大纲规划全书结构；章卡绑定章节，人物/场景填写圣经条目 id（逗号分隔）。</p>
         <div className="outline-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "outline"}
-            className={tab === "outline" ? "is-active" : ""} onClick={() => setTab("outline")}>大纲</button>
+            className={tab === "outline" ? "is-active" : ""} onClick={() => setTab("outline")}>大纲编辑</button>
+          <button type="button" role="tab" aria-selected={tab === "outline-ai"}
+            className={tab === "outline-ai" ? "is-active" : ""} onClick={() => setTab("outline-ai")}>AI 生成大纲</button>
           <button type="button" role="tab" aria-selected={tab === "cards"}
             className={tab === "cards" ? "is-active" : ""} onClick={() => setTab("cards")}>章卡</button>
         </div>
         {error && <p className="bible-error" role="alert">{error}</p>}
-        {tab === "outline" ? (
+        {tab === "outline" && (
           <OutlineEditor outline={outline} onChange={setOutline} onSave={() => void saveOutline()}
             busy={busy || loading} readOnly={readOnly} />
-        ) : (
+        )}
+        {tab === "outline-ai" && (
+          <OutlineGenerator
+            api={api}
+            mode="project"
+            projectId={project.projectId}
+            readOnly={readOnly}
+            onApplyOutline={(next) => { setOutline(next); setTab("outline"); }}
+          />
+        )}
+        {tab === "cards" && (
           <CardEditor project={project} api={api} chapters={chapters} cards={cards}
             onChanged={reload} readOnly={readOnly} />
         )}
@@ -101,7 +114,7 @@ interface OutlineEditorProps {
   readOnly: boolean;
 }
 
-function OutlineEditor({ outline, onChange, onSave, busy, readOnly }: OutlineEditorProps) {
+export function OutlineEditor({ outline, onChange, onSave, busy, readOnly }: OutlineEditorProps) {
   return (
     <div className="outline-editor">
       {outline.volumes.map((volume, vi) => (

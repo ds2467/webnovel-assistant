@@ -71,7 +71,13 @@ export function BackupDialog({ open, onClose, project, api, selectDirectory, pre
   );
 }
 
-/** Create a full backup into a user-selected target directory. */
+const EMPTY_BACKUP_STATUS: BackupStatus = {
+  lastSuccessAt: null, lastBackupId: null, lastKind: null, lastTarget: null, targets: [],
+  faultDomain: null, independentFaultDomain: false, rpoVerified: false,
+  autoEnabled: false, autoDir: null, autoKeep: 5, lastAutoDate: null, lastAutoError: "",
+};
+
+/** Create a full backup into a user-selected target directory or configure daily auto backup. */
 function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBackupCreated }: {
   project: Project; api: WorkbenchApi; selectDirectory: () => Promise<string | null>;
   prepareBackup: () => Promise<boolean>; onBackupCreated?: () => void;
@@ -79,13 +85,22 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
   const [target, setTarget] = useState("");
   const [result, setResult] = useState<BackupResult | null>(null);
   const [status, setStatus] = useState<BackupStatus | null>(null);
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoDir, setAutoDir] = useState("");
+  const [autoKeep, setAutoKeep] = useState(5);
+  const [savingAuto, setSavingAuto] = useState(false);
+  const [autoFeedback, setAutoFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
 
   useEffect(() => {
     let active = true;
     void api.getBackupStatus(project.projectId).then((next) => {
-      if (active) setStatus(next);
+      if (!active) return;
+      setStatus(next);
+      setAutoEnabled(Boolean(next.autoEnabled));
+      setAutoDir(next.autoDir ?? "");
+      setAutoKeep(next.autoKeep ?? 5);
     }).catch(() => { /* 上次成功时间只是辅助信息，读取失败不阻塞备份 */ });
     return () => { active = false; };
   }, [api, project.projectId]);
@@ -93,6 +108,50 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
   const pickTarget = async () => {
     const directory = await selectDirectory();
     if (directory) { setTarget(directory); setResult(null); setFeedback(null); }
+  };
+
+  const pickAutoDir = async () => {
+    const directory = await selectDirectory();
+    if (directory) { setAutoDir(directory); setAutoFeedback(null); }
+  };
+
+  const saveAutoSettings = async () => {
+    if (savingAuto || busy) return;
+    if (autoEnabled && !autoDir) {
+      setAutoFeedback({ tone: "error", text: "启用自动备份前请选择备份目录。" });
+      return;
+    }
+    setSavingAuto(true);
+    setAutoFeedback(null);
+    try {
+      let grantToken: string | undefined;
+      if (autoEnabled) {
+        const grant = await api.issueGrant(project.projectId, "backup", autoDir);
+        grantToken = grant.token;
+      }
+      const next = await api.updateBackupSettings(project.projectId, {
+        autoEnabled,
+        autoDir: autoDir || null,
+        autoKeep: Math.max(1, Math.min(30, Number(autoKeep) || 5)),
+        ...(grantToken ? { oneTimeGrant: grantToken } : {}),
+      });
+      setStatus(next);
+      setAutoFeedback({
+        tone: "success",
+        text: autoEnabled
+          ? `已开启：每天首次打开时自动备份到「${joinPath(autoDir, "拾墨自动备份")}」，保留最近 ${next.autoKeep ?? autoKeep} 份。`
+          : "已关闭每日自动备份。",
+      });
+      onBackupCreated?.();
+    } catch (error) {
+      const forbidden = error instanceof ApiError && error.status === 403;
+      setAutoFeedback({
+        tone: "error",
+        text: forbidden ? "备份目录与书库重叠或授权无效，请重新选择目录。" : "自动备份设置保存失败，请稍后重试。",
+      });
+    } finally {
+      setSavingAuto(false);
+    }
   };
 
   const runCreate = async () => {
@@ -107,11 +166,12 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
       const grant = await api.issueGrant(project.projectId, "backup", target);
       const backup = await api.createBackup(project.projectId, target, grant.token);
       setResult(backup);
-      setStatus({
+      setStatus((previous) => ({
+        ...(previous ?? EMPTY_BACKUP_STATUS),
         lastSuccessAt: backup.timestamp, lastBackupId: backup.backupId, lastKind: backup.kind,
         lastTarget: backup.target, targets: [backup.target], faultDomain: backup.faultDomain,
         independentFaultDomain: backup.independentFaultDomain, rpoVerified: backup.rpoVerified,
-      });
+      }));
       setFeedback({ tone: "success", text: `已创建备份（${backup.fileCount} 个文件）。` });
       onBackupCreated?.();
     } catch (error) {
@@ -155,6 +215,54 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
           {busy ? "备份中…" : "创建备份"}
         </button>
       </div>
+
+      <section className="mt-5 border-t border-line pt-4" aria-label="每日自动备份设置">
+        <h4 className="text-xs font-semibold text-ink">每日自动备份</h4>
+        <p className="mt-1 text-[10px] leading-4 text-muted">
+          开启后，每天首次打开作品时自动创建一份全量备份并只保留最近几份，无需手动点击。
+        </p>
+        <label className="s1-consent mt-2">
+          <input type="checkbox" aria-label="每日首次打开自动备份"
+            checked={autoEnabled} disabled={savingAuto && busy}
+            onChange={(event) => { setAutoEnabled(event.target.checked); setAutoFeedback(null); }} />
+          每天首次打开作品时自动备份
+        </label>
+        {autoEnabled && (
+          <>
+            <label className="form-label">自动备份目录</label>
+            <button type="button" className="directory-field" onClick={pickAutoDir} disabled={savingAuto || busy}>
+              <Icon name="folder" />
+              <span>{autoDir || "点击选择自动备份存放目录…"}</span>
+              <span className="directory-action">选择</span>
+            </button>
+            <p className="mt-1 text-[10px] leading-4 text-muted">
+              实际保存位置：{autoDir ? joinPath(autoDir, "拾墨自动备份") : "（选择目录后显示）"}
+            </p>
+            <label className="form-label" htmlFor="auto-backup-keep">保留最近份数</label>
+            <input id="auto-backup-keep" className="form-input" type="number" min={1} max={30}
+              aria-label="自动备份保留份数" value={autoKeep}
+              onChange={(event) => setAutoKeep(Number(event.target.value))}
+              disabled={savingAuto || busy} />
+          </>
+        )}
+        {status?.lastAutoDate && (
+          <p className="mt-2 text-[10px] leading-4 text-muted">上次自动备份日期：{status.lastAutoDate}</p>
+        )}
+        {status?.lastAutoError && (
+          <p className="mt-1 text-[10px] leading-4 text-accent">上次自动备份失败：{status.lastAutoError}</p>
+        )}
+        {autoFeedback && (
+          <p className={`modal-feedback ${autoFeedback.tone === "error" ? "is-error" : "is-success"}`}>
+            {autoFeedback.text}
+          </p>
+        )}
+        <div className="mt-2 flex justify-end">
+          <button type="button" className="secondary-button h-8 px-3 text-[11px]"
+            disabled={savingAuto || busy} onClick={() => void saveAutoSettings()}>
+            {savingAuto ? "保存中…" : "保存自动备份设置"}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

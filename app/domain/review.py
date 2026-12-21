@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 
-from app.domain.context import estimate_tokens
+from app.domain.context import estimate_tokens, reference_blocks
 from app.models import (
     ChapterCard,
     ChapterRecord,
@@ -66,6 +66,9 @@ def assemble_review_context(
     character_names: list[str],
     recent_summaries: list[str],
     body: str,
+    memo: str = "",
+    character_library: str = "",
+    glossary: str = "",
 ) -> ContextPreview:
     """Build the bounded review snapshot; the chapter body IS included here."""
 
@@ -95,6 +98,9 @@ def assemble_review_context(
             key="settings", label="相关设定",
             text=_clip("\n".join(lines), MAX_SETTINGS_CHARS), chars=0,
         ))
+    blocks.extend(reference_blocks(
+        memo=memo, character_library=character_library, glossary=glossary, limit=1000,
+    ))
     if recent_summaries:
         blocks.append(ContextBlock(
             key="summaries", label="前文摘要",

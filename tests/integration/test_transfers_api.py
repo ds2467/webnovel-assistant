@@ -205,10 +205,10 @@ def test_export_format_must_match_destination_suffix(
 
     txt_with_md = tmp_path / "导出甲" / "作品.md"
     md_with_txt = tmp_path / "导出乙" / "作品.txt"
-    unknown_format = tmp_path / "导出丙" / "作品.docx"
+    docx_with_epub = tmp_path / "导出丙" / "作品.epub"
     txt_grant = issue_export_grant(client, headers, project["projectId"], txt_with_md)
     md_grant = issue_export_grant(client, headers, project["projectId"], md_with_txt)
-    docx_grant = issue_export_grant(client, headers, project["projectId"], unknown_format)
+    docx_grant = issue_export_grant(client, headers, project["projectId"], docx_with_epub)
 
     mismatch_txt = post_export(
         client,
@@ -228,16 +228,16 @@ def test_export_format_must_match_destination_suffix(
         client,
         headers,
         project["projectId"],
-        export_payload([chapter["id"]], unknown_format, docx_grant, export_format="docx"),
+        export_payload([chapter["id"]], docx_with_epub, docx_grant, export_format="docx"),
         "export-docx",
     )
 
     assert mismatch_txt.status_code == 422
     assert mismatch_md.status_code == 422
-    assert rejected_format.status_code == 400
+    assert rejected_format.status_code == 422
     assert not txt_with_md.exists()
     assert not md_with_txt.exists()
-    assert not unknown_format.exists()
+    assert not docx_with_epub.exists()
 
 
 def test_export_markdown_unordered_ids_returns_volume_order_and_word_count(

@@ -135,6 +135,9 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
           {result.readinessLevel && ` · 风格依据：${READINESS_LABEL[result.readinessLevel] ?? result.readinessLevel}`}
         </p>
         <pre className="s1-draft-text">{result.text}</pre>
+        {result.truncated && <p className="s1-warn" role="status">
+          模型输出达到长度上限，本次草稿可能不完整；已存入候选并标记，采纳时只能追加到末尾，请核对结尾后再使用。
+        </p>}
         {result.filteredHits.length > 0 && <p className="s1-warn" role="status">
           提交前过滤：发现 {result.filteredHits.length} 处禁用词（{result.filteredHits.map((h) => h.term).join("、")}）。采纳前请人工核对。
         </p>}

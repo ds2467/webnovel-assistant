@@ -134,6 +134,11 @@ class BackupSettings(ContractModel):
     last_fault_domain: BackupFaultDomain | None = None
     last_independent_fault_domain: bool = False
     last_rpo_verified: bool = False
+    auto_enabled: bool = False
+    auto_dir: str | None = None
+    auto_keep: int = Field(default=5, ge=1, le=30)
+    last_auto_date: str | None = None
+    last_auto_error: str = ""
 
 
 class BackupStatus(ContractModel):
@@ -147,6 +152,20 @@ class BackupStatus(ContractModel):
     fault_domain: BackupFaultDomain | None = None
     independent_fault_domain: bool = False
     rpo_verified: bool = False
+    auto_enabled: bool = False
+    auto_dir: str | None = None
+    auto_keep: int = Field(default=5, ge=1, le=30)
+    last_auto_date: str | None = None
+    last_auto_error: str = ""
+
+
+class BackupSettingsUpdateRequest(ContractModel):
+    """Enable/disable the daily first-open automatic backup."""
+
+    auto_enabled: bool
+    auto_dir: str | None = None
+    auto_keep: int = Field(default=5, ge=1, le=30)
+    one_time_grant: str | None = None
 
 
 class ProjectConfig(ContractModel):
@@ -157,6 +176,11 @@ class ProjectConfig(ContractModel):
     model_profiles: dict[str, dict] = Field(default_factory=dict)
     backup: BackupSettings = Field(default_factory=BackupSettings)
     platform: Platform = Platform.TOMATO
+    description: str = Field(default="", max_length=2000)
+    tags: list[str] = Field(default_factory=list, max_length=12)
+    target_words: int | None = Field(default=None, ge=0, le=10_000_000)
+    daily_goal_words: int | None = Field(default=None, ge=0, le=100_000)
+    volume_order: list[str] = Field(default_factory=list, max_length=200)
     created_at: datetime
     schema_version: int = CURRENT_SCHEMA_VERSION
 
@@ -187,12 +211,113 @@ class ProjectSummary(ContractModel):
     root: str
     platform: Platform
     schema_version: int
+    created_at: datetime | None = None
+    pinned: bool = False
+    archived: bool = False
 
 
 class ProjectCreateRequest(ContractModel):
     root: str = Field(min_length=1)
     name: str = Field(min_length=1, max_length=200)
     platform: Platform = Platform.TOMATO
+
+
+class ProjectRenameRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class ProjectMetadataUpdate(ContractModel):
+    """Partial metadata update; only fields present in the payload are changed."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    tags: list[str] | None = Field(default=None, max_length=12)
+    target_words: int | None = Field(default=None, ge=0, le=10_000_000)
+    daily_goal_words: int | None = Field(default=None, ge=0, le=100_000)
+
+
+class ProjectDeleteRequest(ContractModel):
+    confirmation: str
+    delete_files: bool = False
+    confirm_name: str = ""
+
+
+class ProjectOverview(ContractModel):
+    project_id: UUID
+    name: str
+    root: str
+    platform: Platform
+    schema_version: int
+    created_at: datetime | None = None
+    chapter_count: int = Field(default=0, ge=0)
+    total_words: int = Field(default=0, ge=0)
+    description: str = ""
+    tags: list[str] = Field(default_factory=list)
+    target_words: int | None = None
+    daily_goal_words: int | None = None
+
+
+class VolumeInfo(ContractModel):
+    name: str
+    order: int = Field(ge=0)
+    chapter_count: int = Field(default=0, ge=0)
+    word_count: int = Field(default=0, ge=0)
+
+
+class VolumeCreateRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class VolumeRenameRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class VolumeReorderRequest(ContractModel):
+    names: list[str] = Field(min_length=1, max_length=200)
+
+
+class ChapterMoveRequest(ContractModel):
+    volume: str = Field(min_length=1, max_length=100)
+    position: int = Field(default=0, ge=0)
+
+
+class DailyWritingStat(ContractModel):
+    date: str
+    words: int = Field(default=0, ge=0)
+    net_words: int = Field(default=0)
+    writes: int = Field(default=0, ge=0)
+
+
+class WritingStats(ContractModel):
+    total_words: int = Field(ge=0)
+    chapter_count: int = Field(ge=0)
+    finished_count: int = Field(ge=0)
+    draft_count: int = Field(ge=0)
+    target_words: int | None = None
+    daily_goal_words: int | None = None
+    today_words: int = Field(ge=0)
+    week_words: int = Field(ge=0)
+    streak_days: int = Field(ge=0)
+    progress_percent: float = Field(ge=0)
+    days: list[DailyWritingStat] = Field(default_factory=list)
+
+
+class ShelfEntry(ContractModel):
+    """App-level shelf state for one registered project (pin / archive)."""
+
+    pinned: bool = False
+    archived: bool = False
+    pinned_at: datetime | None = None
+
+
+class ShelfDocument(ContractModel):
+    schema_version: int = 1
+    entries: dict[str, ShelfEntry] = Field(default_factory=dict)
+
+
+class ShelfStateUpdate(ContractModel):
+    pinned: bool | None = None
+    archived: bool | None = None
 
 
 class TextOperation(ContractModel):
@@ -428,7 +553,14 @@ class ChapterCreateRequest(ContractModel):
 
 
 class ChapterUpdateRequest(ContractModel):
-    title: str = Field(min_length=1, max_length=300)
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    status: Literal["草稿", "定稿"] | None = None
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if self.title is None and self.status is None:
+            raise ValueError("title or status is required")
+        return self
 
 
 class ChapterDeleteRequest(ContractModel):
@@ -495,6 +627,9 @@ class TextCandidate(ContractModel):
     updated_at: datetime
     adoption: CandidateAdoption | None = None
     rolled_back_at: datetime | None = None
+    # True when the source model stopped at its output-token limit: the text may
+    # be cut mid-sentence, so adoption must not silently replace the manuscript.
+    truncated: bool = False
 
 
 class CandidateDocument(ContractModel):
@@ -551,7 +686,7 @@ class GrantToken(ContractModel):
     token: str = Field(min_length=1)
 
 
-ExportFormat = Literal["markdown", "txt"]
+ExportFormat = Literal["markdown", "txt", "docx", "epub"]
 
 
 class ExportRequest(ContractModel):
@@ -560,6 +695,8 @@ class ExportRequest(ContractModel):
     one_time_grant: str = Field(min_length=1)
     format: ExportFormat = "markdown"
     overwrite_confirmation: str | None = None
+    include_outline: bool = False
+    include_settings: bool = False
 
 
 class ExportResult(ContractModel):
@@ -600,6 +737,11 @@ class BackupResult(ContractModel):
     fault_domain: BackupFaultDomain
     independent_fault_domain: bool
     rpo_verified: bool
+
+
+class AutoBackupResult(ContractModel):
+    ran: bool
+    backup: BackupResult | None = None
 
 
 class BackupRestoreRequest(ContractModel):
@@ -721,6 +863,193 @@ class SettingEntryUpdateRequest(ContractModel):
 
 class SettingEntryDeleteRequest(ContractModel):
     confirmation: str = Field(min_length=1)
+
+
+class MemoDocument(ContractModel):
+    """Author memo stored at 01-设定/备忘录.md and injected into AI context."""
+
+    content: str = ""
+    source_hash: str = ""
+
+
+class MemoUpdateRequest(ContractModel):
+    content: str = Field(default="", max_length=50000)
+    source_hash: str | None = None
+
+
+# --------------------------------------------------------------------------- #
+# World emergence: character goals/plans/secrets, public ledger and previews
+# --------------------------------------------------------------------------- #
+EmergenceLedgerKind = Literal["debt", "holding", "favor", "event"]
+EmergenceLedgerStatus = Literal["已记", "已了"]
+EmergenceDeltaOp = Literal["add", "update", "settle"]
+
+
+class EmergenceLedgerEntry(ContractModel):
+    """One public account-book row; entry_id is the stable rollback/update anchor."""
+
+    entry_id: str = Field(default="", max_length=64)
+    subject: str = Field(default="", max_length=100)
+    counterparty: str = Field(default="", max_length=100)
+    kind: EmergenceLedgerKind = "event"
+    description: str = Field(default="", max_length=500)
+    amount: str = Field(default="", max_length=100)
+    chapter: int = 0
+    status: EmergenceLedgerStatus = "已记"
+
+
+class EmergenceCharacterState(ContractModel):
+    """A role-library character plus per-chapter emergence state (linked by entry_id)."""
+
+    entry_id: str = Field(default="", max_length=100)
+    name: str = Field(min_length=1, max_length=100)
+    role: str = Field(default="", max_length=200)
+    want: str = Field(default="", max_length=2000)
+    plan: str = Field(default="", max_length=2000)
+    secret: str = Field(default="", max_length=2000)
+
+
+class EmergenceAction(ContractModel):
+    character_id: str = ""
+    character_name: str = ""
+    action: str = ""
+    hidden_motive: str = ""
+
+
+class EmergenceLedgerDelta(ContractModel):
+    op: EmergenceDeltaOp = "add"
+    entry_id: str = ""
+    subject: str = ""
+    counterparty: str = ""
+    kind: EmergenceLedgerKind = "event"
+    description: str = ""
+    amount: str = ""
+    chapter: int = 0
+    keyword: str = ""
+
+
+class EmergenceCollision(ContractModel):
+    events: list[str] = Field(default_factory=list)
+    winners: list[str] = Field(default_factory=list)
+    losers: list[str] = Field(default_factory=list)
+    ledger_delta: list[EmergenceLedgerDelta] = Field(default_factory=list)
+
+
+class EmergencePreview(ContractModel):
+    preview_id: str = Field(pattern=r"^emp-[0-9a-f]{32}$")
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    chapter_number: int = 0
+    chapter_title: str = ""
+    hint: str = ""
+    base_revision: int = 0
+    actions: list[EmergenceAction] = Field(default_factory=list)
+    collision: EmergenceCollision = Field(default_factory=EmergenceCollision)
+    title: str = ""
+    prose: str = ""
+    ledger_delta: list[EmergenceLedgerDelta] = Field(default_factory=list)
+    ledger_after: list[EmergenceLedgerEntry] = Field(default_factory=list)
+    truncated: bool = False
+    model: str = ""
+    total_tokens: int = 0
+    estimated_cost_cny: float = 0.0
+    created_at: datetime
+
+
+class EmergenceRun(ContractModel):
+    """Durable in-progress generation so retries never repay completed stages."""
+
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    chapter_number: int = 0
+    hint: str = ""
+    base_revision: int = 0
+    actions: list[EmergenceAction] = Field(default_factory=list)
+    collision: EmergenceCollision | None = None
+    draft_title: str = ""
+    draft_prose: str = ""
+    stage: Literal["actions", "collision", "write"] = "actions"
+    truncated: bool = False
+    model: str = ""
+    total_tokens: int = 0
+    estimated_cost_cny: float = 0.0
+
+
+class EmergenceAdoptionRecord(ContractModel):
+    adoption_id: str = Field(pattern=r"^ema-[0-9a-f]{32}$")
+    candidate_id: str = Field(pattern=r"^cand-[0-9a-f]{32}$")
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    chapter_number: int = 0
+    title: str = ""
+    adopted_at: datetime
+    before_ledger: list[EmergenceLedgerEntry] = Field(default_factory=list)
+    after_ledger: list[EmergenceLedgerEntry] = Field(default_factory=list)
+    applied_deltas: list[EmergenceLedgerDelta] = Field(default_factory=list)
+    rolled_back_at: datetime | None = None
+    rollback_reason: str = ""
+
+
+class EmergenceState(ContractModel):
+    """Project-local emergence authority (09-涌现/涌现状态.json)."""
+
+    revision: int = 0
+    characters: list[EmergenceCharacterState] = Field(default_factory=list)
+    ledger: list[EmergenceLedgerEntry] = Field(default_factory=list)
+    pending_preview: EmergencePreview | None = None
+    active_run: EmergenceRun | None = None
+    adoptions: list[EmergenceAdoptionRecord] = Field(default_factory=list)
+    updated_at: datetime | None = None
+
+
+class EmergenceLibraryCharacter(ContractModel):
+    entry_id: str
+    name: str
+    role: str = ""
+    aliases: list[str] = Field(default_factory=list)
+    imported: bool = False
+
+
+class EmergenceView(ContractModel):
+    revision: int
+    characters: list[EmergenceCharacterState] = Field(default_factory=list)
+    ledger: list[EmergenceLedgerEntry] = Field(default_factory=list)
+    pending_preview: EmergencePreview | None = None
+    adoptions: list[EmergenceAdoptionRecord] = Field(default_factory=list)
+    library_characters: list[EmergenceLibraryCharacter] = Field(default_factory=list)
+    updated_at: datetime | None = None
+
+
+class EmergenceStateUpdateRequest(ContractModel):
+    expected_revision: int
+    characters: list[EmergenceCharacterState]
+    ledger: list[EmergenceLedgerEntry]
+
+
+class EmergenceSyncRequest(ContractModel):
+    expected_revision: int
+
+
+class EmergenceGenerateRequest(ContractModel):
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    hint: str = Field(default="", max_length=500)
+    consent_send_context: bool = False
+    expected_revision: int
+
+
+class EmergenceDiscardRequest(ContractModel):
+    preview_id: str = Field(pattern=r"^emp-[0-9a-f]{32}$")
+
+
+class EmergenceAdoptRequest(ContractModel):
+    preview_id: str = Field(pattern=r"^emp-[0-9a-f]{32}$")
+    expected_revision: int
+    confirmation: str = Field(min_length=1)
+
+
+class EmergenceAdoptResult(ContractModel):
+    candidate: TextCandidate
+    adoption: EmergenceAdoptionRecord
+    ledger: list[EmergenceLedgerEntry]
+    revision: int
 
 
 # ---------------------------------------------------------------------------
@@ -1295,11 +1624,42 @@ class StyleTargets(ContractModel):
     dialogue_ratio: float | None = Field(default=None, ge=0, le=1)
 
 
+class StyleImitationDraft(ContractModel):
+    """A model-extracted reference-style guide; advisory until explicitly saved."""
+
+    label: str = Field(min_length=1, max_length=80)
+    summary: str = Field(default="", max_length=600)
+    narrative: str = Field(default="", max_length=400)
+    sentences: str = Field(default="", max_length=400)
+    diction: str = Field(default="", max_length=400)
+    dialogue: str = Field(default="", max_length=400)
+    atmosphere: str = Field(default="", max_length=400)
+    techniques: list[str] = Field(default_factory=list, max_length=12)
+    avoid: list[str] = Field(default_factory=list, max_length=12)
+    source_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class StyleImitationProfile(StyleImitationDraft):
+    """A saved reference-style guide usable as a rewrite/generation target."""
+
+    imitation_id: str = Field(pattern=r"^si-[0-9a-f]{12}$")
+    created_at: datetime
+
+
+class StylePreset(ContractModel):
+    """A built-in broad style direction, not a specific living author."""
+
+    id: str
+    label: str
+    description: str
+
+
 class StyleDocument(ContractModel):
     """Sole authority at 12-索引/风格档案.json; never embeds in chapter files."""
 
     samples: dict[str, StyleSample] = Field(default_factory=dict)
     banned: dict[str, BannedTerm] = Field(default_factory=dict)
+    imitations: dict[str, StyleImitationProfile] = Field(default_factory=dict)
     targets: StyleTargets = Field(default_factory=StyleTargets)
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -1340,6 +1700,30 @@ class StyleProfileView(ContractModel):
     readiness: StyleReadiness
     corpus_words: int = Field(ge=0)
     corpus_chapters: int = Field(ge=0)
+    presets: list[StylePreset] = Field(default_factory=list)
+
+
+class StyleImitationExtractRequest(ContractModel):
+    label: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=20_000)
+    consentSendContext: bool = False
+
+    @model_validator(mode="after")
+    def validate_nonblank(self):
+        if not self.label.strip():
+            raise ValueError("Style imitation label must not be blank")
+        if not self.text.strip():
+            raise ValueError("Style imitation text must not be blank")
+        return self
+
+
+class StyleImitationExtractResult(ContractModel):
+    draft: StyleImitationDraft
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    note: str = ""
 
 
 class StyleSampleCreateRequest(ContractModel):
@@ -1481,6 +1865,8 @@ class DraftGenerateResult(ContractModel):
     contextPreview: ContextPreview
     readinessLevel: str
     note: str = ""
+    # True when the model stopped at its output-token limit; text may be cut off.
+    truncated: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -1523,6 +1909,7 @@ class ContinueGenerateResult(ContractModel):
     readinessLevel: str
     note: str = ""
     tailCharsSent: int = Field(default=0, ge=0)
+    truncated: bool = False
 
 
 class ReviewGenerateRequest(ContractModel):
@@ -1567,7 +1954,10 @@ class ReviewResult(ContractModel):
 # ---------------------------------------------------------------------------
 
 COST_LEDGER_MAX_ENTRIES = 200
-CostLedgerOperation = Literal["draft", "continue", "review", "outline", "deflavor"]
+CostLedgerOperation = Literal[
+    "draft", "continue", "review", "outline", "deflavor", "rewrite",
+    "book_meta", "emergence", "creative", "book_analysis", "style_imitation",
+]
 
 
 class CostLedgerEntry(ContractModel):
@@ -1636,9 +2026,32 @@ class CostLedgerView(ContractModel):
 OUTLINE_SCENE_MAX_BEATS = 8
 
 
-class OutlineGenerateRequest(ContractModel):
+class CreativeBriefFields(ContractModel):
+    """Rich, reusable creative brief shared by all AI creative generators.
+
+    All fields are optional so older clients remain valid. The service folds
+    them into the instruction sent to the model and appends only the selected
+    local knowledge cards to the visible context preview.
+    """
+
+    instruction: str = Field(default="", max_length=4000)
+    template_title: str = Field(default="", max_length=120)
+    template_content: str = Field(default="", max_length=4000)
+    genre: str = Field(default="", max_length=80)
+    style: str = Field(default="", max_length=120)
+    premise: str = Field(default="", max_length=2000)
+    core_directive_1: str = Field(default="", max_length=1200)
+    core_directive_2: str = Field(default="", max_length=1200)
+    extra_notes: str = Field(default="", max_length=2000)
+    knowledge_card_ids: list[str] = Field(default_factory=list, max_length=20)
+    include_memo: bool | None = None
+    # None keeps legacy behavior (all entries); a list (even empty) selects
+    # exactly those local setting entries.
+    reference_entry_ids: list[str] | None = Field(default=None, max_length=100)
+
+
+class OutlineGenerateRequest(CreativeBriefFields):
     chapterId: str = Field(pattern=r"^c-[0-9]+$")
-    instruction: str = Field(default="", max_length=300)
     sceneCount: int = Field(default=4, ge=2, le=8)
     temperature: float = Field(default=0.7, ge=0, le=2)
     consentSendContext: bool = False
@@ -1718,3 +2131,406 @@ class TxtImportResult(ContractModel):
     chapter_count: int = Field(ge=0)
     total_words: int = Field(ge=0)
     chapters: list[ChapterMetadata] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Studio local library: author prompts, knowledge cards and UI preferences.
+# Persisted as plain JSON files under %LOCALAPPDATA%\ShimoWritingWorkbench,
+# beside the model credential — never inside a project root, backup or export.
+# ---------------------------------------------------------------------------
+
+LIBRARY_CONTENT_MAX_CHARS = 50_000
+LIBRARY_TITLE_MAX_CHARS = 120
+
+
+class PromptCard(ContractModel):
+    """One prompt template kept in the local studio library."""
+
+    id: str = Field(pattern=r"^prompt-[0-9a-f]{32}$")
+    title: str = Field(min_length=1, max_length=LIBRARY_TITLE_MAX_CHARS)
+    category: str = Field(default="", max_length=40)
+    content: str = Field(min_length=1, max_length=LIBRARY_CONTENT_MAX_CHARS)
+    builtin: bool = False
+    updated_at: datetime
+
+
+class PromptCardInput(ContractModel):
+    title: str = Field(min_length=1, max_length=LIBRARY_TITLE_MAX_CHARS)
+    category: str = Field(default="", max_length=40)
+    content: str = Field(min_length=1, max_length=LIBRARY_CONTENT_MAX_CHARS)
+
+    @model_validator(mode="after")
+    def validate_nonblank(self):
+        if not self.title.strip() or not self.content.strip():
+            raise ValueError("Prompt title and content must not be blank")
+        return self
+
+
+class KnowledgeCard(ContractModel):
+    """One author-written knowledge card kept in the local studio library."""
+
+    id: str = Field(pattern=r"^card-[0-9a-f]{32}$")
+    title: str = Field(min_length=1, max_length=LIBRARY_TITLE_MAX_CHARS)
+    tag: str = Field(default="", max_length=30)
+    content: str = Field(min_length=1, max_length=LIBRARY_CONTENT_MAX_CHARS)
+    updated_at: datetime
+
+
+class KnowledgeCardInput(ContractModel):
+    title: str = Field(min_length=1, max_length=LIBRARY_TITLE_MAX_CHARS)
+    tag: str = Field(default="", max_length=30)
+    content: str = Field(min_length=1, max_length=LIBRARY_CONTENT_MAX_CHARS)
+
+    @model_validator(mode="after")
+    def validate_nonblank(self):
+        if not self.title.strip() or not self.content.strip():
+            raise ValueError("Knowledge card title and content must not be blank")
+        return self
+
+
+class PromptLibraryDocument(ContractModel):
+    """Sole authority at %LOCALAPPDATA%/ShimoWritingWorkbench/library/prompts.json."""
+
+    schema_version: int = 1
+    items: list[PromptCard] = Field(default_factory=list)
+
+
+class KnowledgeLibraryDocument(ContractModel):
+    """Sole authority at .../library/knowledge-cards.json."""
+
+    schema_version: int = 1
+    items: list[KnowledgeCard] = Field(default_factory=list)
+
+
+# Right-rail tabs whose dragged width is remembered. Keep in sync with
+# frontend/src/useAssistantRail.ts TAB_ORDER.
+RAIL_PREFERENCE_TABS = ("materials", "continue", "review", "outline", "deflavor", "draft")
+RAIL_WIDTH_MIN = 220
+RAIL_WIDTH_MAX = 560
+
+
+class UiPreferences(ContractModel):
+    """Small UI choices that must survive an app restart (not project data)."""
+
+    schema_version: int = 1
+    nav_collapsed: bool | None = None
+    guide_dismissed: bool | None = None
+    rail_widths: dict[str, int] = Field(default_factory=dict)
+
+
+class UiPreferencesUpdate(ContractModel):
+    """Partial update: only the fields present in the payload are changed."""
+
+    nav_collapsed: bool | None = None
+    guide_dismissed: bool | None = None
+    rail_widths: dict[str, int] | None = None
+
+
+# ---------------------------------------------------------------------------
+# P0-1: selection-scoped AI rewrite (advisory only; never persists prose)
+# ---------------------------------------------------------------------------
+
+RewriteAction = Literal["expand", "shrink", "polish", "dialogue", "style"]
+
+
+class RewritePreviewRequest(ContractModel):
+    chapterId: str = Field(pattern=r"^c-[0-9]+$")
+    selection: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def validate_nonblank(self):
+        if not self.selection.strip():
+            raise ValueError("Selection must not be blank")
+        return self
+
+
+class RewriteGenerateRequest(ContractModel):
+    chapterId: str = Field(pattern=r"^c-[0-9]+$")
+    action: RewriteAction
+    selection: str = Field(min_length=1, max_length=2000)
+    instruction: str = Field(default="", max_length=300)
+    styleTarget: str | None = Field(default=None, max_length=80)
+    consentSendContext: bool = False
+
+    @model_validator(mode="after")
+    def validate_nonblank(self):
+        if not self.selection.strip():
+            raise ValueError("Selection must not be blank")
+        if self.action == "style" and not (self.styleTarget or "").strip():
+            raise ValueError("Style conversion requires a style target")
+        return self
+
+
+class RewriteGenerateResult(ContractModel):
+    chapterId: str
+    action: RewriteAction
+    text: str
+    filteredHits: list[BannedHitView] = Field(default_factory=list)
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    contextPreview: ContextPreview
+    originalChars: int = Field(default=0, ge=0)
+    rewrittenChars: int = Field(default=0, ge=0)
+    note: str = ""
+
+
+# ---------------------------------------------------------------------------
+# P0-2: local compliance check + deterministic one-click formatting
+# ---------------------------------------------------------------------------
+
+TEXT_AUDIT_MAX_CHARS = 200_000
+
+
+class TextAuditRequest(ContractModel):
+    text: str = Field(default="", max_length=TEXT_AUDIT_MAX_CHARS)
+
+
+class ComplianceIssue(ContractModel):
+    category: Literal["risk", "typo", "repetition", "punctuation", "paragraph"]
+    severity: Literal["high", "medium", "low"]
+    message: str
+    excerpt: str = ""
+    start: int = Field(default=0, ge=0)
+    end: int = Field(default=0, ge=0)
+    suggestion: str = ""
+
+
+class ComplianceCheckResult(ContractModel):
+    issueCount: int = Field(default=0, ge=0)
+    highCount: int = Field(default=0, ge=0)
+    mediumCount: int = Field(default=0, ge=0)
+    lowCount: int = Field(default=0, ge=0)
+    issues: list[ComplianceIssue] = Field(default_factory=list)
+
+
+class FormatRequest(ContractModel):
+    text: str = Field(default="", max_length=TEXT_AUDIT_MAX_CHARS)
+    indent: bool = True
+    normalizePunctuation: bool = True
+    trimTrailing: bool = True
+    collapseBlankLines: bool = True
+
+
+class FormatResult(ContractModel):
+    text: str
+    totalParagraphs: int = Field(default=0, ge=0)
+    changedParagraphs: int = Field(default=0, ge=0)
+
+
+# ---------------------------------------------------------------------------
+# P0-3: book metadata generators (title / synopsis suggestions)
+# ---------------------------------------------------------------------------
+
+BookMetaKind = Literal["title", "synopsis"]
+
+
+class BookMetaGenerateRequest(CreativeBriefFields):
+    kind: BookMetaKind
+    count: int | None = Field(default=None, ge=1, le=10)
+    consentSendContext: bool = False
+
+
+class BookMetaSuggestion(ContractModel):
+    text: str
+    note: str = ""
+
+
+class BookMetaGenerateResult(ContractModel):
+    kind: BookMetaKind
+    items: list[BookMetaSuggestion] = Field(default_factory=list)
+    latencyMs: int = Field(ge=0)
+    model: str
+    totalTokens: int = Field(ge=0)
+    estimatedCostCny: float = Field(default=0, ge=0)
+    contextPreview: ContextPreview
+    note: str = ""
+
+
+# ---------------------------------------------------------------------------
+# P1-4: AI 拆书 (app-level read-only reference analysis, never on the shelf)
+# ---------------------------------------------------------------------------
+
+BOOK_ANALYSIS_DELETE_CONFIRMATION = "确认删除"
+BOOK_ANALYSIS_MAX_CHARS = 1_500_000
+
+
+class BookAnalysisImportRequest(ContractModel):
+    filename: str = Field(min_length=1, max_length=260)
+    content: str = Field(min_length=1)
+    title: str = Field(default="", max_length=200)
+
+
+class BookAnalysisGenerateRequest(ContractModel):
+    consent_send_context: bool = False
+    instruction: str = Field(default="", max_length=500)
+
+
+class BookAnalysisCharacter(ContractModel):
+    name: str = ""
+    role: str = ""
+    arc: str = ""
+
+
+class BookAnalysisReport(ContractModel):
+    summary: str = ""
+    structure: str = ""
+    pacing: str = ""
+    characters: list[BookAnalysisCharacter] = Field(default_factory=list)
+    hooks: list[str] = Field(default_factory=list)
+    style: str = ""
+    techniques: list[str] = Field(default_factory=list)
+    advice: list[str] = Field(default_factory=list)
+
+
+class BookAnalysisRecord(ContractModel):
+    id: str = Field(pattern=r"^ba-[0-9a-f]{12}$")
+    title: str
+    filename: str
+    char_count: int = Field(ge=0)
+    chapter_count: int = Field(ge=0)
+    chapter_titles: list[str] = Field(default_factory=list)
+    excerpt: str = ""
+    text_hash: str
+    report: BookAnalysisReport | None = None
+    model: str = ""
+    total_tokens: int = Field(default=0, ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    created_at: datetime
+    updated_at: datetime
+
+
+class BookAnalysisLibraryDocument(ContractModel):
+    items: list[BookAnalysisRecord] = Field(default_factory=list)
+
+
+class BookAnalysisGenerateResult(ContractModel):
+    analysis: BookAnalysisRecord
+    latency_ms: int = Field(ge=0)
+    model: str
+    total_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    context_preview: ContextPreview
+    note: str = ""
+
+
+# ---------------------------------------------------------------------------
+# P1-5: creative toolbox (golden opening / golden finger & brainstorm / names)
+# ---------------------------------------------------------------------------
+
+CreativeKind = Literal["opening", "golden_finger", "names", "outline"]
+
+
+class CreativeGenerateRequest(CreativeBriefFields):
+    kind: CreativeKind
+    count: int | None = Field(default=None, ge=1, le=20)
+    consent_send_context: bool = False
+
+
+class CreativeSuggestion(ContractModel):
+    text: str
+    note: str = ""
+
+
+class CreativeGenerateResult(ContractModel):
+    kind: CreativeKind
+    items: list[CreativeSuggestion] = Field(default_factory=list)
+    latency_ms: int = Field(ge=0)
+    model: str
+    total_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    context_preview: ContextPreview
+    note: str = ""
+
+
+# ---------------------------------------------------------------------------
+# Standalone creative studio: free-form idea scratchpad (outside every project)
+# ---------------------------------------------------------------------------
+
+CreativeStudioKind = Literal[
+    "opening", "golden_finger", "names", "outline",
+    "book_title", "book_synopsis", "detailed_outline",
+]
+
+
+class CreativeBibleEntry(ContractModel):
+    id: str = Field(default="", max_length=80)
+    type: SettingEntryType = SettingEntryType.WORLDVIEW
+    name: str = Field(min_length=1, max_length=200)
+    body: str = Field(default="", max_length=4000)
+
+
+class CreativeStudioDraft(ContractModel):
+    idea: str = Field(default="", max_length=6000)
+    working_title: str = Field(default="", max_length=200)
+    synopsis: str = Field(default="", max_length=2000)
+    memo: str = Field(default="", max_length=6000)
+    outline: OutlineDocument = Field(default_factory=OutlineDocument)
+    bible_entries: list[CreativeBibleEntry] = Field(default_factory=list, max_length=200)
+
+
+class CreativeStudioDocument(CreativeStudioDraft):
+    updated_at: datetime | None = None
+
+
+class CreativeStudioGenerateRequest(CreativeBriefFields):
+    kind: CreativeStudioKind
+    count: int | None = Field(default=None, ge=1, le=20)
+    consent_send_context: bool = False
+    draft: CreativeStudioDraft = Field(default_factory=CreativeStudioDraft)
+
+
+class CreativeStudioPreviewRequest(ContractModel):
+    draft: CreativeStudioDraft = Field(default_factory=CreativeStudioDraft)
+    knowledge_card_ids: list[str] = Field(default_factory=list, max_length=20)
+    include_memo: bool | None = None
+    reference_entry_ids: list[str] | None = Field(default=None, max_length=100)
+
+
+# ---------------------------------------------------------------------------
+# P2-9: recoverable trash for deleted chapters and local project folders
+# ---------------------------------------------------------------------------
+
+TRASH_DELETE_CONFIRMATION = "确认彻底删除"
+TrashKind = Literal["chapter", "project"]
+
+
+class TrashEntry(ContractModel):
+    """One recoverable item under the app-level local trash index."""
+
+    trash_id: str = Field(pattern=r"^trash-[0-9a-f]{32}$")
+    kind: TrashKind
+    title: str = Field(min_length=1, max_length=300)
+    project_id: str
+    project_name: str = ""
+    root: str = ""
+    platform: str = "无"
+    chapter_id: str | None = Field(default=None, pattern=r"^c-[0-9]+$")
+    detail: str = ""
+    deleted_at: datetime
+
+
+class TrashDocument(ContractModel):
+    schema_version: int = 1
+    entries: list[TrashEntry] = Field(default_factory=list)
+
+
+class TrashRestoreResult(ContractModel):
+    trash_id: str
+    kind: TrashKind
+    project_id: str
+    project_name: str = ""
+    chapter_id: str | None = None
+    message: str = ""
+
+
+class CreativeStudioGenerateResult(ContractModel):
+    kind: CreativeStudioKind
+    items: list[CreativeSuggestion] = Field(default_factory=list)
+    latency_ms: int = Field(ge=0)
+    model: str
+    total_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    context_preview: ContextPreview
+    note: str = ""

@@ -1,10 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { WorkbenchApi } from "../api/client";
 import type { ShellBridge } from "../shell";
-import type { Project, ProjectSummary } from "../types";
+import type { Project, ProjectMetadataInput, ProjectSummary, TrashRestoreResult } from "../types";
+import { BeginnerGuide } from "./BeginnerGuide";
 import { Icon } from "./Icon";
+import { TrashDialog } from "./TrashDialog";
 import { ImportTxtDialog } from "./ImportTxtDialog";
 import { ModuleHeader } from "./ModuleHeader";
 import { NewWorkDialog, type OpenWorkResult } from "./NewWorkDialog";
+import {
+  WorkDeleteDialog,
+  WorkInfoDialog,
+  WorkMetaDialog,
+  WorkRenameDialog,
+  type OverviewResult,
+  type WorkDeleteOptions,
+  type WorkShelfPatch,
+} from "./WorkManageDialogs";
 
 interface WorksModuleProps {
   shell: ShellBridge;
@@ -18,24 +30,198 @@ interface WorksModuleProps {
   onOpenWork: (summary: ProjectSummary) => Promise<OpenWorkResult>;
   onCreateWork: (root: string, name: string) => Promise<OpenWorkResult>;
   onImportTxt: (root: string, name: string, filename: string, content: string) => Promise<OpenWorkResult>;
+  onRenameWork: (summary: ProjectSummary, name: string) => Promise<OpenWorkResult>;
+  onUpdateMeta: (summary: ProjectSummary, payload: ProjectMetadataInput) => Promise<OpenWorkResult>;
+  onUpdateShelf: (summary: ProjectSummary, patch: WorkShelfPatch) => Promise<OpenWorkResult>;
+  onDeleteWork: (summary: ProjectSummary, options: WorkDeleteOptions) => Promise<OpenWorkResult>;
+  onFetchOverview: (summary: ProjectSummary) => Promise<OverviewResult>;
   onContinue: () => void;
+  /** 传入后显示「回收站」入口（P2-9）；不传则保持旧行为，兼容既有测试与嵌入场景。 */
+  api?: WorkbenchApi;
+  /** 回收站恢复成功后回调，便于刷新书架列表。 */
+  onTrashRestored?: (result: TrashRestoreResult) => void | Promise<void>;
 }
 
+type ShelfDialog = { kind: "info" | "rename" | "meta" | "delete"; item: ProjectSummary };
+
 /**
- * 「作品」模块：管理作品与草稿的入口。
- * 支持新建本地书库作品、打开已有作品，以及仅导入 TXT 格式的书籍（按章标题自动分章）。
+ * 「作品」模块：管理作品与草稿的书架入口。
+ * 支持新建本地书库作品、打开已有作品、导入 TXT 书籍，以及每张作品卡的
+ * 「作品管理」菜单：作品信息、重命名、置顶、归档、复制路径、删除作品。
  */
 export function WorksModule({
-  shell, projects, project, busy, error, onOpenWork, onCreateWork, onImportTxt, onContinue,
+  shell, projects, project, busy, error,
+  onOpenWork, onCreateWork, onImportTxt,
+  onRenameWork, onUpdateMeta, onUpdateShelf, onDeleteWork, onFetchOverview,
+  onContinue, api, onTrashRestored,
 }: WorksModuleProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [status, setStatus] = useState("");
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [view, setView] = useState<"active" | "archived">("active");
+  const [dialog, setDialog] = useState<ShelfDialog | null>(null);
+
+  // 菜单打开时：点击菜单外部或按 Esc 收起。
+  useEffect(() => {
+    if (!menuId) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.("[data-work-menu]")) return;
+      setMenuId(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuId(null);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [menuId]);
+
+  const archivedProjects = projects.filter((item) => item.archived);
+  const activeProjects = projects.filter((item) => !item.archived);
+  const effectiveView = view === "archived" && archivedProjects.length === 0 ? "active" : view;
+  const visibleProjects = effectiveView === "archived" ? archivedProjects : activeProjects;
+
+  const resetMessages = () => {
+    setNotice("");
+    setStatus("");
+  };
 
   const openWork = async (summary: ProjectSummary) => {
-    setNotice("");
+    resetMessages();
     const result = await onOpenWork(summary);
     if (!result.ok) setNotice(result.message || "作品未能打开，请检查书库目录后重试。");
+  };
+
+  const openDialog = (kind: ShelfDialog["kind"], item: ProjectSummary) => {
+    setMenuId(null);
+    resetMessages();
+    setDialog({ kind, item });
+  };
+
+  const toggleShelf = async (item: ProjectSummary, patch: WorkShelfPatch) => {
+    setMenuId(null);
+    resetMessages();
+    const result = await onUpdateShelf(item, patch);
+    if (!result.ok) {
+      setNotice(result.message || "书架状态未能保存，请稍后重试。");
+      return;
+    }
+    if (patch.pinned !== undefined) {
+      setStatus(patch.pinned ? `已将「${item.name}」置顶` : `已取消「${item.name}」置顶`);
+    } else if (patch.archived !== undefined) {
+      setStatus(patch.archived
+        ? `已归档「${item.name}」，可在「已归档」中查看`
+        : `已取消「${item.name}」归档`);
+    }
+  };
+
+  const copyPath = async (item: ProjectSummary) => {
+    setMenuId(null);
+    resetMessages();
+    try {
+      await navigator.clipboard.writeText(item.root);
+      setStatus("已复制书库路径");
+    } catch {
+      setNotice("复制失败，请在「作品信息」中手动复制书库路径。");
+    }
+  };
+
+  const renameWork = async (item: ProjectSummary, name: string) => {
+    const result = await onRenameWork(item, name);
+    if (result.ok) {
+      setNotice("");
+      setStatus(`已重命名为「${name}」`);
+    }
+    return result;
+  };
+
+  const updateMeta = async (item: ProjectSummary, payload: ProjectMetadataInput) => {
+    const result = await onUpdateMeta(item, payload);
+    if (result.ok) {
+      setNotice("");
+      setStatus(`已保存「${payload.name ?? item.name}」的作品信息`);
+    }
+    return result;
+  };
+
+  const deleteWork = async (item: ProjectSummary, options: WorkDeleteOptions) => {
+    setMenuId(null);
+    resetMessages();
+    const result = await onDeleteWork(item, options);
+    if (result.ok) {
+      setStatus(options.deleteFiles
+        ? `已删除「${item.name}」的本地书库目录并移出书架，已移入回收站，可前往「回收站」恢复`
+        : `已将「${item.name}」移出书架，本地文件保留`);
+    }
+    return result;
+  };
+
+  const renderCard = (item: ProjectSummary) => {
+    const current = project?.projectId === item.projectId;
+    const menuOpen = menuId === item.projectId;
+    return (
+      <article key={item.projectId} className={`work-card ${current ? "is-current" : ""}`}>
+        <div className="work-card-head">
+          <h3 title={item.name}>{item.name}</h3>
+          <div className="work-card-badges">
+            {item.pinned && <span className="work-card-badge is-pin">置顶</span>}
+            {item.archived && <span className="work-card-badge is-muted">已归档</span>}
+            <span className="work-card-badge">{current ? "当前作品" : "作品"}</span>
+          </div>
+        </div>
+        <div className="work-card-meta">
+          <span>{item.platform === "无" ? "本地书库" : `${item.platform}书库`}</span>
+          <span aria-hidden="true">·</span>
+          <span>草稿与正文</span>
+        </div>
+        <p className="work-card-path" title={item.root}>{item.root}</p>
+        <div className="work-card-actions">
+          <span>{current ? "已打开，可继续写作" : "打开后进入写作台"}</span>
+          <div className="work-card-buttons">
+            <button type="button" disabled={busy} onClick={() => void openWork(item)}>
+              {current ? "继续写作" : "打开"}
+            </button>
+            <div className="work-card-menu" data-work-menu>
+              <button type="button" className="work-menu-trigger" aria-haspopup="menu"
+                aria-expanded={menuOpen} onClick={() => setMenuId(menuOpen ? null : item.projectId)}>
+                <Icon name="more" />作品管理
+              </button>
+              {menuOpen && (
+                <ul className="work-menu" role="menu" aria-label={`${item.name} 作品管理`}>
+                  <li role="none"><button type="button" role="menuitem" onClick={() => openDialog("info", item)}>作品信息</button></li>
+                  <li role="none"><button type="button" role="menuitem" onClick={() => openDialog("meta", item)}>编辑作品信息</button></li>
+                  <li role="none"><button type="button" role="menuitem" onClick={() => openDialog("rename", item)}>重命名</button></li>
+                  <li role="none">
+                    <button type="button" role="menuitem"
+                      onClick={() => void toggleShelf(item, { pinned: !item.pinned })}>
+                      {item.pinned ? "取消置顶" : "置顶"}
+                    </button>
+                  </li>
+                  <li role="none">
+                    <button type="button" role="menuitem"
+                      onClick={() => void toggleShelf(item, { archived: !item.archived })}>
+                      {item.archived ? "取消归档" : "归档"}
+                    </button>
+                  </li>
+                  <li role="none"><button type="button" role="menuitem" onClick={() => void copyPath(item)}>复制书库路径</button></li>
+                  <li role="none">
+                    <button type="button" role="menuitem" className="is-danger"
+                      onClick={() => openDialog("delete", item)}>删除作品</button>
+                  </li>
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      </article>
+    );
   };
 
   return (
@@ -50,16 +236,36 @@ export function WorksModule({
               <p>管理你的作品与草稿；也可以把已有的 TXT 书稿导入为新作品，按章自动拆分。</p>
             </div>
             <div className="module-actions">
-              <button type="button" className="secondary-button" onClick={() => { setNotice(""); setImportOpen(true); }}>
+              {api && (
+                <button type="button" className="secondary-button" onClick={() => { resetMessages(); setTrashOpen(true); }}>
+                  <Icon name="trash" />回收站
+                </button>
+              )}
+              <button type="button" className="secondary-button" onClick={() => { resetMessages(); setImportOpen(true); }}>
                 <Icon name="upload" />导入 TXT
               </button>
-              <button type="button" className="primary-button" onClick={() => { setNotice(""); setCreateOpen(true); }}>
+              <button type="button" className="primary-button" onClick={() => { resetMessages(); setCreateOpen(true); }}>
                 <Icon name="plus" />新建作品
               </button>
             </div>
           </div>
 
-          {(notice || error) && <p role="alert" className="form-error mt-4">{notice || error}</p>}
+          <BeginnerGuide />
+
+          {archivedProjects.length > 0 && (
+            <div className="shelf-tabs" role="tablist" aria-label="书架视图">
+              <button type="button" role="tab" aria-selected={effectiveView === "active"}
+                className={`shelf-tab ${effectiveView === "active" ? "is-active" : ""}`}
+                onClick={() => setView("active")}>书架 {activeProjects.length}</button>
+              <button type="button" role="tab" aria-selected={effectiveView === "archived"}
+                className={`shelf-tab ${effectiveView === "archived" ? "is-active" : ""}`}
+                onClick={() => setView("archived")}>已归档 {archivedProjects.length}</button>
+            </div>
+          )}
+
+          {notice && <p role="alert" className="form-error mt-4">{notice}</p>}
+          {!notice && error && <p role="alert" className="form-error mt-4">{error}</p>}
+          {status && <p role="status" className="library-status mt-4">{status}</p>}
 
           {projects.length === 0 ? (
             <div className="works-empty">
@@ -77,37 +283,23 @@ export function WorksModule({
             </div>
           ) : (
             <div className="works-grid">
-              <button type="button" className="work-card work-card-new" onClick={() => setCreateOpen(true)}>
-                <span className="work-card-new-icon"><Icon name="plus" /></span>
-                <strong>新建作品</strong>
-                <small>选择本地书库目录，开始一本新书</small>
-              </button>
-              {projects.map((item) => {
-                const current = project?.projectId === item.projectId;
-                return (
-                  <article key={item.projectId} className={`work-card ${current ? "is-current" : ""}`}>
-                    <div className="work-card-head">
-                      <h3 title={item.name}>{item.name}</h3>
-                      <span className="work-card-badge">{current ? "当前作品" : "作品"}</span>
-                    </div>
-                    <div className="work-card-meta">
-                      <span>{item.platform === "无" ? "本地书库" : `${item.platform}书库`}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>草稿与正文</span>
-                    </div>
-                    <p className="work-card-path" title={item.root}>{item.root}</p>
-                    <div className="work-card-actions">
-                      <span>{current ? "已打开，可继续写作" : "打开后进入写作台"}</span>
-                      <button type="button" disabled={busy} onClick={() => void openWork(item)}>
-                        {current ? "继续写作" : "打开"}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
+              {effectiveView === "active" && (
+                <button type="button" className="work-card work-card-new" onClick={() => setCreateOpen(true)}>
+                  <span className="work-card-new-icon"><Icon name="plus" /></span>
+                  <strong>新建作品</strong>
+                  <small>选择本地书库目录，开始一本新书</small>
+                </button>
+              )}
+              {visibleProjects.map(renderCard)}
+              {visibleProjects.length === 0 && (
+                <div className="works-empty works-empty-inline">
+                  <h2>{effectiveView === "archived" ? "没有已归档的作品" : "书架暂时没有进行中的作品"}</h2>
+                  <p>已归档的作品会收在「已归档」标签里，可随时取消归档重新回到书架。</p>
+                </div>
+              )}
             </div>
           )}
-          <p className="module-footnote">书籍导入当前仅支持 TXT：只读你选中的文件，按章标题分章后存入选定的本地书库目录。</p>
+          <p className="module-footnote">书籍导入当前仅支持 TXT：只读你选中的文件，按章标题分章后存入选定的本地书库目录。删除作品默认只移出书架，本地文件保留在原目录；选择删除本地书库时会先移入本机回收站，可在「回收站」恢复或彻底删除。</p>
         </div>
       </div>
       <NewWorkDialog open={createOpen} shell={shell} busy={busy} onClose={() => setCreateOpen(false)}
@@ -122,6 +314,29 @@ export function WorksModule({
           if (result.ok) setImportOpen(false);
           return result;
         }} />
+      {dialog?.kind === "info" && (
+        <WorkInfoDialog item={dialog.item} isCurrent={project?.projectId === dialog.item.projectId}
+          onClose={() => setDialog(null)} onFetchOverview={onFetchOverview} />
+      )}
+      {dialog?.kind === "rename" && (
+        <WorkRenameDialog item={dialog.item} busy={busy}
+          onClose={() => setDialog(null)} onRename={renameWork} />
+      )}
+      {dialog?.kind === "meta" && (
+        <WorkMetaDialog item={dialog.item} busy={busy}
+          onClose={() => setDialog(null)} onFetchOverview={onFetchOverview} onUpdateMeta={updateMeta} />
+      )}
+      {dialog?.kind === "delete" && (
+        <WorkDeleteDialog item={dialog.item} isCurrent={project?.projectId === dialog.item.projectId}
+          busy={busy} onClose={() => setDialog(null)} onDelete={deleteWork} />
+      )}
+      {api && (
+        <TrashDialog open={trashOpen} api={api} onClose={() => setTrashOpen(false)}
+          onRestored={async (result) => {
+            await onTrashRestored?.(result);
+            setStatus(result.message || "已从回收站恢复");
+          }} />
+      )}
     </div>
   );
 }

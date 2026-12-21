@@ -17,10 +17,23 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.models import (
     AuthenticationError,
+    BackupSettingsUpdateRequest,
     BackupLookupRequest,
     BackupRequest,
     BackupRestoreRequest,
     BannedTermCreateRequest,
+    BookAnalysisGenerateRequest,
+    BookAnalysisImportRequest,
+    BookMetaGenerateRequest,
+    CreativeGenerateRequest,
+    CreativeStudioDraft,
+    CreativeStudioGenerateRequest,
+    CreativeStudioPreviewRequest,
+    FormatRequest,
+    ProjectMetadataUpdate,
+    RewriteGenerateRequest,
+    RewritePreviewRequest,
+    TextAuditRequest,
     CandidateAdoptRequest,
     CandidateCreateRequest,
     CandidateRollbackRequest,
@@ -35,8 +48,12 @@ from app.models import (
     ChapterCardUpsertRequest,
     ChapterCreateRequest,
     ChapterDeleteRequest,
+    ChapterMoveRequest,
     ChapterRecord,
     ChapterUpdateRequest,
+    VolumeCreateRequest,
+    VolumeRenameRequest,
+    VolumeReorderRequest,
     ColdStartApplyRequest,
     ConfirmationRequest,
     ConflictDisposeRequest,
@@ -44,6 +61,11 @@ from app.models import (
     ConflictResolutionRequest,
     ConsistencyCheckRequest,
     EditBatch,
+    EmergenceAdoptRequest,
+    EmergenceDiscardRequest,
+    EmergenceGenerateRequest,
+    EmergenceStateUpdateRequest,
+    EmergenceSyncRequest,
     HealthIssue,
     ExportRequest,
     FilterPreviewRequest,
@@ -54,11 +76,17 @@ from app.models import (
     GrantKind,
     GrantToken,
     HealthReport,
+    KnowledgeCardInput,
     MaterialCreateRequest,
     MaterialUpdateRequest,
+    MemoUpdateRequest,
     NameMatchRequest,
     OutlineUpdateRequest,
     ProjectCreateRequest,
+    ProjectDeleteRequest,
+    ProjectRenameRequest,
+    PromptCardInput,
+    ShelfStateUpdate,
     QuarantineDisposeRequest,
     RecoveryDisposeRequest,
     RecoveryDisposeResult,
@@ -67,12 +95,15 @@ from app.models import (
     SettingEntryDeleteRequest,
     SettingEntryUpdateRequest,
     SnapshotRequest,
+    StyleImitationDraft,
+    StyleImitationExtractRequest,
     StyleSampleCreateRequest,
     StyleTargetsUpdateRequest,
     SummaryCandidateAdoptionRequest,
     SummaryGenerateRequest,
     SummaryManualUpdateRequest,
     TxtImportRequest,
+    UiPreferencesUpdate,
     WorkbenchError,
 )
 
@@ -154,7 +185,8 @@ def register_routes(app: FastAPI) -> None:
     @app.get("/api/v1/projects")
     def list_projects(request: Request):
         require_startup_token(request)
-        return success(request.app.state.project_service.list_projects())
+        projects = request.app.state.project_service.list_projects()
+        return success(request.app.state.local_library_service.annotate_projects(projects))
 
     @app.post("/api/v1/projects", status_code=201)
     def create_project(payload: ProjectCreateRequest, request: Request):
@@ -165,6 +197,50 @@ def register_routes(app: FastAPI) -> None:
             payload.platform,
         )
         return success(project, 201)
+
+    @app.get("/api/v1/projects/{project_id}/overview")
+    def project_overview(project_id: str, request: Request):
+        require_startup_token(request)
+        overview = request.app.state.project_service.overview(parse_project_id(project_id))
+        return success(overview)
+
+    @app.get("/api/v1/projects/{project_id}/stats")
+    def project_stats(project_id: str, request: Request):
+        require_startup_token(request)
+        stats = request.app.state.project_service.writing_stats(parse_project_id(project_id))
+        return success(stats)
+
+    @app.patch("/api/v1/projects/{project_id}")
+    def rename_project(project_id: str, payload: ProjectMetadataUpdate, request: Request):
+        require_write(request)
+        summary = request.app.state.project_service.update_metadata(
+            parse_project_id(project_id), payload
+        )
+        return success(request.app.state.local_library_service.annotate_projects([summary])[0])
+
+    @app.put("/api/v1/projects/{project_id}/shelf")
+    def update_shelf_state(project_id: str, payload: ShelfStateUpdate, request: Request):
+        require_write(request)
+        parsed = parse_project_id(project_id)
+        summary = request.app.state.project_service.summary_for(parsed)
+        entry = request.app.state.local_library_service.set_shelf_state(str(parsed), payload)
+        return success(summary.model_copy(update={
+            "pinned": entry.pinned, "archived": entry.archived,
+        }))
+
+    @app.delete("/api/v1/projects/{project_id}", status_code=204)
+    def delete_project(project_id: str, payload: ProjectDeleteRequest, request: Request):
+        require_write(request)
+        parsed = parse_project_id(project_id)
+        request.app.state.project_service.remove(
+            parsed, payload.confirmation, payload.delete_files, payload.confirm_name
+        )
+        request.app.state.local_library_service.forget_shelf(str(parsed))
+        logging.getLogger("writing_workbench").info(
+            "audit operation=remove_project project_id=%s delete_files=%s",
+            parsed, payload.delete_files,
+        )
+        return Response(status_code=204)
 
     @app.post("/api/v1/projects/{project_id}/sessions", status_code=201)
     def open_session(project_id: str, request: Request):
@@ -210,6 +286,57 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(_chapter_view(record), 201)
 
+    @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/moves")
+    def move_chapter(
+        project_id: str, chapter_id: str, payload: ChapterMoveRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        record = request.app.state.chapter_service.move_chapter(
+            context, chapter_id, payload.volume, payload.position
+        )
+        return success(_chapter_view(record))
+
+    @app.get("/api/v1/projects/{project_id}/volumes")
+    def list_volumes(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.chapter_service.list_volumes(context))
+
+    @app.post("/api/v1/projects/{project_id}/volumes", status_code=201)
+    def add_volume(project_id: str, payload: VolumeCreateRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(
+            request.app.state.chapter_service.add_volume(context, payload.name), 201
+        )
+
+    @app.put("/api/v1/projects/{project_id}/volumes/order")
+    def reorder_volumes(
+        project_id: str, payload: VolumeReorderRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(
+            request.app.state.chapter_service.reorder_volumes(context, payload.names)
+        )
+
+    @app.patch("/api/v1/projects/{project_id}/volumes/{volume}")
+    def rename_volume(
+        project_id: str, volume: str, payload: VolumeRenameRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(
+            request.app.state.chapter_service.rename_volume(context, volume, payload.name)
+        )
+
+    @app.delete("/api/v1/projects/{project_id}/volumes/{volume}")
+    def delete_volume(project_id: str, volume: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.chapter_service.delete_volume(context, volume))
+
     @app.get("/api/v1/projects/{project_id}/chapters")
     def list_chapters(project_id: str, request: Request):
         require_startup_token(request)
@@ -243,23 +370,24 @@ def register_routes(app: FastAPI) -> None:
             payload.title,
             required_header(request, "If-Match"),
             required_header(request, "Idempotency-Key"),
+            payload.status,
         )
         return success(_chapter_view(record))
 
-    @app.delete("/api/v1/projects/{project_id}/chapters/{chapter_id}", status_code=204)
+    @app.delete("/api/v1/projects/{project_id}/chapters/{chapter_id}")
     def delete_chapter(
         project_id: str, chapter_id: str, payload: ChapterDeleteRequest, request: Request
     ):
         require_write(request)
         context = project_context(request, project_id, write=True)
-        request.app.state.chapter_service.delete_chapter(
+        entry = request.app.state.chapter_service.delete_chapter(
             context,
             chapter_id,
             required_header(request, "If-Match"),
             payload.confirmation,
             required_header(request, "Idempotency-Key"),
         )
-        return Response(status_code=204)
+        return success(entry)
 
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/edits", status_code=201)
     def append_edit(project_id: str, chapter_id: str, payload: EditBatch, request: Request):
@@ -670,6 +798,53 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(result)
 
+    @app.post("/api/v1/projects/{project_id}/style-profile/imitations/extract")
+    def extract_style_imitation(
+        project_id: str, payload: StyleImitationExtractRequest, request: Request
+    ):
+        """Extract a reference-style guide with the model; saves nothing."""
+
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.style_profile_service.extract_imitation(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=style_imitation_extract project_id=%s model=%s tokens=%d",
+            context.project_id, result.model, result.totalTokens,
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/style-profile/imitations", status_code=201)
+    def save_style_imitation(
+        project_id: str, payload: StyleImitationDraft, request: Request
+    ):
+        """Persist a reviewed reference-style guide into the local style profile."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.style_profile_service.save_imitation(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result, 201)
+
+    @app.delete("/api/v1/projects/{project_id}/style-profile/imitations/{imitation_id}")
+    def delete_style_imitation(
+        project_id: str,
+        imitation_id: str,
+        payload: ConfirmationRequest,
+        request: Request,
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.style_profile_service.delete_imitation(
+            context,
+            imitation_id,
+            payload.confirmation,
+            required_header(request, "Idempotency-Key"),
+        )
+        return success(result)
+
     # --- 2.0 A13/A14/A15: model gateway, context preview, candidate drafts ---
 
     @app.get("/api/v1/model/config")
@@ -777,8 +952,10 @@ def register_routes(app: FastAPI) -> None:
         """Return suspicious-point findings only; nothing is stored or rewritten."""
 
         require_write(request)
-        context = project_context(request, project_id)
-        result = request.app.state.review_service.generate(context, payload)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.review_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
         logging.getLogger("writing_workbench").info(
             "audit operation=review_generate project_id=%s chapter_id=%s model=%s tokens=%d findings=%d",
             context.project_id, payload.chapterId, result.model, result.totalTokens, len(result.findings),
@@ -795,24 +972,41 @@ def register_routes(app: FastAPI) -> None:
         context = project_context(request, project_id)
         return success(request.app.state.cost_ledger_service.view(context))
 
+    def _card_ids(raw: str | None) -> list[str]:
+        return [item.strip() for item in (raw or "").split(",") if item.strip()][:20]
+
+    def _optional_entry_ids(raw: str | None) -> list[str] | None:
+        if raw is None:
+            return None
+        return [item.strip() for item in raw.split(",") if item.strip()][:100]
+
     @app.get("/api/v1/projects/{project_id}/outline-ai/context-preview")
     def outline_ai_context_preview(
         project_id: str, request: Request,
         chapter_id: str = Query(..., alias="chapterId"),
+        cards: str = Query(default=""),
+        include_memo: bool | None = Query(default=None, alias="includeMemo"),
+        entries: str | None = Query(default=None),
     ):
         """Show the planning snapshot for a detailed outline (no chapter body)."""
 
         require_startup_token(request)
         context = project_context(request, project_id)
-        return success(request.app.state.outline_ai_service.preview(context, chapter_id))
+        return success(request.app.state.outline_ai_service.preview(
+            context, chapter_id, _card_ids(cards),
+            include_memo=include_memo,
+            reference_entry_ids=_optional_entry_ids(entries),
+        ))
 
     @app.post("/api/v1/projects/{project_id}/outline-ai/generate")
     def outline_ai_generate(project_id: str, payload: OutlineGenerateRequest, request: Request):
         """Return an advisory scene plan; nothing is stored or rewritten."""
 
         require_write(request)
-        context = project_context(request, project_id)
-        result = request.app.state.outline_ai_service.generate(context, payload)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.outline_ai_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
         logging.getLogger("writing_workbench").info(
             "audit operation=outline_ai_generate project_id=%s chapter_id=%s model=%s tokens=%d scenes=%d",
             context.project_id, payload.chapterId, result.model, result.totalTokens, len(result.scenes),
@@ -845,6 +1039,153 @@ def register_routes(app: FastAPI) -> None:
         )
         return success(result)
 
+    # ---- P0-1: selection-scoped AI rewrite (advisory, nothing persisted) ----
+
+    @app.post("/api/v1/projects/{project_id}/rewrite/context-preview")
+    def rewrite_context_preview(
+        project_id: str, payload: RewritePreviewRequest, request: Request
+    ):
+        """Show exactly what a selection rewrite would send (no full chapter)."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        preview = request.app.state.rewrite_service.preview(
+            context, payload.chapterId, payload.selection
+        )
+        return success(preview)
+
+    @app.post("/api/v1/projects/{project_id}/rewrite/generate")
+    def rewrite_generate(project_id: str, payload: RewriteGenerateRequest, request: Request):
+        """Rewrite one selected excerpt; consent required, result never auto-applied."""
+
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.rewrite_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=rewrite_generate project_id=%s chapter_id=%s action=%s model=%s tokens=%d",
+            context.project_id, payload.chapterId, payload.action, result.model, result.totalTokens,
+        )
+        return success(result)
+
+    # ---- P0-2: local compliance check + one-click formatting (no model) ----
+
+    @app.post("/api/v1/projects/{project_id}/compliance/check")
+    def compliance_check(project_id: str, payload: TextAuditRequest, request: Request):
+        """Run deterministic local text checks; nothing is uploaded or stored."""
+
+        require_startup_token(request)
+        project_context(request, project_id)
+        return success(request.app.state.compliance_service.check(payload))
+
+    @app.post("/api/v1/projects/{project_id}/compliance/format")
+    def compliance_format(project_id: str, payload: FormatRequest, request: Request):
+        """Preview deterministic formatting; applying is done locally by the editor."""
+
+        require_startup_token(request)
+        project_context(request, project_id)
+        return success(request.app.state.compliance_service.format(payload))
+
+    # ---- P0-3: book metadata generators (title / synopsis candidates) ----
+
+    @app.get("/api/v1/projects/{project_id}/book-meta/context-preview")
+    def book_meta_context_preview(
+        project_id: str, request: Request,
+        cards: str = Query(default=""),
+        include_memo: bool | None = Query(default=None, alias="includeMemo"),
+        entries: str | None = Query(default=None),
+    ):
+        """Show what title / synopsis generation would send (outline + settings only)."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.book_meta_service.preview(
+            context, _card_ids(cards),
+            include_memo=include_memo,
+            reference_entry_ids=_optional_entry_ids(entries),
+        ))
+
+    @app.post("/api/v1/projects/{project_id}/book-meta/generate")
+    def book_meta_generate(
+        project_id: str, payload: BookMetaGenerateRequest, request: Request
+    ):
+        """Return title / synopsis suggestions; adopting writes metadata explicitly."""
+
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.book_meta_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=book_meta_generate project_id=%s kind=%s model=%s tokens=%d items=%d",
+            context.project_id, payload.kind, result.model, result.totalTokens, len(result.items),
+        )
+        return success(result)
+
+    # ---- P1-5: creative toolbox (golden opening / golden finger / names) ----
+
+    @app.get("/api/v1/projects/{project_id}/creative/context-preview")
+    def creative_context_preview(
+        project_id: str, request: Request,
+        cards: str = Query(default=""),
+        include_memo: bool | None = Query(default=None, alias="includeMemo"),
+        entries: str | None = Query(default=None),
+    ):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.creative_service.preview(
+            context, _card_ids(cards),
+            include_memo=include_memo,
+            reference_entry_ids=_optional_entry_ids(entries),
+        ))
+
+    @app.post("/api/v1/projects/{project_id}/creative/generate")
+    def creative_generate(
+        project_id: str, payload: CreativeGenerateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id)
+        result = request.app.state.creative_service.generate(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=creative_generate project_id=%s kind=%s model=%s tokens=%d items=%d",
+            context.project_id, payload.kind, result.model, result.total_tokens, len(result.items),
+        )
+        return success(result)
+
+    # ---- Standalone creative studio (app-level idea scratchpad, outside any project) ----
+
+    @app.get("/api/v1/creative/studio")
+    def get_creative_studio(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.creative_studio_service.get_document())
+
+    @app.put("/api/v1/creative/studio")
+    def save_creative_studio(payload: CreativeStudioDraft, request: Request):
+        require_write(request)
+        return success(request.app.state.creative_studio_service.save_draft(payload))
+
+    @app.post("/api/v1/creative/studio/context-preview")
+    def preview_creative_studio(payload: CreativeStudioPreviewRequest, request: Request):
+        require_startup_token(request)
+        return success(request.app.state.creative_studio_service.preview(payload))
+
+    @app.post("/api/v1/creative/studio/generate")
+    def generate_creative_studio(
+        payload: CreativeStudioGenerateRequest, request: Request
+    ):
+        require_write(request)
+        result = request.app.state.creative_studio_service.generate(
+            payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=creative_studio_generate kind=%s model=%s tokens=%d items=%d",
+            payload.kind, result.model, result.total_tokens, len(result.items),
+        )
+        return success(result)
+
     @app.post("/api/v1/projects/{project_id}/imports/txt", status_code=201)
     def import_txt(project_id: str, payload: TxtImportRequest, request: Request):
         """Split a plain-text book into chapters and persist them (TXT only)."""
@@ -871,6 +1212,8 @@ def register_routes(app: FastAPI) -> None:
             payload.one_time_grant,
             payload.format,
             payload.overwrite_confirmation,
+            payload.include_outline,
+            payload.include_settings,
             required_header(request, "Idempotency-Key"),
         )
         logging.getLogger("writing_workbench").info(
@@ -884,6 +1227,26 @@ def register_routes(app: FastAPI) -> None:
         require_startup_token(request)
         context = project_context(request, project_id)
         return success(request.app.state.project_service.backup_status(context))
+
+    @app.put("/api/v1/projects/{project_id}/backup-settings")
+    def update_backup_settings(
+        project_id: str, payload: BackupSettingsUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.project_service.update_backup_settings(context, payload))
+
+    @app.post("/api/v1/projects/{project_id}/auto-backups")
+    def run_auto_backup(project_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.transfer_service.run_auto_backup(context)
+        if result.ran:
+            logging.getLogger("writing_workbench").info(
+                "audit operation=auto_backup project_id=%s backup_id=%s",
+                context.project_id, result.backup.backup_id if result.backup else "",
+            )
+        return success(result)
 
     @app.post("/api/v1/projects/{project_id}/backups", status_code=201)
     def create_backup(project_id: str, payload: BackupRequest, request: Request):
@@ -933,6 +1296,79 @@ def register_routes(app: FastAPI) -> None:
         return success(result)
 
     # --- S1: bible single-source setting domain (#3, #4, #6) ---
+
+    @app.get("/api/v1/projects/{project_id}/memo")
+    def get_memo(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.memo_service.get(context))
+
+    @app.put("/api/v1/projects/{project_id}/memo")
+    def update_memo(project_id: str, payload: MemoUpdateRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.memo_service.update(context, payload)
+        return success(result)
+
+    @app.get("/api/v1/projects/{project_id}/emergence")
+    def get_emergence(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.emergence_service.get(context))
+
+    @app.put("/api/v1/projects/{project_id}/emergence/state")
+    def update_emergence_state(
+        project_id: str, payload: EmergenceStateUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.emergence_service.update_state(context, payload))
+
+    @app.post("/api/v1/projects/{project_id}/emergence/sync-characters")
+    def sync_emergence_characters(
+        project_id: str, payload: EmergenceSyncRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(
+            request.app.state.emergence_service.sync_characters(context, payload)
+        )
+
+    @app.post("/api/v1/projects/{project_id}/emergence/preview")
+    def generate_emergence_preview(
+        project_id: str, payload: EmergenceGenerateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.emergence_service.generate_preview(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        return success(result)
+
+    @app.post("/api/v1/projects/{project_id}/emergence/preview/discard")
+    def discard_emergence_preview(
+        project_id: str, payload: EmergenceDiscardRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(
+            request.app.state.emergence_service.discard_preview(context, payload)
+        )
+
+    @app.post("/api/v1/projects/{project_id}/emergence/adopt")
+    def adopt_emergence_preview(
+        project_id: str, payload: EmergenceAdoptRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.emergence_service.adopt(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=emergence_adopt project_id=%s chapter_id=%s candidate_id=%s",
+            context.project_id, result.candidate.chapter_id, result.candidate.candidate_id,
+        )
+        return success(result)
 
     @app.get("/api/v1/projects/{project_id}/bible")
     def get_bible(project_id: str, request: Request):
@@ -1304,6 +1740,153 @@ def register_routes(app: FastAPI) -> None:
             context, chapter_id, payload.confirmation, required_header(request, "Idempotency-Key")
         )
         return success(result)
+
+    # --- P1-4: AI 拆书 (app-level, outside every project and the shelf) ---
+
+    @app.get("/api/v1/book-analyses")
+    def list_book_analyses(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.book_analysis_service.list())
+
+    @app.post("/api/v1/book-analyses", status_code=201)
+    def import_book_analysis(payload: BookAnalysisImportRequest, request: Request):
+        require_write(request)
+        result = request.app.state.book_analysis_service.import_reference(
+            payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=book_analysis_import analysis_id=%s chars=%d chapters=%d",
+            result.id, result.char_count, result.chapter_count,
+        )
+        return success(result, 201)
+
+    @app.get("/api/v1/book-analyses/{analysis_id}")
+    def get_book_analysis(analysis_id: str, request: Request):
+        require_startup_token(request)
+        return success(request.app.state.book_analysis_service.get(analysis_id))
+
+    @app.get("/api/v1/book-analyses/{analysis_id}/context-preview")
+    def book_analysis_context_preview(
+        analysis_id: str,
+        request: Request,
+        instruction: str = Query(default="", max_length=500),
+    ):
+        require_startup_token(request)
+        return success(
+            request.app.state.book_analysis_service.context_preview(
+                analysis_id, instruction
+            )
+        )
+
+    @app.post("/api/v1/book-analyses/{analysis_id}/generate")
+    def generate_book_analysis(
+        analysis_id: str, payload: BookAnalysisGenerateRequest, request: Request
+    ):
+        require_write(request)
+        result = request.app.state.book_analysis_service.generate(
+            analysis_id, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=book_analysis_generate analysis_id=%s model=%s tokens=%d",
+            analysis_id, result.model, result.total_tokens,
+        )
+        return success(result)
+
+    @app.delete("/api/v1/book-analyses/{analysis_id}", status_code=204)
+    def delete_book_analysis(
+        analysis_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        request.app.state.book_analysis_service.delete(
+            analysis_id, payload.confirmation
+        )
+        return Response(status_code=204)
+
+    # --- Studio local library: prompts, knowledge cards, UI preferences ---
+    # App-level data under %LOCALAPPDATA%\\ShimoWritingWorkbench (not project data).
+
+    @app.get("/api/v1/library/prompts")
+    def list_prompts(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.local_library_service.list_prompts())
+
+    @app.post("/api/v1/library/prompts", status_code=201)
+    def create_prompt(payload: PromptCardInput, request: Request):
+        require_write(request)
+        return success(request.app.state.local_library_service.create_prompt(payload), 201)
+
+    @app.post("/api/v1/library/prompts/builtin")
+    def restore_builtin_prompts(request: Request):
+        require_write(request)
+        return success(request.app.state.local_library_service.restore_builtin_prompts())
+
+    @app.put("/api/v1/library/prompts/{prompt_id}")
+    def update_prompt(prompt_id: str, payload: PromptCardInput, request: Request):
+        require_write(request)
+        return success(request.app.state.local_library_service.update_prompt(prompt_id, payload))
+
+    @app.delete("/api/v1/library/prompts/{prompt_id}", status_code=204)
+    def delete_prompt(prompt_id: str, payload: ConfirmationRequest, request: Request):
+        require_write(request)
+        request.app.state.local_library_service.delete_prompt(prompt_id, payload.confirmation)
+        return Response(status_code=204)
+
+    @app.get("/api/v1/library/knowledge-cards")
+    def list_knowledge_cards(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.local_library_service.list_knowledge_cards())
+
+    @app.post("/api/v1/library/knowledge-cards", status_code=201)
+    def create_knowledge_card(payload: KnowledgeCardInput, request: Request):
+        require_write(request)
+        return success(
+            request.app.state.local_library_service.create_knowledge_card(payload), 201
+        )
+
+    @app.put("/api/v1/library/knowledge-cards/{card_id}")
+    def update_knowledge_card(card_id: str, payload: KnowledgeCardInput, request: Request):
+        require_write(request)
+        return success(
+            request.app.state.local_library_service.update_knowledge_card(card_id, payload)
+        )
+
+    @app.delete("/api/v1/library/knowledge-cards/{card_id}", status_code=204)
+    def delete_knowledge_card(card_id: str, payload: ConfirmationRequest, request: Request):
+        require_write(request)
+        request.app.state.local_library_service.delete_knowledge_card(card_id, payload.confirmation)
+        return Response(status_code=204)
+
+    @app.get("/api/v1/preferences")
+    def get_preferences(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.local_library_service.get_preferences())
+
+    @app.put("/api/v1/preferences")
+    def update_preferences(payload: UiPreferencesUpdate, request: Request):
+        require_write(request)
+        return success(request.app.state.local_library_service.update_preferences(payload))
+
+    # --- P2-9: recoverable trash (app-level, outside every project root) ---
+
+    @app.get("/api/v1/trash")
+    def list_trash(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.trash_service.list_entries())
+
+    @app.post("/api/v1/trash/{trash_id}/restore")
+    def restore_trash(trash_id: str, request: Request):
+        require_write(request)
+        result = request.app.state.trash_service.restore(trash_id)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=restore_trash trash_id=%s kind=%s", trash_id, result.kind,
+        )
+        return success(result)
+
+    @app.delete("/api/v1/trash/{trash_id}", status_code=204)
+    def delete_trash_permanent(trash_id: str, payload: ConfirmationRequest, request: Request):
+        require_write(request)
+        request.app.state.trash_service.delete_permanent(trash_id, payload.confirmation)
+        return Response(status_code=204)
 
 
 def _chapter_view(record: ChapterRecord) -> dict:

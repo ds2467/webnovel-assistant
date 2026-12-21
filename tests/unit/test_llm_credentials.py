@@ -39,9 +39,27 @@ def test_save_load_and_mask(tmp_path: Path):
     assert store.has_key() is False
 
 
-@pytest.mark.parametrize("base_url", ["http://evil.example.com", "ftp://x", "https://good.example.com/v1"])
+@pytest.mark.parametrize("base_url", [
+    "http://evil.example.com",
+    "ftp://x",
+    "https://good.example.com/v1",
+])
 def test_base_url_policy(tmp_path: Path, base_url: str):
     if "evil" in base_url or base_url.startswith("ftp"):
+        with pytest.raises(BusinessRuleError):
+            ModelConfig.normalize("deepseek", base_url, "m")
+    else:
+        assert ModelConfig.normalize("deepseek", base_url, "m").base_url == base_url
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://127.0.0.1.evil.example.com/v1",
+    "http://localhost.evil.example.com/v1",
+    "http://127.0.0.1:11434/v1",
+    "http://localhost:11434/v1",
+])
+def test_base_url_localhost_prefix_spoofing_is_rejected(base_url: str):
+    if "evil" in base_url:
         with pytest.raises(BusinessRuleError):
             ModelConfig.normalize("deepseek", base_url, "m")
     else:

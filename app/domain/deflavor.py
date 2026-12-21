@@ -8,7 +8,7 @@ Style parameters and the author's banned terms are injected as guidance.
 
 from __future__ import annotations
 
-from app.domain.context import estimate_tokens
+from app.domain.context import estimate_tokens, reference_blocks
 from app.models import (
     ChapterCard,
     ChapterRecord,
@@ -60,6 +60,9 @@ def assemble_deflavor_context(
     banned_terms: list[str],
     parameters: StyleParameters,
     body: str,
+    memo: str = "",
+    character_library: str = "",
+    glossary: str = "",
 ) -> ContextPreview:
     """Build the bounded rewrite snapshot; the chapter body sits right after task."""
 
@@ -111,6 +114,9 @@ def assemble_deflavor_context(
             key="settings", label="相关设定",
             text=_clip("\n".join(lines), MAX_SETTINGS_CHARS), chars=0,
         ))
+    blocks.extend(reference_blocks(
+        memo=memo, character_library=character_library, glossary=glossary, limit=1000,
+    ))
     if recent_summaries:
         blocks.append(ContextBlock(
             key="summaries", label="前文摘要",

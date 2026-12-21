@@ -5,7 +5,8 @@ export type IconName =
   | "snapshot" | "recovery" | "export" | "backup" | "check"
   | "alert" | "retry" | "close" | "shield" | "edit" | "trash"
   | "minimize" | "maximize" | "restore"
-  | "bulb" | "spark" | "cards" | "upload";
+  | "bulb" | "spark" | "cards" | "upload" | "more" | "analysis"
+  | "undo" | "redo" | "copy" | "paste" | "selectAll" | "search" | "format" | "user";
 
 const paths: Record<IconName, ReactNode> = {
   book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5z"/></>,
@@ -32,6 +33,16 @@ const paths: Record<IconName, ReactNode> = {
   spark: <><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></>,
   cards: <><rect x="4" y="6" width="13" height="14" rx="2"/><path d="M8 6V4h10a2 2 0 0 1 2 2v12h-2"/><path d="M8 11h5M8 15h5"/></>,
   upload: <><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></>,
+  more: <><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></>,
+  analysis: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/><path d="M8 9h5M8 12h3.5"/></>,
+  undo: <><path d="M9 5 4 10l5 5"/><path d="M4 10h10a6 6 0 0 1 6 6v2"/></>,
+  redo: <><path d="m15 5 5 5-5 5"/><path d="M20 10H10a6 6 0 0 0-6 6v2"/></>,
+  copy: <><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></>,
+  paste: <><rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6M9 15h4"/></>,
+  selectAll: <><rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="3 2.5"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></>,
+  search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></>,
+  format: <><path d="M4 6h16M4 12h10M4 18h12"/><path d="m18 13 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9z"/></>,
+  user: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></>,
 };
 
 /** Render one consistent manuscript-line icon without an external UI library. */

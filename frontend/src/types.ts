@@ -7,6 +7,60 @@ export interface ProjectSummary extends Project {
   root: string;
   platform: "番茄" | "无";
   schemaVersion: number;
+  createdAt?: string | null;
+  pinned?: boolean;
+  archived?: boolean;
+}
+
+export interface ProjectOverview {
+  projectId: string;
+  name: string;
+  root: string;
+  platform: "番茄" | "无";
+  schemaVersion: number;
+  createdAt?: string | null;
+  chapterCount: number;
+  totalWords: number;
+  description?: string;
+  tags?: string[];
+  targetWords?: number | null;
+  dailyGoalWords?: number | null;
+}
+
+export interface ProjectMetadataInput {
+  name?: string;
+  description?: string;
+  tags?: string[];
+  targetWords?: number | null;
+  dailyGoalWords?: number | null;
+}
+
+export interface VolumeInfo {
+  name: string;
+  order: number;
+  chapterCount: number;
+  wordCount: number;
+}
+
+export interface DailyWritingStat {
+  date: string;
+  words: number;
+  netWords: number;
+  writes: number;
+}
+
+export interface WritingStats {
+  totalWords: number;
+  chapterCount: number;
+  finishedCount: number;
+  draftCount: number;
+  targetWords: number | null;
+  dailyGoalWords: number | null;
+  todayWords: number;
+  weekWords: number;
+  streakDays: number;
+  progressPercent: number;
+  days: DailyWritingStat[];
 }
 
 export interface ChapterMetadata {
@@ -158,7 +212,7 @@ export interface GrantToken {
   token: string;
 }
 
-export type ExportFormat = "markdown" | "txt";
+export type ExportFormat = "markdown" | "txt" | "docx" | "epub";
 
 export interface ExportResult {
   path: string;
@@ -192,6 +246,23 @@ export interface BackupStatus {
   faultDomain: BackupFaultDomain | null;
   independentFaultDomain: boolean;
   rpoVerified: boolean;
+  autoEnabled?: boolean;
+  autoDir?: string | null;
+  autoKeep?: number;
+  lastAutoDate?: string | null;
+  lastAutoError?: string;
+}
+
+export interface AutoBackupResult {
+  ran: boolean;
+  backup: BackupResult | null;
+}
+
+export interface AutoBackupSettingsInput {
+  autoEnabled: boolean;
+  autoDir?: string | null;
+  autoKeep: number;
+  oneTimeGrant?: string;
 }
 
 export interface RestoreResult {
@@ -225,6 +296,11 @@ export interface SettingEntry {
 
 export interface BibleDocumentResponse {
   entries: SettingEntry[];
+  sourceHash: string;
+}
+
+export interface MemoDocument {
+  content: string;
   sourceHash: string;
 }
 
@@ -563,6 +639,8 @@ export interface TextCandidate {
   updatedAt: string;
   adoption: CandidateAdoption | null;
   rolledBackAt: string | null;
+  /** True when the AI output hit its token limit and may be cut off mid-sentence. */
+  truncated?: boolean;
 }
 
 export interface CandidateView {
@@ -623,8 +701,48 @@ export interface StyleTargets {
 export interface StyleDocument {
   samples: Record<string, StyleSample>;
   banned: Record<string, BannedTerm>;
+  imitations?: Record<string, StyleImitationProfile>;
   targets: StyleTargets;
   updatedAt: string;
+}
+
+export interface StyleImitationDraft {
+  label: string;
+  summary: string;
+  narrative: string;
+  sentences: string;
+  diction: string;
+  dialogue: string;
+  atmosphere: string;
+  techniques: string[];
+  avoid: string[];
+  sourceHash: string;
+}
+
+export interface StyleImitationProfile extends StyleImitationDraft {
+  imitationId: string;
+  createdAt: string;
+}
+
+export interface StylePreset {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface StyleImitationExtractInput {
+  label: string;
+  text: string;
+  consentSendContext: boolean;
+}
+
+export interface StyleImitationExtractResult {
+  draft: StyleImitationDraft;
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  note: string;
 }
 
 export interface StyleParameters {
@@ -658,6 +776,7 @@ export interface StyleProfileView {
   readiness: StyleReadiness;
   corpusWords: number;
   corpusChapters: number;
+  presets?: StylePreset[];
 }
 
 export interface StyleSampleInput {
@@ -758,6 +877,8 @@ export interface DraftGenerateResult {
   contextPreview: ContextPreview;
   readinessLevel: StyleReadinessLevel;
   note: string;
+  /** True when the model stopped at its output-token limit. */
+  truncated?: boolean;
 }
 
 // A11 extension: AI continuation (tail excerpt) and AI review (findings only).
@@ -802,7 +923,7 @@ export interface ReviewResult {
 }
 
 // 2.0 A15 (persistent): per-project cost ledger (metadata only).
-export type CostLedgerOperation = "draft" | "continue" | "review" | "outline" | "deflavor";
+export type CostLedgerOperation = "draft" | "continue" | "review" | "outline" | "deflavor" | "rewrite" | "book_meta" | "emergence" | "creative" | "book_analysis";
 
 export interface CostLedgerEntry {
   entryId: string;
@@ -857,9 +978,29 @@ export interface OutlineScene {
   turn: string;
 }
 
-export interface OutlineGenerateInput {
-  chapterId: string;
+/** Rich, reusable creative brief shared by every AI creative generator. */
+export interface ReferenceSelection {
+  includeMemo?: boolean;
+  referenceEntryIds?: string[];
+}
+
+export interface CreativeBriefFields {
   instruction?: string;
+  templateTitle?: string;
+  templateContent?: string;
+  genre?: string;
+  style?: string;
+  premise?: string;
+  coreDirective1?: string;
+  coreDirective2?: string;
+  extraNotes?: string;
+  knowledgeCardIds?: string[];
+  includeMemo?: boolean;
+  referenceEntryIds?: string[];
+}
+
+export interface OutlineGenerateInput extends CreativeBriefFields {
+  chapterId: string;
   sceneCount?: number;
   temperature?: number;
   consentSendContext: boolean;
@@ -908,4 +1049,403 @@ export interface TxtImportResult {
   chapterCount: number;
   totalWords: number;
   chapters: ChapterMetadata[];
+}
+
+// Studio local library: author prompts, knowledge cards and UI preferences.
+// Persisted by the local backend under %LOCALAPPDATA% (not browser localStorage).
+export interface PromptCard {
+  id: string;
+  title: string;
+  category: string;
+  content: string;
+  builtin?: boolean;
+  updatedAt: string;
+}
+
+export interface PromptCardInput {
+  title: string;
+  category: string;
+  content: string;
+}
+
+export interface KnowledgeCard {
+  id: string;
+  title: string;
+  tag: string;
+  content: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeCardInput {
+  title: string;
+  tag: string;
+  content: string;
+}
+
+export interface UiPreferences {
+  navCollapsed: boolean | null;
+  guideDismissed?: boolean | null;
+  railWidths: Record<string, number>;
+}
+
+export interface UiPreferencesUpdate {
+  navCollapsed?: boolean | null;
+  guideDismissed?: boolean | null;
+  railWidths?: Record<string, number>;
+}
+
+// P2-9: recoverable local trash.
+export interface TrashEntry {
+  trashId: string;
+  kind: "chapter" | "project";
+  title: string;
+  projectId: string;
+  projectName: string;
+  root: string;
+  platform: string;
+  chapterId: string | null;
+  detail: string;
+  deletedAt: string;
+}
+
+export interface TrashRestoreResult {
+  trashId: string;
+  kind: "chapter" | "project";
+  projectId: string;
+  projectName: string;
+  chapterId: string | null;
+  message: string;
+}
+
+// P0-1: selection-scoped AI rewrite (advisory; result never auto-applied).
+export type RewriteAction = "expand" | "shrink" | "polish" | "dialogue" | "style";
+
+export interface RewritePreviewInput {
+  chapterId: string;
+  selection: string;
+}
+
+export interface RewriteGenerateInput extends RewritePreviewInput {
+  action: RewriteAction;
+  instruction?: string;
+  styleTarget?: string;
+  consentSendContext: boolean;
+}
+
+export interface RewriteGenerateResult {
+  chapterId: string;
+  action: RewriteAction;
+  text: string;
+  filteredHits: DraftBannedHit[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  originalChars: number;
+  rewrittenChars: number;
+  note: string;
+}
+
+// P0-2: local compliance check + deterministic formatting.
+export interface ComplianceIssue {
+  category: "risk" | "typo" | "repetition" | "punctuation" | "paragraph";
+  severity: "high" | "medium" | "low";
+  message: string;
+  excerpt: string;
+  start: number;
+  end: number;
+  suggestion: string;
+}
+
+export interface ComplianceCheckResult {
+  issueCount: number;
+  highCount: number;
+  mediumCount: number;
+  lowCount: number;
+  issues: ComplianceIssue[];
+}
+
+export interface FormatInput {
+  text: string;
+  indent?: boolean;
+  normalizePunctuation?: boolean;
+  trimTrailing?: boolean;
+  collapseBlankLines?: boolean;
+}
+
+export interface FormatResult {
+  text: string;
+  totalParagraphs: number;
+  changedParagraphs: number;
+}
+
+// P0-3: book metadata generators (title / synopsis candidates).
+export type BookMetaKind = "title" | "synopsis";
+
+export interface BookMetaGenerateInput extends CreativeBriefFields {
+  kind: BookMetaKind;
+  count?: number;
+  consentSendContext: boolean;
+}
+
+export interface BookMetaSuggestion {
+  text: string;
+  note: string;
+}
+
+export interface BookMetaGenerateResult {
+  kind: BookMetaKind;
+  items: BookMetaSuggestion[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
+}
+
+// World emergence: linked characters, rolling ledger and four-stage preview.
+export type EmergenceLedgerKind = "debt" | "holding" | "favor" | "event";
+export type EmergenceLedgerStatus = "已记" | "已了";
+
+export interface EmergenceLedgerEntry {
+  entryId: string;
+  subject: string;
+  counterparty: string;
+  kind: EmergenceLedgerKind;
+  description: string;
+  amount: string;
+  chapter: number;
+  status: EmergenceLedgerStatus;
+}
+
+export interface EmergenceCharacterState {
+  entryId: string;
+  name: string;
+  role: string;
+  want: string;
+  plan: string;
+  secret: string;
+}
+
+export interface EmergenceAction {
+  characterId: string;
+  characterName: string;
+  action: string;
+  hiddenMotive: string;
+}
+
+export interface EmergenceLedgerDelta {
+  op: "add" | "update" | "settle";
+  entryId: string;
+  subject: string;
+  counterparty: string;
+  kind: EmergenceLedgerKind;
+  description: string;
+  amount: string;
+  chapter: number;
+  keyword: string;
+}
+
+export interface EmergenceCollision {
+  events: string[];
+  winners: string[];
+  losers: string[];
+  ledgerDelta: EmergenceLedgerDelta[];
+}
+
+export interface EmergencePreview {
+  previewId: string;
+  chapterId: string;
+  chapterNumber: number;
+  chapterTitle: string;
+  hint: string;
+  baseRevision: number;
+  actions: EmergenceAction[];
+  collision: EmergenceCollision;
+  title: string;
+  prose: string;
+  ledgerDelta: EmergenceLedgerDelta[];
+  ledgerAfter: EmergenceLedgerEntry[];
+  truncated: boolean;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  createdAt: string;
+}
+
+export interface EmergenceAdoptionRecord {
+  adoptionId: string;
+  candidateId: string;
+  chapterId: string;
+  chapterNumber: number;
+  title: string;
+  adoptedAt: string;
+  beforeLedger: EmergenceLedgerEntry[];
+  afterLedger: EmergenceLedgerEntry[];
+  appliedDeltas: EmergenceLedgerDelta[];
+  rolledBackAt: string | null;
+  rollbackReason: string;
+}
+
+export interface EmergenceLibraryCharacter {
+  entryId: string;
+  name: string;
+  role: string;
+  aliases: string[];
+  imported: boolean;
+}
+
+export interface EmergenceView {
+  revision: number;
+  characters: EmergenceCharacterState[];
+  ledger: EmergenceLedgerEntry[];
+  pendingPreview: EmergencePreview | null;
+  adoptions: EmergenceAdoptionRecord[];
+  libraryCharacters: EmergenceLibraryCharacter[];
+  updatedAt: string | null;
+}
+
+export interface EmergenceStateInput {
+  expectedRevision: number;
+  characters: EmergenceCharacterState[];
+  ledger: EmergenceLedgerEntry[];
+}
+
+export interface EmergenceGenerateInput {
+  chapterId: string;
+  hint: string;
+  consentSendContext: boolean;
+  expectedRevision: number;
+}
+
+export interface EmergenceAdoptResult {
+  candidate: TextCandidate;
+  adoption: EmergenceAdoptionRecord;
+  ledger: EmergenceLedgerEntry[];
+  revision: number;
+}
+
+// P1-4: AI 拆书（app 级参考分析，不登记作品书架）。
+export interface BookAnalysisCharacter {
+  name: string;
+  role: string;
+  arc: string;
+}
+
+export interface BookAnalysisReport {
+  summary: string;
+  structure: string;
+  pacing: string;
+  characters: BookAnalysisCharacter[];
+  hooks: string[];
+  style: string;
+  techniques: string[];
+  advice: string[];
+}
+
+export interface BookAnalysisRecord {
+  id: string;
+  title: string;
+  filename: string;
+  charCount: number;
+  chapterCount: number;
+  chapterTitles: string[];
+  excerpt: string;
+  textHash: string;
+  report: BookAnalysisReport | null;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BookAnalysisImportInput {
+  filename: string;
+  content: string;
+  title?: string;
+}
+
+export interface BookAnalysisGenerateInput {
+  consentSendContext: boolean;
+  instruction?: string;
+}
+
+export interface BookAnalysisGenerateResult {
+  analysis: BookAnalysisRecord;
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
+}
+
+// P1-5: 创意工具箱（黄金开篇 / 金手指与脑洞 / 名字生成）。
+export type CreativeKind = "opening" | "golden_finger" | "names";
+export type CreativeOutlineKind = CreativeKind | "outline";
+
+export interface CreativeGenerateInput extends CreativeBriefFields {
+  kind: CreativeOutlineKind;
+  count?: number | null;
+  consentSendContext: boolean;
+}
+
+export interface CreativeSuggestion {
+  text: string;
+  note: string;
+}
+
+export interface CreativeGenerateResult {
+  kind: CreativeOutlineKind;
+  items: CreativeSuggestion[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
+}
+
+// Standalone creative studio: app-level idea scratchpad (no project required).
+export type CreativeStudioKind = CreativeOutlineKind | "book_title" | "book_synopsis" | "detailed_outline";
+
+export interface CreativeBibleEntry {
+  id: string;
+  type: SettingEntryType;
+  name: string;
+  body: string;
+}
+
+export interface CreativeStudioDraft {
+  idea: string;
+  workingTitle: string;
+  synopsis: string;
+  memo?: string;
+  outline: OutlineDocument;
+  bibleEntries: CreativeBibleEntry[];
+}
+
+export interface CreativeStudioDocument extends CreativeStudioDraft {
+  updatedAt: string | null;
+}
+
+export interface CreativeStudioGenerateInput extends CreativeBriefFields {
+  kind: CreativeStudioKind;
+  count?: number | null;
+  consentSendContext: boolean;
+  draft: CreativeStudioDraft;
+}
+
+export interface CreativeStudioGenerateResult {
+  kind: CreativeStudioKind;
+  items: CreativeSuggestion[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
 }

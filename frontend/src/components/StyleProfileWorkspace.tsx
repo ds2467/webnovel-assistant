@@ -4,6 +4,9 @@ import type {
   BannedTerm,
   FilterPreviewResult,
   Project,
+  StyleImitationDraft,
+  StyleImitationProfile,
+  StylePreset,
   StyleProfileView,
   StyleSample,
 } from "../types";
@@ -26,6 +29,12 @@ export function StyleProfileWorkspace({ project, api, readOnly }: StyleProfilePr
   const [confirming, setConfirming] = useState("");
   const [filterText, setFilterText] = useState("");
   const [filterResult, setFilterResult] = useState<FilterPreviewResult | null>(null);
+  const [imLabel, setImLabel] = useState("");
+  const [imText, setImText] = useState("");
+  const [imConsent, setImConsent] = useState(false);
+  const [imDraft, setImDraft] = useState<StyleImitationDraft | null>(null);
+  const [imMeta, setImMeta] = useState("");
+  const [imExtracting, setImExtracting] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -81,6 +90,36 @@ export function StyleProfileWorkspace({ project, api, readOnly }: StyleProfilePr
     void runWrite(() => api.updateStyleTargets(project.projectId, patch));
   };
 
+  const extractImitation = async () => {
+    if (readOnly || imExtracting || busy) return;
+    if (!imLabel.trim() || !imText.trim()) { setError("请填写参考文风名称与参考文本。"); return; }
+    if (!imConsent) { setError("请确认发送参考文本用于文风分析。"); return; }
+    setImExtracting(true); setError("");
+    try {
+      const result = await api.extractStyleImitation(project.projectId, {
+        label: imLabel.trim(), text: imText.trim(), consentSendContext: true,
+      });
+      setImDraft(result.draft);
+      setImMeta(`${result.model} · ${result.totalTokens} token · 约 ¥${result.estimatedCostCny.toFixed(4)}`);
+    } catch (err) {
+      setError(messageOf(err, "参考文风提取失败，请检查模型配置后重试。"));
+    } finally {
+      setImExtracting(false);
+    }
+  };
+
+  const saveImitation = () => {
+    if (!imDraft) return;
+    void runWrite(
+      () => api.saveStyleImitation(project.projectId, imDraft),
+      () => { setImDraft(null); setImMeta(""); setImLabel(""); setImText(""); setImConsent(false); },
+    );
+  };
+
+  const removeImitation = (id: string) => {
+    void runWrite(() => api.deleteStyleImitation(project.projectId, id), () => setConfirming(""));
+  };
+
   const preview = async () => {
     if (!filterText.trim()) { setError("请输入待过滤文本。"); return; }
     setBusy(true); setError("");
@@ -95,6 +134,7 @@ export function StyleProfileWorkspace({ project, api, readOnly }: StyleProfilePr
 
   const samples = view ? Object.values(view.document.samples).sort(byCreated) : [];
   const banned = view ? Object.values(view.document.banned).sort(byCreated) : [];
+  const imitations = view ? Object.values(view.document.imitations ?? {}).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
 
   return <section className="s1-section"><h4>风格档案</h4>
     <p className="s1-hint">本地确定性统计，不调用模型、不改动正文。样本与禁用词供后续草稿生成引用。</p>
@@ -113,6 +153,13 @@ export function StyleProfileWorkspace({ project, api, readOnly }: StyleProfilePr
         label={sampleLabel} text={sampleText} confirming={confirming}
         onLabel={setSampleLabel} onText={setSampleText} onAdd={addSample}
         onConfirm={setConfirming} onRemove={(id) => removeItem("sample", id)} />
+      <ImitationPanel items={imitations} presets={view.presets ?? []} readOnly={readOnly}
+        busy={busy || imExtracting} extracting={imExtracting} confirming={confirming}
+        label={imLabel} text={imText} consent={imConsent} draft={imDraft} meta={imMeta}
+        onLabel={setImLabel} onText={setImText} onConsent={setImConsent}
+        onExtract={() => void extractImitation()} onSave={saveImitation}
+        onDiscard={() => { setImDraft(null); setImMeta(""); }}
+        onConfirm={setConfirming} onRemove={removeImitation} />
       <FilterPanel text={filterText} result={filterResult} busy={busy}
         onText={setFilterText} onPreview={() => void preview()} />
     </>}
@@ -221,6 +268,73 @@ function SamplePanel({ items, readOnly, busy, label, text, confirming, onLabel, 
         </div>
       </li>;
     })}</ul>}
+  </div>;
+}
+
+/** P2-7: extract reusable style features from reference text (never stores the source text). */
+function ImitationPanel({
+  items, presets, readOnly, busy, extracting, confirming, label, text, consent, draft, meta,
+  onLabel, onText, onConsent, onExtract, onSave, onDiscard, onConfirm, onRemove,
+}: {
+  items: StyleImitationProfile[]; presets: StylePreset[]; readOnly: boolean;
+  busy: boolean; extracting: boolean; confirming: string;
+  label: string; text: string; consent: boolean; draft: StyleImitationDraft | null; meta: string;
+  onLabel: (v: string) => void; onText: (v: string) => void; onConsent: (v: boolean) => void;
+  onExtract: () => void; onSave: () => void; onDiscard: () => void;
+  onConfirm: (v: string) => void; onRemove: (id: string) => void;
+}) {
+  const disabled = readOnly || busy;
+  return <div className="s1-style-block s1-style-imitation">
+    <h5>参考文风提取 <em>{items.length} 份</em></h5>
+    <p className="s1-hint">
+      粘贴一段想借鉴笔法的参考文本，交给模型提炼叙述、句式、用词、对白等风格特征。
+      只保存提炼出的风格特征，不保存参考原文、不摘抄原句、不指向现实作家；保存后可在「选区改写 → 文风转换」中选用。
+    </p>
+    {presets.length > 0 && <p className="s1-hint">内置文风预设：{presets.map((item) => item.label).join("、")}（无需提取即可直接使用）。</p>}
+    <div className="s1-style-inline">
+      <input aria-label="参考文风名称" placeholder="名称，如「冷峻短句」" maxLength={60}
+        value={label} disabled={disabled} onChange={(e) => onLabel(e.target.value)} />
+    </div>
+    <textarea aria-label="参考文本" placeholder="粘贴参考文本（建议 300–3000 字，仅用于本次分析）" maxLength={12000}
+      value={text} disabled={disabled} onChange={(e) => onText(e.target.value)} />
+    <label className="s1-consent">
+      <input type="checkbox" checked={consent} disabled={disabled} aria-label="确认发送参考文本用于文风分析"
+        onChange={(e) => onConsent(e.target.checked)} />
+      我确认把上述参考文本发送给已配置的模型做文风提炼
+    </label>
+    <div className="s1-actions">
+      <button type="button" className="secondary-button"
+        disabled={disabled || !label.trim() || !text.trim() || !consent}
+        onClick={onExtract}>{extracting ? "提炼中…" : "提取文风"}</button>
+    </div>
+    {draft && <div className="s1-result" aria-label="参考文风草稿">
+      <h5>文风草稿（尚未保存）{meta && <em> · {meta}</em>}</h5>
+      <p><strong>概括：</strong>{draft.summary}</p>
+      <p><strong>叙述视角：</strong>{draft.narrative}</p>
+      <p><strong>句式节奏：</strong>{draft.sentences}</p>
+      <p><strong>用词偏好：</strong>{draft.diction}</p>
+      <p><strong>对白风格：</strong>{draft.dialogue}</p>
+      <p><strong>氛围与意象：</strong>{draft.atmosphere}</p>
+      {draft.techniques.length > 0 && <p><strong>可借鉴手法：</strong>{draft.techniques.join("；")}</p>}
+      {draft.avoid.length > 0 && <p><strong>避免：</strong>{draft.avoid.join("；")}</p>}
+      <div className="s1-actions">
+        <button type="button" className="primary-button" disabled={disabled} onClick={onSave}>保存到风格档案</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={onDiscard}>放弃草稿</button>
+      </div>
+    </div>}
+    {items.length === 0 ? <p className="s1-empty">尚未保存参考文风。</p>
+      : <ul className="s1-style-list s1-style-imitation-list">{items.map((item) => {
+        const key = `imitation:${item.imitationId}`;
+        return <li key={item.imitationId}>
+          <span><strong>{item.label}</strong>{item.summary && <em> · {item.summary}</em>}</span>
+          {confirming === key
+            ? <span className="s1-style-imitation-confirm">
+                <button type="button" className="danger-button" disabled={busy} onClick={() => onRemove(item.imitationId)}>确认删除</button>
+                <button type="button" className="link-button" onClick={() => onConfirm("")}>取消</button>
+              </span>
+            : <button type="button" className="link-button" disabled={disabled} onClick={() => onConfirm(key)}>删除</button>}
+        </li>;
+      })}</ul>}
   </div>;
 }
 

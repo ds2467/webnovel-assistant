@@ -15,9 +15,17 @@ const OP_LABEL: Record<CostLedgerOperation, string> = {
   review: "审查",
   outline: "细纲",
   deflavor: "去味",
+  rewrite: "选区改写",
+  book_meta: "书名/简介",
+  emergence: "世界涌现",
+  creative: "创意工具箱",
+  book_analysis: "拆书",
 };
 
-const OP_ORDER: CostLedgerOperation[] = ["draft", "continue", "review", "outline", "deflavor"];
+const OP_ORDER: CostLedgerOperation[] = [
+  "draft", "continue", "review", "outline", "deflavor", "rewrite", "book_meta", "emergence",
+  "creative", "book_analysis",
+];
 
 /**
  * 2.0 A15 persistent cost ledger summary shown inside the shared model settings

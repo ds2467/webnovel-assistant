@@ -101,6 +101,37 @@ it("test_创建备份_显示上次成功时间并验证独立故障域", async (
   expect(onBackupCreated).toHaveBeenCalledTimes(1);
 });
 
+it("test_保存自动备份设置_签发目录授权并提交设置", async () => {
+  const onBackupCreated = vi.fn();
+  const updateBackupSettings = vi.fn().mockResolvedValue({
+    lastSuccessAt: null, lastBackupId: null, lastKind: null, lastTarget: null,
+    targets: [], faultDomain: null, independentFaultDomain: false, rpoVerified: false,
+    autoEnabled: true, autoDir: "/auto", autoKeep: 3, lastAutoDate: null, lastAutoError: "",
+  });
+  const api = fakeApi({ updateBackupSettings });
+  render(<BackupDialog open project={project} api={api}
+    selectDirectory={vi.fn().mockResolvedValue("/auto")}
+    prepareBackup={vi.fn().mockResolvedValue(true)}
+    onBackupCreated={onBackupCreated} onClose={() => {}} />);
+
+  const toggle = await screen.findByLabelText("每日首次打开自动备份");
+  expect(toggle).not.toBeChecked();
+  await userEvent.click(toggle);
+  await userEvent.click(screen.getByText("点击选择自动备份存放目录…"));
+  await waitFor(() => expect(screen.getByText("/auto")).toBeInTheDocument());
+  expect(screen.getByText(/实际保存位置/)).toHaveTextContent("/auto/拾墨自动备份");
+  await userEvent.clear(screen.getByLabelText("自动备份保留份数"));
+  await userEvent.type(screen.getByLabelText("自动备份保留份数"), "3");
+  await userEvent.click(screen.getByRole("button", { name: "保存自动备份设置" }));
+
+  await waitFor(() => expect(api.issueGrant).toHaveBeenCalledWith("project-1", "backup", "/auto"));
+  await waitFor(() => expect(updateBackupSettings).toHaveBeenCalledWith("project-1", {
+    autoEnabled: true, autoDir: "/auto", autoKeep: 3, oneTimeGrant: "grant-token",
+  }));
+  expect(screen.getByText(/已开启：每天首次打开时自动备份/)).toBeInTheDocument();
+  expect(onBackupCreated).toHaveBeenCalled();
+});
+
 it("test_创建备份_保存失败时阻断授权与写入", async () => {
   const api = fakeApi();
   mount(api, vi.fn().mockResolvedValue("/bk"), vi.fn().mockResolvedValue(false));

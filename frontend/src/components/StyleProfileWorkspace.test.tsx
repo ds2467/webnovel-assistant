@@ -114,3 +114,40 @@ it("test_只读模式_写按钮全部禁用", async () => {
   expect(screen.getByRole("button", { name: "加入样本" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "保存目标" })).toBeDisabled();
 });
+
+it("test_参考文风_确认后提取草稿再保存并显示在列表", async () => {
+  const draft = {
+    label: "冷峻短句", summary: "短句克制", narrative: "第三人称", sentences: "短句为主",
+    diction: "冷硬", dialogue: "少对白", atmosphere: "雨夜", techniques: ["留白"], avoid: ["煽情"],
+    sourceHash: "b".repeat(64),
+  };
+  const saved: StyleProfileView = {
+    ...emptyView,
+    document: {
+      ...emptyView.document,
+      imitations: {
+        "si-1": { ...draft, imitationId: "si-1", createdAt: "2026-12-19T00:00:00Z" },
+      },
+    },
+  };
+  const extractStyleImitation = vi.fn().mockResolvedValue({
+    draft, latencyMs: 10, model: "deepseek-chat", totalTokens: 80, estimatedCostCny: 0.001, note: "",
+  });
+  const saveStyleImitation = vi.fn().mockResolvedValue(saved);
+  const api = fakeApi(emptyView, { extractStyleImitation, saveStyleImitation });
+  mount(api);
+  await waitFor(() => expect(screen.getByLabelText("参考文风名称")).toBeInTheDocument());
+  await userEvent.type(screen.getByLabelText("参考文风名称"), "冷峻短句");
+  await userEvent.type(screen.getByLabelText("参考文本"), "雨下了一夜。他没有回头。");
+  expect(screen.getByRole("button", { name: "提取文风" })).toBeDisabled();
+  await userEvent.click(screen.getByLabelText("确认发送参考文本用于文风分析"));
+  await userEvent.click(screen.getByRole("button", { name: "提取文风" }));
+  expect(extractStyleImitation).toHaveBeenCalledWith("project-1", {
+    label: "冷峻短句", text: "雨下了一夜。他没有回头。", consentSendContext: true,
+  });
+  await screen.findByLabelText("参考文风草稿");
+  await userEvent.click(screen.getByRole("button", { name: "保存到风格档案" }));
+  expect(saveStyleImitation).toHaveBeenCalledWith("project-1", draft);
+  await waitFor(() => expect(screen.queryByLabelText("参考文风草稿")).not.toBeInTheDocument());
+  expect(screen.getByText("冷峻短句")).toBeInTheDocument();
+});

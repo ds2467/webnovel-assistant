@@ -120,6 +120,33 @@ it("test_清空章节后导出_提示至少选择一个章节", async () => {
   expect(screen.getByText("请至少选择一个章节。")).toBeInTheDocument();
 });
 
+it("test_导出DOCX并附带大纲与设定_传递扩展参数", async () => {
+  const exportChapters = vi.fn().mockResolvedValue({
+    path: "/out/雾都余烬.docx", fileHash: "a".repeat(64), wordCount: 5, chapterIds: ["c-1"],
+  });
+  const api = fakeApi({ exportChapters });
+  mount(api, vi.fn().mockResolvedValue("/out"));
+
+  await userEvent.click(screen.getByRole("radio", { name: "Word DOCX" }));
+  expect(screen.getByLabelText("文件名")).toHaveValue("雾都余烬.docx");
+  await userEvent.click(screen.getByLabelText("附带作品大纲"));
+  await userEvent.click(screen.getByLabelText("附带作品设定"));
+  await userEvent.click(screen.getByText("点击选择导出目录…"));
+  await userEvent.click(screen.getByRole("button", { name: "导出" }));
+
+  await waitFor(() => expect(exportChapters).toHaveBeenCalledWith(
+    "project-1", ["c-1"], "/out/雾都余烬.docx", "grant-token", "docx", undefined,
+    { includeOutline: true, includeSettings: true },
+  ));
+});
+
+it("test_切换EPUB格式_文件名后缀自动替换", async () => {
+  const api = fakeApi();
+  mount(api, vi.fn().mockResolvedValue("/out"));
+  await userEvent.click(screen.getByRole("radio", { name: "EPUB 电子书" }));
+  expect(screen.getByLabelText("文件名")).toHaveValue("雾都余烬.epub");
+});
+
 it("test_文件名缺后缀_自动补全所选格式后缀", async () => {
   const api = fakeApi();
   mount(api, vi.fn().mockResolvedValue("/out"));

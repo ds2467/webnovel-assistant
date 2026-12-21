@@ -22,6 +22,8 @@ from app.models import (
 )
 from app.use_cases.candidates import CandidateService
 from app.use_cases.draft import gather_context
+from app.use_cases.execution import IdempotentExecutor, request_fingerprint
+from app.use_cases.reference import reference_kwargs
 from app.use_cases.style_profile import StyleProfileService
 
 
@@ -41,6 +43,7 @@ class ContinueService:
         self._gateway = gateway
         self._candidates = candidates
         self._styles = styles
+        self._executor = IdempotentExecutor()
 
     def preview(self, context: ProjectContext, chapter_id: str, tail_chars: int = 1200) -> ContextPreview:
         """Show exactly what would be sent, including the manuscript tail."""
@@ -54,6 +57,7 @@ class ContinueService:
             samples=list(view.document.samples.values()),
             parameters=view.parameters,
             manuscript_excerpt=tail,
+            **reference_kwargs(context.root),
         )
 
     def generate(
@@ -62,11 +66,30 @@ class ContinueService:
         payload: ContinueGenerateRequest,
         key: str,
     ) -> ContinueGenerateResult:
-        """Generate a continuation candidate; the manuscript stays untouched."""
+        """Generate a continuation candidate; the manuscript stays untouched.
+
+        The whole paid flow (gateway call, ledger write, candidate creation) is
+        idempotent on the request key: an exact retry returns the first result
+        without calling the model again.
+        """
 
         if not payload.consentSendContext:
             raise BusinessRuleError("需确认发送本次上下文后才能生成续写草稿")
+        fingerprint = request_fingerprint(
+            "continue-generate",
+            {"chapterId": payload.chapterId, "payload": payload.model_dump(mode="json")},
+        )
+        return self._executor.execute(
+            context.project_id, "continue-generate", key, fingerprint,
+            lambda: self._generate(context, payload, key),
+        )
 
+    def _generate(
+        self,
+        context: ProjectContext,
+        payload: ContinueGenerateRequest,
+        key: str,
+    ) -> ContinueGenerateResult:
         record, card, names, chars, summaries, view = gather_context(
             context, payload.chapterId, self._styles
         )
@@ -78,6 +101,7 @@ class ContinueService:
             samples=list(view.document.samples.values()),
             parameters=view.parameters,
             manuscript_excerpt=tail,
+            **reference_kwargs(context.root),
         )
         if not preview.blocks:
             raise BusinessRuleError("上下文为空，请先补充本章大纲或设定")
@@ -105,6 +129,7 @@ class ContinueService:
             payload.chapterId,
             CandidateCreateRequest(text=response.text, title=title, source="ai"),
             key,
+            truncated=response.truncated,
         )
 
         tail_sent = len(tail) if any(b.key == "manuscript_tail" for b in preview.blocks) else 0
@@ -113,6 +138,10 @@ class ContinueService:
             notes.append("采纳时选「追加到末尾」即可把续写接在正文结尾；采纳前正文不变。")
         else:
             notes.append("未携带正文节选，本次按章卡与设定续写；采纳时请核对衔接位置。")
+        if response.truncated:
+            notes.append(
+                "模型输出达到长度上限，本次续写可能不完整；已标记为「可能被截断」，采纳时只能追加到末尾，请核对结尾后再使用。"
+            )
 
         return ContinueGenerateResult(
             candidateId=candidate_view.candidate.candidate_id,
@@ -130,4 +159,5 @@ class ContinueService:
             readinessLevel=view.readiness.level,
             note=" ".join(note for note in notes if note),
             tailCharsSent=tail_sent,
+            truncated=response.truncated,
         )

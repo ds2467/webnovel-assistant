@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { RAIL_WIDTH_PREFIX, readPreference, writePreference } from "./lib/preferences";
 
 /**
  * 右栏助手槽的六个并存工作面：查（检索）、续写、审查、细纲、去味、AI 助手（候选草稿）。
@@ -10,21 +11,17 @@ const TAB_ORDER: readonly RailTab[] = ["materials", "continue", "review", "outli
 const MIN_WIDTH = 220;
 const MAX_WIDTH = 560;
 const DEFAULT_WIDTH = 292;
-const STORAGE_PREFIX = "shimo.railWidth.";
+const STORAGE_PREFIX = RAIL_WIDTH_PREFIX;
 
 function clamp(width: number): number {
   return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(width)));
 }
 
 function readStored(tab: RailTab): number {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_PREFIX + tab);
-    if (raw === null) return DEFAULT_WIDTH;
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) ? clamp(parsed) : DEFAULT_WIDTH;
-  } catch {
-    return DEFAULT_WIDTH;
-  }
+  const raw = readPreference(STORAGE_PREFIX + tab);
+  if (raw === null) return DEFAULT_WIDTH;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? clamp(parsed) : DEFAULT_WIDTH;
 }
 
 function initialWidths(): Record<RailTab, number> {
@@ -61,11 +58,7 @@ export function useAssistantRail(available: readonly RailTab[]) {
   }, []);
 
   const persist = useCallback((tab: RailTab) => {
-    try {
-      window.localStorage.setItem(STORAGE_PREFIX + tab, String(widths[tab]));
-    } catch {
-      // 隐私模式下写入可能失败；记忆丢失不影响拖拽本身。
-    }
+    writePreference(STORAGE_PREFIX + tab, String(widths[tab]));
   }, [widths]);
 
   return {

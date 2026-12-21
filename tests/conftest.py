@@ -12,7 +12,11 @@ CSRF_TOKEN = "test-csrf-token"
 
 @pytest.fixture()
 def client(tmp_path: Path):
-    app = create_app(startup_token=STARTUP_TOKEN, csrf_token=CSRF_TOKEN)
+    app = create_app(
+        startup_token=STARTUP_TOKEN,
+        csrf_token=CSRF_TOKEN,
+        app_data_dir=tmp_path / "app-data",
+    )
     with TestClient(app, base_url="http://127.0.0.1") as test_client:
         yield test_client
 

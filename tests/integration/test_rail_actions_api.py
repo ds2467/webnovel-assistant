@@ -132,14 +132,15 @@ def test_outline_preview_is_body_free_and_generate_writes_nothing(
 
     no_consent = client.post(
         f"/api/v1/projects/{pid}/outline-ai/generate",
-        headers=headers, json={"chapterId": chapter["id"], "sceneCount": 2},
+        headers={**headers, "Idempotency-Key": "outline-no-consent"},
+        json={"chapterId": chapter["id"], "sceneCount": 2},
     )
     assert no_consent.status_code == 422, no_consent.text
     assert captured == []
 
     resp = client.post(
         f"/api/v1/projects/{pid}/outline-ai/generate",
-        headers=headers,
+        headers={**headers, "Idempotency-Key": "outline-generate-1"},
         json={"chapterId": chapter["id"], "sceneCount": 2, "instruction": "先抑后扬",
               "consentSendContext": True},
     )
@@ -164,6 +165,24 @@ def test_outline_preview_is_body_free_and_generate_writes_nothing(
     assert secret_body in body_after
 
 
+def test_outline_generate_is_idempotent(
+    client: TestClient, auth_headers, tmp_path: Path
+):
+    captured: list = []
+    configure(client, tmp_path, OUTLINE_JSON, captured)
+    project, headers = open_project(client, auth_headers, tmp_path / "细纲幂等")
+    pid = project["projectId"]
+    chapter = create_chapter(client, headers, pid, "ch-outline-idem")
+    req_headers = {**headers, "Idempotency-Key": "outline-idem-key"}
+    body = {"chapterId": chapter["id"], "sceneCount": 2, "consentSendContext": True}
+
+    first = client.post(f"/api/v1/projects/{pid}/outline-ai/generate", headers=req_headers, json=body)
+    second = client.post(f"/api/v1/projects/{pid}/outline-ai/generate", headers=req_headers, json=body)
+    assert first.status_code == 200 and second.status_code == 200
+    assert len(captured) == 1
+    assert first.json()["data"]["scenes"] == second.json()["data"]["scenes"]
+
+
 def test_outline_malformed_output_is_typed_error(client: TestClient, auth_headers, tmp_path: Path):
     configure(client, tmp_path, "这不是结构化细纲")
     project, headers = open_project(client, auth_headers, tmp_path / "作品细纲坏输出")
@@ -171,7 +190,8 @@ def test_outline_malformed_output_is_typed_error(client: TestClient, auth_header
     chapter = create_chapter(client, headers, pid, "ch-outline-bad")
     resp = client.post(
         f"/api/v1/projects/{pid}/outline-ai/generate",
-        headers=headers, json={"chapterId": chapter["id"], "consentSendContext": True},
+        headers={**headers, "Idempotency-Key": "outline-bad-output"},
+        json={"chapterId": chapter["id"], "consentSendContext": True},
     )
     assert resp.status_code == 502, resp.text
     assert resp.json()["code"] == "E_LLM_BAD_RESPONSE"
@@ -279,7 +299,8 @@ def test_cost_ledger_persists_and_covers_outline_deflavor_failures(
     # Outline call (outline) — advisory only.
     ok = client.post(
         f"/api/v1/projects/{pid}/outline-ai/generate",
-        headers=headers, json={"chapterId": chapter["id"], "consentSendContext": True},
+        headers={**headers, "Idempotency-Key": "ledger-outline"},
+        json={"chapterId": chapter["id"], "consentSendContext": True},
     )
     assert ok.status_code == 200, ok.text
 
@@ -322,7 +343,8 @@ def test_cost_ledger_persists_and_covers_outline_deflavor_failures(
     )
     failed = client.post(
         f"/api/v1/projects/{pid}/outline-ai/generate",
-        headers=headers, json={"chapterId": chapter["id"], "consentSendContext": True},
+        headers={**headers, "Idempotency-Key": "ledger-outline-auth-fail"},
+        json={"chapterId": chapter["id"], "consentSendContext": True},
     )
     assert failed.status_code == 502 and failed.json()["code"] == "E_LLM_AUTH"
     after = client.get(f"/api/v1/projects/{pid}/cost-ledger", headers=headers).json()["data"]

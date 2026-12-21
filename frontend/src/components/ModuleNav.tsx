@@ -1,30 +1,27 @@
 import { useState } from "react";
+import { NAV_COLLAPSED_KEY, readPreference, writePreference } from "../lib/preferences";
 import { Icon, type IconName } from "./Icon";
 
-/** 工作室四个功能分层：作品（作品与草稿 / TXT 导入）、创意、提示词、知识卡。 */
-export type StudioModule = "works" | "ideas" | "prompts" | "cards";
+/** 工作室功能分层：作品、创意、拆书（app 级只读参考）、提示词、知识卡。 */
+export type StudioModule = "works" | "ideas" | "analysis" | "prompts" | "cards";
 
 export const STUDIO_MODULES: readonly {
   key: StudioModule; label: string; icon: IconName; hint: string;
 }[] = [
   { key: "works", label: "作品", icon: "book", hint: "管理作品与草稿 · 导入 TXT" },
-  { key: "ideas", label: "创意", icon: "bulb", hint: "大纲 · 细纲 · 脑洞 · 圣经" },
+  { key: "ideas", label: "创意", icon: "bulb", hint: "大纲 · 细纲 · 开篇 · 脑洞 · 起名" },
+  { key: "analysis", label: "拆书", icon: "analysis", hint: "导入参考 TXT · AI 拆解报告" },
   { key: "prompts", label: "提示词", icon: "spark", hint: "我自己总结的提示词" },
   { key: "cards", label: "知识卡", icon: "cards", hint: "写作技巧小知识库" },
 ];
 
 /** 用户手动选择过的折叠状态；未选择时小屏（≤1100px）默认收起。 */
-const NAV_COLLAPSED_KEY = "shimo.nav.collapsed";
 const NARROW_QUERY = "(max-width: 1100px)";
 
 function readInitialCollapsed(): boolean {
-  try {
-    const stored = window.localStorage.getItem(NAV_COLLAPSED_KEY);
-    if (stored === "1") return true;
-    if (stored === "0") return false;
-  } catch {
-    // 本机存储不可用时退回按屏宽默认。
-  }
+  const stored = readPreference(NAV_COLLAPSED_KEY);
+  if (stored === "1") return true;
+  if (stored === "0") return false;
   return typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches;
 }
 
@@ -40,11 +37,7 @@ export function ModuleNav({ active, onChange }: ModuleNavProps) {
   const toggle = () => {
     const next = !collapsed;
     setCollapsed(next);
-    try {
-      window.localStorage.setItem(NAV_COLLAPSED_KEY, next ? "1" : "0");
-    } catch {
-      // 存不下只影响下次启动的默认值，本次折叠仍然生效。
-    }
+    writePreference(NAV_COLLAPSED_KEY, next ? "1" : "0");
   };
 
   const toggleLabel = collapsed ? "展开侧边栏" : "收起侧边栏";

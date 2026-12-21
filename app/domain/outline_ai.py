@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 
-from app.domain.context import estimate_tokens
+from app.domain.context import estimate_tokens, reference_blocks
 from app.models import (
     OUTLINE_SCENE_MAX_BEATS,
     ChapterCard,
@@ -26,7 +26,7 @@ from app.models import (
 MAX_SETTINGS_CHARS = 1800
 MAX_SUMMARIES_CHARS = 1000
 MAX_CARD_NOTES_CHARS = 1200
-MAX_TOTAL_CHARS = 6000
+MAX_TOTAL_CHARS = 9000
 MAX_FIELD_CHARS = 300
 MAX_BEAT_CHARS = 120
 MAX_SCENES = 8
@@ -63,6 +63,9 @@ def assemble_outline_context(
     settings: list[SettingEntry],
     character_names: list[str],
     recent_summaries: list[str],
+    memo: str = "",
+    character_library: str = "",
+    glossary: str = "",
 ) -> ContextPreview:
     """Build the bounded outline-planning snapshot (no chapter body)."""
 
@@ -111,6 +114,9 @@ def assemble_outline_context(
             key="settings", label="相关设定",
             text=_clip("\n".join(lines), MAX_SETTINGS_CHARS), chars=0,
         ))
+    blocks.extend(reference_blocks(
+        memo=memo, character_library=character_library, glossary=glossary, limit=1000,
+    ))
     if recent_summaries:
         blocks.append(ContextBlock(
             key="summaries", label="前文摘要",

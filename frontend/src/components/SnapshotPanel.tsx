@@ -8,15 +8,24 @@ interface SnapshotPanelProps {
   error?: string;
   rollbackDisabled: boolean;
   readOnly?: boolean;
+  /** Optional controlled open state (used when opening from the collapsed rail). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onCreate: (reason: string) => void;
   onRollback: (snapshotId: string) => void;
 }
 
 /** Collapsible snapshot manager: create, list, and roll back with confirmation. */
 export function SnapshotPanel({
-  snapshots, loading, error, rollbackDisabled, readOnly = false, onCreate, onRollback,
+  snapshots, loading, error, rollbackDisabled, readOnly = false,
+  open: controlledOpen, onOpenChange, onCreate, onRollback,
 }: SnapshotPanelProps) {
-  const [open, setOpen] = useState(false);
+  const [innerOpen, setInnerOpen] = useState(false);
+  const open = controlledOpen ?? innerOpen;
+  const setOpen = (next: boolean) => {
+    if (onOpenChange) onOpenChange(next);
+    else setInnerOpen(next);
+  };
   const [reason, setReason] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 

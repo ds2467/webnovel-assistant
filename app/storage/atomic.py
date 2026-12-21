@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 from typing import Callable
+from uuid import uuid4
 
 from app.domain.text import file_hash, hash_bytes, normalize_text
 from app.models import ConflictError, FileState
@@ -115,3 +116,27 @@ def _fsync_directory(directory: Path) -> None:
     except OSError:
         if os.name != "nt":
             raise
+
+
+def atomic_write_text(path: Path, content: str, error_message: str) -> None:
+    """Write UTF-8 text via a unique sibling temp file and atomic replace.
+
+    Unique temp names keep two concurrent writers from clobbering each other's
+    staging file; failed attempts clean up after themselves.
+    """
+
+    temp: Path | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
+        temp.write_text(content, "utf-8")
+        os.replace(temp, path)
+        temp = None
+    except OSError as exc:
+        raise ConflictError(error_message) from exc
+    finally:
+        if temp is not None:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass

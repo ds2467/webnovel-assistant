@@ -87,6 +87,32 @@ def test_no_key_raises_business_error(tmp_path):
         gw.generate(LLMRequest(messages=[{"role": "user", "content": "x"}]))
 
 
+def test_finish_reason_length_marks_response_truncated(tmp_path):
+    payload = json.dumps({
+        "choices": [{"message": {"content": "半句话"}, "finish_reason": "length"}],
+        "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+    })
+    gw, _ = make_gateway(tmp_path, [(200, payload)])
+    resp = gw.generate(LLMRequest(messages=[{"role": "user", "content": "续写"}]))
+    assert resp.truncated is True
+    assert resp.finish_reason == "length"
+
+
+def test_missing_or_stop_finish_reason_is_not_truncated(tmp_path):
+    gw, _ = make_gateway(tmp_path, [(200, ok_payload())])
+    resp = gw.generate(LLMRequest(messages=[{"role": "user", "content": "续写"}]))
+    assert resp.truncated is False
+    assert resp.finish_reason == ""
+
+    stopped = json.dumps({
+        "choices": [{"message": {"content": "完整一句。"}, "finish_reason": "stop"}],
+    })
+    gw2, _ = make_gateway(tmp_path, [(200, stopped)])
+    resp2 = gw2.generate(LLMRequest(messages=[{"role": "user", "content": "续写"}]))
+    assert resp2.truncated is False
+    assert resp2.finish_reason == "stop"
+
+
 def test_estimate_tokens_cjk():
     assert estimate_tokens("你好世界") == 4
     assert estimate_tokens("hello world") >= 1

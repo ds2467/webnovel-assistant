@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { toolLabel } from "../scope";
 import type { RailTab } from "../useAssistantRail";
 
@@ -9,6 +9,8 @@ interface AssistantActionBarProps {
   /** 右栏是否展开；收起时所有药丸都不显示选中态。 */
   open: boolean;
   onSelect: (tab: RailTab) => void;
+  /** 右侧附加入口（如「更多功能」下拉框），与 AI 助手按钮排在同一条上。 */
+  menu?: ReactNode;
 }
 
 /**
@@ -16,7 +18,7 @@ interface AssistantActionBarProps {
  * 按写作软件的习惯排在正文标题上方。药丸只做入口——点击即在右栏助手槽
  * 展开对应工作面，打字时不弹窗、不遮正文。
  */
-export function AssistantActionBar({ tabs, active, open, onSelect }: AssistantActionBarProps) {
+export function AssistantActionBar({ tabs, active, open, onSelect, menu }: AssistantActionBarProps) {
   const listRef = useRef<HTMLDivElement>(null);
   if (tabs.length === 0) return null;
 
@@ -47,6 +49,7 @@ export function AssistantActionBar({ tabs, active, open, onSelect }: AssistantAc
           );
         })}
       </div>
+      {menu}
     </div>
   );
 }

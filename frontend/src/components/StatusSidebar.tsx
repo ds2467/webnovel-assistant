@@ -1,43 +1,19 @@
-import { useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
-import { DIALOG_TOOLS, DIALOG_VISIBLE, RAIL_TOOLS, RELEASE_SCOPE, toolLabel } from "../scope";
+import { RAIL_TOOLS, toolLabel } from "../scope";
 import type { RailTab } from "../useAssistantRail";
-import type { BackupStatus, CandidateMode, CandidateView, ChapterMetadata, Project, Snapshot } from "../types";
-import { CandidatePanel } from "./CandidatePanel";
+import type { ChapterMetadata, Project } from "../types";
 import { ContinueWorkspace } from "./ContinueWorkspace";
 import { DeflavorWorkspace } from "./DeflavorWorkspace";
 import { DraftWorkspace } from "./DraftWorkspace";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 import { MaterialWorkspace } from "./MaterialWorkspace";
 import { OutlineWorkspace } from "./OutlineWorkspace";
 import { ReviewWorkspace } from "./ReviewWorkspace";
-import { SnapshotPanel } from "./SnapshotPanel";
 
 interface StatusSidebarProps {
   status: SaveStatus;
-  recoveryCount: number;
-  /** Chapters across the project that still hold recovery candidates. */
-  recoveryChapters: number;
-  recoveryBody: string;
   message: string;
-  snapshots: Snapshot[];
-  snapshotLoading: boolean;
-  snapshotError?: string;
-  rollbackDisabled: boolean;
-  /** A9 candidate inbox for the open chapter. */
-  chapterId: string;
-  chapterBody: string;
-  candidates: CandidateView[];
-  candidateLoading: boolean;
-  candidateError?: string;
-  candidateBusy: boolean;
-  candidateAdoptDisabled: boolean;
-  candidateBaselineFor?: (candidateId: string) => string | null;
-  onCreateCandidate: (title: string, text: string) => Promise<boolean>;
-  onAdoptCandidate: (candidateId: string, mode: CandidateMode) => void;
-  onDismissCandidate: (candidateId: string) => void;
-  onRollbackCandidate: (candidateId: string) => void;
   readOnly?: boolean;
   /** Server-reported reason codes that keep the project read-only. */
   readOnlyReasons?: string[];
@@ -51,19 +27,9 @@ interface StatusSidebarProps {
   railTab?: RailTab;
   railDragging?: boolean;
   onRailResizeStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
-  backupStatus?: BackupStatus | null;
   onClose: () => void;
   onRetry: () => void;
-  onAdoptRecovery: () => void;
   onDisposeRecovery?: () => void;
-  onCreateSnapshot: (reason: string) => void;
-  onRollbackSnapshot: (snapshotId: string) => void;
-  onOpenExport: () => void;
-  onOpenBackup?: () => void;
-  onOpenArchive?: () => void;
-  onOpenBible?: () => void;
-  onOpenOutline?: () => void;
-  onOpenTools?: () => void;
 }
 
 const statusText: Record<SaveStatus, string> = {
@@ -162,51 +128,6 @@ export function StatusSidebar(props: StatusSidebarProps) {
           <div className="recovery-indicator"><span className={warning ? "bg-accent" : "bg-[#6e8973]"} />
             {warning ? "自动写入保护已启用" : "恢复日志与 Markdown 存储正常"}</div>
         </section>
-        <section className="border-t border-line px-5 py-5">
-          <p className="section-kicker">版本与书库</p>
-          <div className="mt-2 space-y-2">
-            {RELEASE_SCOPE.bible && props.onOpenBible && (
-              <ActiveAction icon="book" label="作品设定" detail="圣经单源" onClick={props.onOpenBible} />
-            )}
-            {RELEASE_SCOPE.outline && props.onOpenOutline && (
-              <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={props.onOpenOutline} />
-            )}
-            {DIALOG_VISIBLE && props.onOpenTools && (
-              <ActiveAction icon="backup" label="数据与回看" detail={DIALOG_TOOLS.map(toolLabel).join(" · ")}
-                onClick={props.onOpenTools} />
-            )}
-            {props.chapterId && (
-              <CandidatePanel key={props.chapterId} candidates={props.candidates}
-                loading={props.candidateLoading} error={props.candidateError} busy={props.candidateBusy}
-                readOnly={!!props.readOnly} adoptDisabled={props.candidateAdoptDisabled}
-                rollbackDisabled={props.rollbackDisabled} chapterBody={props.chapterBody}
-                baselineFor={props.candidateBaselineFor} onCreate={props.onCreateCandidate}
-                onAdopt={props.onAdoptCandidate} onDismiss={props.onDismissCandidate}
-                onRollback={props.onRollbackCandidate} />
-            )}
-            {RELEASE_SCOPE.snapshots && (
-              <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
-                error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
-                readOnly={props.readOnly} onCreate={props.onCreateSnapshot} onRollback={props.onRollbackSnapshot} />
-            )}
-            <RecoveryAction enabled={props.status === "recovery"}
-              detail={props.recoveryCount ? `${props.recoveryCount} 个候选` : undefined}
-              elsewhere={Math.max(0, props.recoveryChapters - (props.status === "recovery" ? 1 : 0))}
-              recoveryBody={props.recoveryBody} onAdopt={props.onAdoptRecovery} />
-            {props.onOpenArchive && (
-              <ActiveAction icon="shield" label="冲突与留档" detail="副本 · 隔离区"
-                onClick={props.onOpenArchive} />
-            )}
-            <ActiveAction icon="export" label="导出作品" detail="整书 TXT" onClick={props.onOpenExport} />
-            {RELEASE_SCOPE.backups && (props.onOpenBackup
-              ? <ActiveAction icon="backup" label="备份与恢复"
-                  detail={props.backupStatus?.lastSuccessAt
-                    ? `上次 ${formatBackupTime(props.backupStatus.lastSuccessAt)}`
-                    : "全量备份"}
-                  onClick={props.onOpenBackup} />
-              : <FutureAction icon="backup" label="备份与恢复" />)}
-          </div>
-        </section>
         <div className="mt-auto px-5 pb-6">
           <div className="shortcut-note"><p><kbd>Ctrl</kbd><span>+</span><kbd>S</kbd><span>立即保存</span></p>
             <p>失焦保存 · 30 秒空闲自动保存</p></div>
@@ -214,52 +135,6 @@ export function StatusSidebar(props: StatusSidebarProps) {
       </div>
     </aside>
   );
-}
-
-function formatBackupTime(iso: string): string {
-  return new Intl.DateTimeFormat("zh-CN", {
-    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-  }).format(new Date(iso));
-}
-
-function FutureAction({ icon, label, detail }: { icon: IconName; label: string; detail?: string }) {
-  return <button type="button" disabled className="future-action" title="下一阶段开放">
-    <Icon name={icon} /><span>{label}{detail && <small>{detail}</small>}</span><em>下一阶段开放</em></button>;
-}
-
-/** An enabled future-style action that opens a workflow dialog. */
-function ActiveAction({ icon, label, detail, onClick }: {
-  icon: IconName; label: string; detail?: string; onClick: () => void;
-}) {
-  return <button type="button" className="future-action is-active" onClick={onClick}>
-    <Icon name={icon} /><span>{label}{detail && <small>{detail}</small>}</span><em>点击操作</em></button>;
-}
-
-/** Offer recovery adoption only when a candidate exists, with explicit confirmation. */
-function RecoveryAction({
-  enabled, detail, elsewhere, recoveryBody, onAdopt,
-}: {
-  enabled: boolean; detail?: string; elsewhere: number; recoveryBody: string; onAdopt: () => void;
-}) {
-  const [confirming, setConfirming] = useState(false);
-  if (!enabled) {
-    return <button type="button" disabled className="future-action"
-      title={elsewhere ? "候选位于其他章节，请选择左侧标有「待恢复」的章节" : "存在待恢复版本时可用"}>
-      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span>
-      <em>{elsewhere ? `其他章节 ${elsewhere} 个待恢复` : "暂无待恢复"}</em></button>;
-  }
-  if (!confirming) {
-    return <button type="button" className="future-action is-active" onClick={() => setConfirming(true)}>
-      <Icon name="recovery" /><span>恢复接管{detail && <small>{detail}</small>}</span><em>点击查看</em></button>;
-  }
-  return <div className="recovery-confirm">
-    <p>将用待恢复版本覆盖当前正文，此操作写入书库后不可撤销。</p>
-    {recoveryBody && <pre className="recovery-preview">{recoveryBody.slice(0, 160)}{recoveryBody.length > 160 ? "…" : ""}</pre>}
-    <div className="flex gap-2">
-      <button type="button" className="primary-button flex-1" onClick={onAdopt}>确认接管</button>
-      <button type="button" className="secondary-button" onClick={() => setConfirming(false)}>取消</button>
-    </div>
-  </div>;
 }
 
 function stateDescription(status: SaveStatus): string {

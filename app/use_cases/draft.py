@@ -30,6 +30,8 @@ from app.storage.repositories import ChapterRepository
 from app.storage.style_profile import StyleProfileRepository
 from app.storage.summaries import SummaryDocument, SummaryRepository
 from app.use_cases.candidates import CandidateService
+from app.use_cases.execution import IdempotentExecutor, request_fingerprint
+from app.use_cases.reference import reference_kwargs
 from app.use_cases.style_profile import StyleProfileService
 
 
@@ -45,6 +47,7 @@ class DraftService:
         self._bible = BibleRepository()
         self._style_repo = StyleProfileRepository()
         self._summaries = SummaryRepository()
+        self._executor = IdempotentExecutor()
 
     def preview(self, context: ProjectContext, chapter_id: str) -> ContextPreview:
         """Return exactly what would be sent, without calling any model."""
@@ -56,6 +59,7 @@ class DraftService:
             recent_summaries=summaries,
             samples=list(view.document.samples.values()),
             parameters=view.parameters,
+            **reference_kwargs(context.root),
         )
 
     def generate(
@@ -64,12 +68,31 @@ class DraftService:
         payload: DraftGenerateRequest,
         key: str,
     ) -> DraftGenerateResult:
-        """Generate a candidate draft and store it off the manuscript."""
+        """Generate a candidate draft and store it off the manuscript.
+
+        The whole paid flow (gateway call, ledger write, candidate creation) is
+        idempotent on the request key: an exact retry returns the first result
+        without calling the model again.
+        """
 
         # Privacy gate: the author must opt in to sending this context each call.
         if not payload.consentSendContext:
             raise BusinessRuleError("需确认发送本次上下文后才能生成草稿")
+        fingerprint = request_fingerprint(
+            "draft-generate",
+            {"chapterId": payload.chapterId, "payload": payload.model_dump(mode="json")},
+        )
+        return self._executor.execute(
+            context.project_id, "draft-generate", key, fingerprint,
+            lambda: self._generate(context, payload, key),
+        )
 
+    def _generate(
+        self,
+        context: ProjectContext,
+        payload: DraftGenerateRequest,
+        key: str,
+    ) -> DraftGenerateResult:
         chapter, card, names, chars, summaries, view = self._gather(context, payload.chapterId)
         preview = assemble_context(
             chapter=chapter, card=card,
@@ -77,6 +100,7 @@ class DraftService:
             recent_summaries=summaries,
             samples=list(view.document.samples.values()),
             parameters=view.parameters,
+            **reference_kwargs(context.root),
         )
         if not preview.blocks:
             raise BusinessRuleError("上下文为空，请先补充本章大纲或设定")
@@ -105,7 +129,14 @@ class DraftService:
             payload.chapterId,
             CandidateCreateRequest(text=response.text, title=title, source="ai"),
             key,
+            truncated=response.truncated,
         )
+
+        notes = [view.readiness.note]
+        if response.truncated:
+            notes.append(
+                "模型输出达到长度上限，本次草稿可能不完整；已标记为「可能被截断」，采纳时只能追加到末尾，请核对结尾后再使用。"
+            )
 
         return DraftGenerateResult(
             candidateId=candidate_view.candidate.candidate_id,
@@ -121,18 +152,22 @@ class DraftService:
             estimatedCostCny=response.estimated_cost_cny,
             contextPreview=preview,
             readinessLevel=view.readiness.level,
-            note=view.readiness.note,
+            note=" ".join(note for note in notes if note),
+            truncated=response.truncated,
         )
 
     def _gather(self, context: ProjectContext, chapter_id: str):
         return gather_context(context, chapter_id, self._styles)
 
 
-def recent_summaries(context: ProjectContext, order: int, limit: int = 5) -> list[str]:
-    """Recent prior-chapter summaries in reverse chapter order.
+def recent_summaries(context: ProjectContext, chapter_id: str, limit: int = 5) -> list[str]:
+    """Recent prior-chapter summaries in reverse reading order.
 
     Summary items are keyed by ``summary-{uuid5(kind:parent_id)}``; match by the
-    recorded ``parent_id`` instead of guessing the synthetic key.
+    recorded ``parent_id`` instead of guessing the synthetic key. Prior chapters
+    are located by the repository's canonical list order (volume, order) so a
+    new volume that restarts local chapter numbers still sees the previous
+    volume's summaries.
     """
 
     doc = SummaryRepository().get(context.root)
@@ -141,8 +176,13 @@ def recent_summaries(context: ProjectContext, order: int, limit: int = 5) -> lis
         if getattr(item, "text", ""):
             by_parent.setdefault(item.parent_id, str(item.text))
     chapters = ChapterRepository().list(context.root)
-    before = [c for c in chapters if c.metadata.order < order]
-    before.sort(key=lambda c: c.metadata.order, reverse=True)
+    index = next(
+        (i for i, chapter in enumerate(chapters) if chapter.metadata.id == chapter_id),
+        None,
+    )
+    if index is None:
+        return []
+    before = list(reversed(chapters[:index]))
     out: list[str] = []
     for prev in before[:limit]:
         text = by_parent.get(prev.metadata.id)
@@ -166,6 +206,6 @@ def gather_context(context: ProjectContext, chapter_id: str, styles: StyleProfil
     if not character_names:
         character_names = list(record.metadata.characters)[:40]
 
-    summaries = recent_summaries(context, record.metadata.order)
+    summaries = recent_summaries(context, record.metadata.id)
     view = (styles or StyleProfileService()).view(context)
     return record, card, setting_names, character_names, summaries, view

@@ -24,6 +24,8 @@ from app.models import (
     SettingEntryType,
 )
 from app.use_cases.draft import recent_summaries
+from app.use_cases.execution import IdempotentExecutor, request_fingerprint
+from app.use_cases.reference import reference_kwargs
 from app.storage.bible_repository import BibleRepository
 from app.storage.outline_repository import ChapterCardRepository
 from app.storage.repositories import ChapterRepository
@@ -37,18 +39,31 @@ class ReviewService:
         self._chapters = ChapterRepository()
         self._cards = ChapterCardRepository()
         self._bible = BibleRepository()
+        self._executor = IdempotentExecutor()
 
     def preview(self, context: ProjectContext, chapter_id: str) -> ContextPreview:
         record, card, settings, chars, summaries = self._gather(context, chapter_id)
         return assemble_review_context(
             chapter=record, card=card, settings=settings,
             character_names=chars, recent_summaries=summaries, body=record.body,
+            **reference_kwargs(context.root),
         )
 
-    def generate(self, context: ProjectContext, payload: ReviewGenerateRequest) -> ReviewResult:
+    def generate(
+        self, context: ProjectContext, payload: ReviewGenerateRequest, key: str
+    ) -> ReviewResult:
         if not payload.consentSendContext:
             raise BusinessRuleError("需确认发送本章正文与上下文后才能审查")
+        fingerprint = request_fingerprint(
+            "review-generate",
+            {"chapterId": payload.chapterId, "payload": payload.model_dump(mode="json")},
+        )
+        return self._executor.execute(
+            context.project_id, "review-generate", key, fingerprint,
+            lambda: self._generate(context, payload),
+        )
 
+    def _generate(self, context: ProjectContext, payload: ReviewGenerateRequest) -> ReviewResult:
         record, card, settings, chars, summaries = self._gather(context, payload.chapterId)
         body = (record.body or "").strip()
         if not body:
@@ -57,6 +72,7 @@ class ReviewService:
         preview = assemble_review_context(
             chapter=record, card=card, settings=settings,
             character_names=chars, recent_summaries=summaries, body=record.body,
+            **reference_kwargs(context.root),
         )
         messages = build_review_messages(preview, payload.focus)
         response = self._gateway.generate(LLMRequest(
@@ -69,6 +85,10 @@ class ReviewService:
             ),
         ))
 
+        if response.truncated:
+            raise LLMUnavailableError(
+                "E_LLM_TRUNCATED", "模型输出达到长度上限，审查结果不完整；请重试或精简上下文"
+            )
         try:
             findings = parse_review_findings(response.text)
         except ValueError as exc:
@@ -112,5 +132,5 @@ class ReviewService:
                 character_names.append(entry.name)
         if not character_names:
             character_names = list(record.metadata.characters)
-        summaries = recent_summaries(context, record.metadata.order)
+        summaries = recent_summaries(context, record.metadata.id)
         return record, card, settings, character_names[:40], summaries

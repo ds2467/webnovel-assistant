@@ -7,7 +7,6 @@ import { StatusSidebar } from "./StatusSidebar";
 
 const project: Project = { projectId: "project-1", name: "雾都余烬" };
 const noop = () => {};
-const noopPromise = () => Promise.resolve(true);
 
 function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   return {
@@ -60,20 +59,14 @@ function renderRail(h: Harness = {}) {
     : ["materials", "continue", "review", "outline", "deflavor", "draft"];
   const railTab = h.railTab ?? "materials";
   return render(<StatusSidebar
-    status="clean" recoveryCount={0} recoveryChapters={0} recoveryBody="" message=""
-    snapshots={[]} snapshotLoading={false} rollbackDisabled={false}
-    chapterId="" chapterBody="" candidates={[]} candidateLoading={false} candidateBusy={false}
-    candidateAdoptDisabled={false}
-    onCreateCandidate={noopPromise} onAdoptCandidate={noop} onDismissCandidate={noop} onRollbackCandidate={noop}
+    status="clean" message=""
     project={project} api={fakeApi()} chapter={{
       id: "c-1", title: "雨夜", volume: "卷一", order: 1, wordCount: 2,
       status: "草稿", lastAppliedSeq: 0, updatedAt: "2026-01-01T00:00:00Z",
     }}
     railTabs={tabs} railTab={railTab}
     railDragging={h.railDragging} onRailResizeStart={h.onRailResizeStart}
-    onClose={noop} onRetry={noop} onAdoptRecovery={noop}
-    onCreateSnapshot={noop} onRollbackSnapshot={noop}
-    onOpenExport={noop} />);
+    onClose={noop} onRetry={noop} />);
 }
 
 it("test_右栏不再渲染页签条_入口在编辑区顶部动作条且标题标出当前工作面", () => {

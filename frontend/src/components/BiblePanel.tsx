@@ -33,16 +33,33 @@ const CATEGORY_LABELS: Record<NameCandidate["category"], string> = {
   skill: "功法",
 };
 
+export type BibleView = "all" | "characters" | "glossary" | SettingEntryType;
+
+const VIEW_TITLES: Record<BibleView, string> = {
+  all: "作品设定",
+  characters: "角色库",
+  glossary: "词条库",
+  ...TYPE_LABELS,
+};
+
+const VIEW_LABELS: Record<BibleView, string> = {
+  ...VIEW_TITLES,
+  characters: "角色库",
+  glossary: "词条库",
+};
+
 interface BiblePanelProps {
   open: boolean;
   onClose: () => void;
   project: Project;
   api: WorkbenchApi;
   readOnly?: boolean;
+  initialView?: BibleView;
 }
 
 /** Modal exposing the bible single-source setting domain (minimal editor for S1). */
-export function BiblePanel({ open, onClose, project, api, readOnly = false }: BiblePanelProps) {
+export function BiblePanel({ open, onClose, project, api, readOnly = false, initialView = "all" }: BiblePanelProps) {
+  const [view, setView] = useState<BibleView>(initialView);
   const [bible, setBible] = useState<BibleDocumentResponse | null>(null);
   const [derivatives, setDerivatives] = useState<DerivativeInfo[]>([]);
   const [health, setHealth] = useState<HealthReport | null>(null);
@@ -85,6 +102,18 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
     if (open) void reload();
   }, [open, reload]);
 
+  useEffect(() => {
+    if (!open) return;
+    setView(initialView);
+    if (initialView === "characters") {
+      setFormType("character");
+    } else if (initialView !== "all" && initialView !== "glossary") {
+      setFormType(initialView as SettingEntryType);
+    } else if (initialView === "glossary") {
+      setFormType((current) => (current === "character" ? "worldview" : current));
+    }
+  }, [open, initialView]);
+
   const createEntry = async () => {
     if (readOnly) return;
     const name = formName.trim();
@@ -92,8 +121,15 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
     setBusy(true);
     setError("");
     try {
+      const createType: SettingEntryType = view === "characters"
+        ? "character"
+        : view === "glossary"
+          ? (formType === "character" ? "worldview" : formType)
+          : view !== "all"
+            ? view
+            : formType;
       await api.createBibleEntry(project.projectId, {
-        type: formType, name, body: formBody,
+        type: createType, name, body: formBody,
       });
       setFormName("");
       setFormBody("");
@@ -194,12 +230,33 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
   };
 
   if (!open) return null;
-  const entries = bible?.entries ?? [];
+  const allEntries = bible?.entries ?? [];
+  const entries = allEntries.filter((entry) => {
+    if (view === "all") return true;
+    if (view === "characters") return entry.type === "character";
+    if (view === "glossary") return entry.type !== "character";
+    return entry.type === view;
+  });
+  const availableTypes = TYPE_ORDER.filter((type) => {
+    if (view === "all") return true;
+    if (view === "characters") return type === "character";
+    if (view === "glossary") return type !== "character";
+    return type === view;
+  });
+  const currentFormType = availableTypes.includes(formType) ? formType : availableTypes[0] ?? "worldview";
   const staleCount = derivatives.filter((item) => item.stale).length;
+  const title = VIEW_TITLES[view];
+  const description = view === "characters"
+    ? "角色库来自圣经.md 的人物条目，AI 生成时会参考角色设定与别名，避免人物跑偏。"
+    : view === "glossary"
+      ? "词条库汇总世界观、故事线、关系、时间线、铁律等非人物条目，AI 生成时会参考这些设定。"
+      : view === "all"
+        ? "圣经.md 是设定唯一事实源；派生物由系统同事务生成，只读。"
+        : `当前只查看「${VIEW_LABELS[view]}」类设定，仍保存在圣经.md 单一事实源中。`;
 
   return (
-    <ModalWindow label="作品设定" title="作品设定" panelClassName="bible-panel" onClose={onClose}>
-        <p className="modal-subtitle">圣经.md 是设定唯一事实源；派生物由系统同事务生成，只读。</p>
+    <ModalWindow label={title} title={title} panelClassName="bible-panel" onClose={onClose}>
+        <p className="modal-subtitle">{description}</p>
 
         {health && health.issues.length > 0 && (
           <ul className="bible-health" aria-label="体检问题">
@@ -253,8 +310,9 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
         </section>
 
         <div className="bible-create">
-          <select aria-label="条目类型" value={formType} onChange={(event) => setFormType(event.target.value as SettingEntryType)}>
-            {TYPE_ORDER.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
+          <select aria-label="条目类型" value={currentFormType}
+            onChange={(event) => setFormType(event.target.value as SettingEntryType)}>
+            {availableTypes.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
           </select>
           <input aria-label="条目名称" placeholder="条目名称" value={formName}
             onChange={(event) => setFormName(event.target.value)} />
@@ -273,7 +331,7 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
             if (group.length === 0) return null;
             return (
               <section key={type} className="bible-group">
-                <h4>{TYPE_LABELS[type]}</h4>
+                <h4>{TYPE_LABELS[type]}{type === "character" ? "（角色库）" : ""}</h4>
                 <ul>
                   {group.map((entry) => (
                     <li key={entry.id} className="bible-entry">
@@ -297,7 +355,15 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false }: Bi
               </section>
             );
           })}
-          {!loading && entries.length === 0 && <p className="bible-empty">还没有设定条目，从上方新增第一条开始，或用冷启动扫描正文。</p>}
+          {!loading && entries.length === 0 && (
+            <p className="bible-empty">
+              {view === "characters"
+                ? "角色库还没有角色，从上方新增第一条角色设定开始。"
+                : view === "glossary"
+                  ? "词条库还没有词条，从上方新增第一条世界观/地点/规则等设定开始。"
+                  : "还没有设定条目，从上方新增第一条开始，或用冷启动扫描正文。"}
+            </p>
+          )}
         </div>
 
         <div className="bible-derivatives">

@@ -24,9 +24,30 @@ from app.models import (
 )
 
 MAX_BLOCK_CHARS = 1500
-MAX_TOTAL_CHARS = 6000
+MAX_TOTAL_CHARS = 9000
 MAX_SAMPLES = 3
 MAX_SAMPLE_CHARS = 600
+
+
+def reference_blocks(
+    *,
+    memo: str = "",
+    character_library: str = "",
+    glossary: str = "",
+    limit: int = MAX_BLOCK_CHARS,
+) -> list[ContextBlock]:
+    """Build the author memo / character library / glossary blocks, in that order."""
+
+    blocks: list[ContextBlock] = []
+    for key, label, text in (
+        ("memo", "备忘录", memo),
+        ("character_library", "角色库", character_library),
+        ("glossary", "词条库", glossary),
+    ):
+        clean = (text or "").strip()
+        if clean:
+            blocks.append(ContextBlock(key=key, label=label, text=_clip(clean, limit), chars=0))
+    return blocks
 
 
 def _clip(text: str, limit: int) -> str:
@@ -55,6 +76,9 @@ def assemble_context(
     parameters: StyleParameters,
     manuscript_excerpt: str = "",
     manuscript_label: str = "本章已写（结尾节选）",
+    memo: str = "",
+    character_library: str = "",
+    glossary: str = "",
 ) -> ContextPreview:
     """Assemble the ordered, bounded context blocks for one draft request.
 
@@ -91,6 +115,9 @@ def assemble_context(
             key="settings", label="相关设定",
             text="、".join(setting_names[:40]), chars=0,
         ))
+    blocks.extend(reference_blocks(
+        memo=memo, character_library=character_library, glossary=glossary,
+    ))
     if recent_summaries:
         blocks.append(ContextBlock(
             key="summaries", label="前文摘要",
@@ -172,7 +199,7 @@ def render_messages(
     header = "你是网文写作助手。基于给定的结构化上下文续写一段草稿，只输出正文，不要解释。"
     style_note = _style_note(targets)
     parts = [
-        "请续写下面的章节草稿。严格遵循出场人物与设定，不要引入未设定的人物。",
+        "请续写下面的章节草稿。严格遵循角色库、词条库与备忘录中的既有设定，不要引入未设定的人物。",
         style_note,
         f"篇幅不超过约{max_chars}字。",
         f"作者附加要求：{instruction.strip()}" if instruction.strip() else "",
@@ -201,7 +228,7 @@ def render_continue_messages(
     style_note = _style_note(targets)
     parts = [
         "接着【本章已写（结尾节选）】的最后一句继续写。",
-        "严格遵循出场人物与设定，不要引入未设定的人物。",
+        "严格遵循角色库、词条库与备忘录中的既有设定，不要引入未设定的人物。",
         style_note,
         f"本次新增不超过约{max_chars}字。",
         f"作者附加要求：{instruction.strip()}" if instruction.strip() else "",

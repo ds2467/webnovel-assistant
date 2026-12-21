@@ -77,6 +77,15 @@ it("test_生成结果_提示禁用词与候选落点正文未改", async () => {
   expect(screen.getByText("雨还在下，林岚踏进客栈。")).toBeInTheDocument();
 });
 
+it("test_生成结果_截断时显示不完整警告", async () => {
+  const api = fakeApi({ generateDraft: vi.fn().mockResolvedValue({ ...result, truncated: true }) });
+  render(<DraftWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false} />);
+  await screen.findByText(/本章任务/);
+  await userEvent.click(screen.getByLabelText("确认发送上下文"));
+  await userEvent.click(screen.getByRole("button", { name: "生成候选草稿" }));
+  expect(await screen.findByText(/模型输出达到长度上限/)).toBeInTheDocument();
+});
+
 it("test_模型设置_密钥输入不清空已在框且可保存", async () => {
   const api = fakeApi();
   render(<DraftWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false} />);

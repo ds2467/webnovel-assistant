@@ -27,6 +27,8 @@ from app.models import (
     RecoveryHealthReport,
     RecoveryReceipt,
     SaveResult,
+    TrashEntry,
+    VolumeInfo,
 )
 from app.storage.atomic import AtomicFileWriter
 from app.storage.file_operations import delete_operation
@@ -35,8 +37,12 @@ from app.storage.locks import LockManager
 from app.storage.outline_repository import ChapterCardRepository, card_relative_path
 from app.storage.paths import PathGuard
 from app.storage.recovery import RecoveryStore, request_fingerprint
-from app.storage.repositories import ChapterRepository, ProvenanceRepository
+from app.storage.repositories import ChapterRepository, ProvenanceRepository, ProjectRepository
+from app.storage.writing_stats import WritingStatsStore
 from app.use_cases.bounded_cache import BoundedIdempotencyCache
+
+if False:  # type-checking only; keeps runtime imports minimal
+    from app.use_cases.trash import TrashService
 
 
 RECOVERY_CONFIRMATION = "确认恢复"
@@ -59,9 +65,12 @@ class EditorBuffer:
 class ChapterService:
     """Coordinate chapter and provenance writes without direct route storage access."""
 
-    def __init__(self):
+    def __init__(self, trash=None, project_service=None):
         self._chapters = ChapterRepository()
         self._provenance = ProvenanceRepository()
+        self._trash = trash
+        self._projects = project_service
+        self._stats = WritingStatsStore()
         self._buffers: dict[tuple[str, str], EditorBuffer] = {}
         self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
@@ -75,11 +84,13 @@ class ChapterService:
     ) -> ChapterRecord:
         """Create an empty chapter and its provenance entry in one transaction."""
 
+        volume = _clean_volume(volume)
         fingerprint = _fingerprint("create", context.project_id, title, volume)
         with self._lock:
             cached = self._cached(context, idempotency_key, fingerprint)
             if cached:
                 return cached
+            self._ensure_volume(context, volume)
             record = self._chapters.create_record(context.root, title, volume)
             provenance = ChapterProvenance(
                 chapter_id=record.metadata.id,
@@ -102,17 +113,23 @@ class ChapterService:
         self,
         context: ProjectContext,
         chapter_id: str,
-        title: str,
+        title: str | None,
         expected_file_hash: str,
         idempotency_key: str = "",
+        status: str | None = None,
     ) -> ChapterRecord:
-        """Rename a chapter while preserving its body and file location."""
+        """Update a chapter title and/or draft/final status without touching its body."""
 
-        title = title.strip()
-        if not title:
-            raise BusinessRuleError("Chapter title cannot be blank")
+        if title is None and status is None:
+            raise BusinessRuleError("没有需要更新的章节属性")
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise BusinessRuleError("Chapter title cannot be blank")
+        if status is not None and status not in {"草稿", "定稿"}:
+            raise BusinessRuleError("未知的章节状态")
         fingerprint = _fingerprint(
-            "rename", context.project_id, chapter_id, title, expected_file_hash
+            "rename", context.project_id, chapter_id, title, status, expected_file_hash
         )
         with self._lock:
             cached = self._cached(context, idempotency_key, fingerprint)
@@ -121,9 +138,12 @@ class ChapterService:
             record = self._chapters.get(context.root, chapter_id)
             if record.file_hash != expected_file_hash:
                 raise ConflictError("Chapter has changed on disk")
-            metadata = record.metadata.model_copy(
-                update={"title": title, "updated_at": datetime.now(timezone.utc)}
-            )
+            changes: dict = {"updated_at": datetime.now(timezone.utc)}
+            if title is not None:
+                changes["title"] = title
+            if status is not None:
+                changes["status"] = status
+            metadata = record.metadata.model_copy(update=changes)
             updated = record.model_copy(update={"metadata": metadata})
             transaction = self._journal(context, chapter_id).execute(
                 [self._chapters.operation_for(context.root, updated)]
@@ -143,8 +163,8 @@ class ChapterService:
         expected_file_hash: str,
         confirmation: str,
         idempotency_key: str = "",
-    ) -> None:
-        """Delete a chapter file and every chapter-scoped index artifact."""
+    ) -> TrashEntry | None:
+        """Move a chapter to local trash (when available) and delete its artifacts."""
 
         if confirmation != DELETE_CONFIRMATION:
             raise BusinessRuleError("Deleting a chapter requires explicit confirmation")
@@ -152,8 +172,9 @@ class ChapterService:
             "delete", context.project_id, chapter_id, expected_file_hash
         )
         with self._lock:
-            if self._cached(context, idempotency_key, fingerprint):
-                return
+            cached = self._cached(context, idempotency_key, fingerprint)
+            if cached is not None:
+                return cached if isinstance(cached, TrashEntry) else None
             record = self._chapters.get(context.root, chapter_id)
             if record.file_hash != expected_file_hash:
                 raise ConflictError("Chapter has changed on disk")
@@ -172,19 +193,207 @@ class ChapterService:
             if provenance:
                 operations.append(provenance)
             card_path = PathGuard.resolve_relative(context.root, card_relative_path(chapter_id))
+            card_text = ""
             if card_path.is_file():
+                try:
+                    card_text = card_path.read_text("utf-8")
+                except (OSError, UnicodeError) as exc:
+                    raise ConflictError("章卡文件无法读取，已取消删除") from exc
                 operations.append(
                     ChapterCardRepository().delete_operation_for(context.root, chapter_id)
                 )
             operations.extend(recovery.delete_operations(chapter_id))
-            self._journal(context, chapter_id).execute(operations)
+            entry = None
+            if self._trash is not None:
+                entry = self._trash.archive_chapter(
+                    project_id=context.project_id,
+                    root=context.root,
+                    record=record,
+                    provenance=self._provenance.get(context.root, chapter_id),
+                    card_text=card_text,
+                )
+            try:
+                self._journal(context, chapter_id).execute(operations)
+            except Exception:
+                if entry is not None and self._trash is not None:
+                    self._trash.discard(entry.trash_id)
+                raise
             self._buffers.pop((str(context.project_id), chapter_id), None)
-            self._remember(context, idempotency_key, fingerprint, True)
+            result = entry if entry is not None else True
+            self._remember(context, idempotency_key, fingerprint, result)
+            return entry
 
     def list_chapters(self, context: ProjectContext) -> list[ChapterRecord]:
         """Read the ordered chapter catalog without changing editor state."""
 
         return self._chapters.list(context.root)
+
+    # --- volume management & chapter ordering ---
+
+    def list_volumes(self, context: ProjectContext) -> list[VolumeInfo]:
+        """Return configured + chapter-backed volumes in display order."""
+
+        names = self._current_volume_names(context)
+        records = self._chapters.list(context.root)
+        infos: list[VolumeInfo] = []
+        for index, name in enumerate(names):
+            items = [item for item in records if item.metadata.volume == name]
+            infos.append(VolumeInfo(
+                name=name,
+                order=index,
+                chapter_count=len(items),
+                word_count=sum(item.metadata.word_count for item in items),
+            ))
+        return infos
+
+    def add_volume(self, context: ProjectContext, name: str) -> list[VolumeInfo]:
+        """Append an empty volume to the project's display order."""
+
+        cleaned = _clean_volume(name)
+        with self._lock:
+            names = self._current_volume_names(context)
+            if cleaned in names:
+                raise BusinessRuleError("分卷已存在")
+            self._save_volume_order(context, [*names, cleaned])
+            return self.list_volumes(context)
+
+    def rename_volume(
+        self, context: ProjectContext, old_name: str, new_name: str
+    ) -> list[VolumeInfo]:
+        """Rename a volume and every chapter metadata reference in one transaction."""
+
+        old_clean = _clean_volume(old_name)
+        new_clean = _clean_volume(new_name)
+        with self._lock:
+            names = self._current_volume_names(context)
+            if old_clean not in names:
+                raise NotFoundError("Volume not found")
+            if new_clean != old_clean and new_clean in names:
+                raise BusinessRuleError("分卷已存在")
+            if new_clean == old_clean:
+                return self.list_volumes(context)
+            records = self._chapters.list(context.root)
+            now = datetime.now(timezone.utc)
+            operations = []
+            for record in records:
+                if record.metadata.volume != old_clean:
+                    continue
+                metadata = record.metadata.model_copy(
+                    update={"volume": new_clean, "updated_at": now}
+                )
+                updated = record.model_copy(update={"metadata": metadata})
+                operations.append(self._chapters.operation_for(context.root, updated))
+            if operations:
+                JournalStore(context.root, "volume-rename").execute(operations)
+            self._save_volume_order(
+                context, [new_clean if name == old_clean else name for name in names]
+            )
+            self.invalidate_project_buffers(context.project_id)
+            return self.list_volumes(context)
+
+    def delete_volume(self, context: ProjectContext, name: str) -> list[VolumeInfo]:
+        """Delete an empty volume; chapters must be moved or removed first."""
+
+        cleaned = _clean_volume(name)
+        with self._lock:
+            names = self._current_volume_names(context)
+            if cleaned not in names:
+                raise NotFoundError("Volume not found")
+            records = self._chapters.list(context.root)
+            if any(record.metadata.volume == cleaned for record in records):
+                raise BusinessRuleError("分卷内还有章节，请先移动或删除章节")
+            self._save_volume_order(context, [item for item in names if item != cleaned])
+            return self.list_volumes(context)
+
+    def reorder_volumes(
+        self, context: ProjectContext, names: list[str]
+    ) -> list[VolumeInfo]:
+        """Persist a complete permutation of the current volume names."""
+
+        cleaned = [_clean_volume(name) for name in names]
+        if len(cleaned) != len(set(cleaned)):
+            raise BusinessRuleError("分卷顺序包含重复项")
+        with self._lock:
+            current = self._current_volume_names(context)
+            if set(cleaned) != set(current):
+                raise BusinessRuleError("分卷顺序必须包含全部分卷")
+            self._save_volume_order(context, cleaned)
+            return self.list_volumes(context)
+
+    def move_chapter(
+        self, context: ProjectContext, chapter_id: str, volume: str, position: int
+    ) -> ChapterRecord:
+        """Move/reorder a chapter and renumber affected volumes atomically."""
+
+        target_volume = _clean_volume(volume)
+        with self._lock:
+            records = self._chapters.list(context.root)
+            moving = next((item for item in records if item.metadata.id == chapter_id), None)
+            if moving is None:
+                raise NotFoundError("Chapter not found")
+            names = self._current_volume_names(context)
+            if target_volume not in names:
+                names.append(target_volume)
+                self._save_volume_order(context, names)
+            source_volume = moving.metadata.volume
+            target_peers = [
+                item for item in records
+                if item.metadata.volume == target_volume and item.metadata.id != chapter_id
+            ]
+            index = max(0, min(int(position), len(target_peers)))
+            ordered_target = [*target_peers[:index], moving, *target_peers[index:]]
+            now = datetime.now(timezone.utc)
+            changes: dict[str, ChapterRecord] = {}
+            for order, record in enumerate(ordered_target, start=1):
+                if record.metadata.volume != target_volume or record.metadata.order != order:
+                    metadata = record.metadata.model_copy(
+                        update={"volume": target_volume, "order": order, "updated_at": now}
+                    )
+                    changes[record.metadata.id] = record.model_copy(update={"metadata": metadata})
+            if source_volume != target_volume:
+                source_peers = [
+                    item for item in records
+                    if item.metadata.volume == source_volume and item.metadata.id != chapter_id
+                ]
+                for order, record in enumerate(source_peers, start=1):
+                    if record.metadata.order != order:
+                        metadata = record.metadata.model_copy(
+                            update={"order": order, "updated_at": now}
+                        )
+                        changes[record.metadata.id] = record.model_copy(
+                            update={"metadata": metadata}
+                        )
+            if changes:
+                operations = [
+                    self._chapters.operation_for(context.root, changes[item.metadata.id])
+                    for item in records
+                    if item.metadata.id in changes
+                ]
+                JournalStore(context.root, "chapter-order").execute(operations)
+                self.invalidate_project_buffers(context.project_id)
+            return self._chapters.get(context.root, chapter_id)
+
+    def _current_volume_names(self, context: ProjectContext) -> list[str]:
+        config = ProjectRepository().load(context.root)
+        names = []
+        for name in config.volume_order:
+            if isinstance(name, str) and name.strip() and name not in names:
+                names.append(name)
+        for record in self._chapters.list(context.root):
+            if record.metadata.volume not in names:
+                names.append(record.metadata.volume)
+        return names
+
+    def _ensure_volume(self, context: ProjectContext, volume: str) -> None:
+        names = self._current_volume_names(context)
+        if volume not in names:
+            self._save_volume_order(context, [*names, volume])
+
+    def _save_volume_order(self, context: ProjectContext, names: list[str]) -> None:
+        if self._projects is not None:
+            self._projects.set_volume_order(context.project_id, names)
+        else:
+            ProjectRepository().save_fields(context.root, {"volume_order": names})
 
     def chapters_with_recovery(
         self, context: ProjectContext, records: list[ChapterRecord]
@@ -590,6 +799,13 @@ class ChapterService:
         new_file_hash = transaction.after_hashes[record.relative_path] or ""
         buffer.base_file_hash = new_file_hash
         RecoveryStore(context.root).compact(record.metadata.id, buffer.last_applied_seq)
+        try:
+            self._stats.record_save(
+                context.root, record.metadata.word_count, count_words(buffer.body)
+            )
+        except (OSError, ValueError, ConflictError):
+            # Statistics are best-effort and must never block saving a chapter.
+            pass
         return SaveResult(
             file_hash=new_file_hash,
             content_hash=body_hash(buffer.body),
@@ -640,3 +856,14 @@ def _fingerprint(kind: str, *parts) -> str:
     from app.domain.text import hash_bytes
 
     return hash_bytes(payload)
+
+
+def _clean_volume(value: str) -> str:
+    cleaned = (value or "").strip()
+    if not cleaned:
+        raise BusinessRuleError("分卷名称不能为空")
+    if len(cleaned) > 100:
+        raise BusinessRuleError("分卷名称不能超过 100 个字符")
+    if cleaned in (".", "..") or any(character in cleaned for character in '\\/:*?"<>|'):
+        raise BusinessRuleError("分卷名称包含非法字符")
+    return cleaned

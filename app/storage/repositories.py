@@ -47,6 +47,7 @@ NAME_DICT_PATH = "12-索引/name-dict.json"
 # outline document; each chapter card lives at cards/{chapterId}.md.
 OUTLINE_PATH = "08-大纲/outline.md"
 OUTLINE_CARDS_DIR = "08-大纲/cards"
+EMERGENCE_PATH = "09-涌现/涌现状态.json"
 
 DERIVATIVE_PATHS = {
     "worldview": WORLDVIEW_PATH,
@@ -69,6 +70,7 @@ PROJECT_DIRECTORIES = (
     "07-收章",
     "08-大纲",
     "08-大纲/cards",
+    "09-涌现",
     "08-素材",
     "09-伏笔",
     "10-版本/snapshots",
@@ -104,6 +106,21 @@ class ProjectRegistry:
         canonical = root.expanduser().resolve(strict=False)
         if canonical not in roots:
             roots.append(canonical)
+            self._save_roots(roots)
+
+    def forget(self, root: Path) -> None:
+        """Drop one canonical root from the discovery cache (project removed from shelf)."""
+
+        roots = self.load_roots()
+        canonical = root.expanduser().resolve(strict=False)
+        remaining = [
+            item for item in roots
+            if item.expanduser().resolve(strict=False) != canonical
+        ]
+        if len(remaining) != len(roots):
+            self._save_roots(remaining)
+
+    def _save_roots(self, roots: list[Path]) -> None:
         content = json.dumps({"roots": [str(item) for item in roots]}, ensure_ascii=False, indent=2) + "\n"
         before_state = FileState.PRESENT if self._path.is_file() else FileState.ABSENT
         before_hash = file_hash(self._path) if before_state == FileState.PRESENT else None
@@ -176,6 +193,27 @@ class ProjectRepository:
         )
         return updated
 
+    def save_fields(self, root: Path, fields: dict) -> ProjectConfig:
+        """Persist validated metadata fields inside project.json atomically."""
+
+        root = root.expanduser().resolve(strict=False)
+        config = self.load(root)
+        updated = config.model_copy(update=fields)
+        path = root / "project.json"
+        payload = (
+            json.dumps(updated.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2)
+            + "\n"
+        )
+        AtomicFileWriter().write_text(
+            path, payload, FileState.PRESENT, file_hash(path)
+        )
+        return updated
+
+    def save_name(self, root: Path, name: str) -> ProjectConfig:
+        """Persist a new display name inside project.json (root folder unchanged)."""
+
+        return self.save_fields(root, {"name": name})
+
 
 def _write_new_json(path: Path, value: dict) -> None:
     """Create a new JSON file durably without overwriting an existing file."""
@@ -244,7 +282,16 @@ class ChapterRepository:
                 raise ConflictError("Duplicate chapter ID detected")
             seen_ids.add(chapter.metadata.id)
             chapters.append(chapter)
-        return sorted(chapters, key=lambda item: (item.metadata.volume, item.metadata.order))
+        volume_order = _volume_order(root)
+        positions = {name: index for index, name in enumerate(volume_order)}
+
+        def sort_key(item: ChapterRecord):
+            name = item.metadata.volume
+            if name in positions:
+                return (0, positions[name], item.metadata.order, item.metadata.id)
+            return (1, name, item.metadata.order, item.metadata.id)
+
+        return sorted(chapters, key=sort_key)
 
     def operation_for(self, root: Path, chapter: ChapterRecord) -> JournalOperation:
         """Build a create/update operation with complete normalized after content."""
@@ -340,3 +387,17 @@ class ProvenanceRepository:
 def _validate_volume(volume: str) -> None:
     if volume in (".", "..") or any(character in volume for character in '\\/:*?"<>|'):
         raise ValueError("Volume contains invalid path characters")
+
+
+def _volume_order(root: Path) -> list[str]:
+    """Read the persisted display order without failing on legacy projects."""
+
+    path = root.expanduser().resolve(strict=False) / "project.json"
+    try:
+        payload = json.loads(path.read_text("utf-8"))
+        order = payload.get("volumeOrder") if isinstance(payload, dict) else None
+        if isinstance(order, list):
+            return [item for item in order if isinstance(item, str) and item.strip()]
+    except (OSError, ValueError, TypeError):
+        pass
+    return []

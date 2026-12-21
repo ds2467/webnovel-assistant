@@ -79,6 +79,21 @@ def test_新增人物与时间线条目_派生物按类型分流(client, auth_he
     assert "林岚" not in worldview_file
 
 
+def test_更新条目_仅更新字段也应成功(client, auth_headers, tmp_path):
+    project, headers = open_project(client, auth_headers, tmp_path / "字段更新")
+    pid = project["projectId"]
+    created = create_entry(client, headers, pid,
+                           {"type": "character", "name": "陆沉", "fields": {"定位": "主角"}}, "c1")
+    entry_id = created["entries"][0]["id"]
+    response = client.patch(
+        f"/api/v1/projects/{pid}/bible/entries/{entry_id}",
+        headers={**headers, "Idempotency-Key": "field-update"},
+        json={"fields": {"定位": "反派 / 幕后掌柜"}},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["entries"][0]["fields"]["定位"] == "反派 / 幕后掌柜"
+
+
 def test_更新条目_派生物sourceHash同步更新(client, auth_headers, tmp_path):
     root = tmp_path / "作品"
     project, headers = open_project(client, auth_headers, root)

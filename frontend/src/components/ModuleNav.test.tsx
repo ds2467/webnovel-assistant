@@ -11,11 +11,11 @@ function moduleItems(nav: HTMLElement) {
   return within(nav).getAllByRole("button").filter((button) => button.classList.contains("module-nav-item"));
 }
 
-it("test_模块导航_只保留作品创意提示词知识卡四项且顺序固定", () => {
+it("test_模块导航_保留作品创意拆书提示词知识卡五项且顺序固定", () => {
   render(<ModuleNav active="works" onChange={() => {}} />);
   const nav = screen.getByRole("navigation", { name: "功能模块" });
   const items = moduleItems(nav).map((button) => button.textContent);
-  expect(items).toEqual(["作品", "创意", "提示词", "知识卡"]);
+  expect(items).toEqual(["作品", "创意", "拆书", "提示词", "知识卡"]);
   expect(within(nav).getByRole("button", { name: "作品" })).toHaveAttribute("aria-current", "page");
   expect(within(nav).getByRole("button", { name: "创意" })).not.toHaveAttribute("aria-current");
 });
@@ -23,11 +23,11 @@ it("test_模块导航_只保留作品创意提示词知识卡四项且顺序固�
 it("test_模块导航_点击切换到对应模块", async () => {
   const onChange = vi.fn();
   render(<ModuleNav active="works" onChange={onChange} />);
-  for (const [label, key] of [["创意", "ideas"], ["提示词", "prompts"], ["知识卡", "cards"], ["作品", "works"]] as const) {
+  for (const [label, key] of [["创意", "ideas"], ["拆书", "analysis"], ["提示词", "prompts"], ["知识卡", "cards"], ["作品", "works"]] as const) {
     await userEvent.click(screen.getByRole("button", { name: label }));
     expect(onChange).toHaveBeenLastCalledWith(key);
   }
-  expect(onChange).toHaveBeenCalledTimes(4);
+  expect(onChange).toHaveBeenCalledTimes(5);
 });
 
 it("test_侧边栏折叠_默认展开可收起为图标窄条并记住选择", async () => {
@@ -42,8 +42,9 @@ it("test_侧边栏折叠_默认展开可收起为图标窄条并记住选择", a
   const expand = within(nav).getByRole("button", { name: "展开侧边栏" });
   expect(expand).toHaveAttribute("aria-expanded", "false");
   expect(window.localStorage.getItem("shimo.nav.collapsed")).toBe("1");
-  // 收起后四项入口仍可用（带 aria-label，图标窄条下仍可按名称定位）
+  // 收起后五项入口仍可用（带 aria-label，图标窄条下仍可按名称定位）
   expect(within(nav).getByRole("button", { name: "创意" })).toBeInTheDocument();
+  expect(within(nav).getByRole("button", { name: "拆书" })).toBeInTheDocument();
 
   // 重新挂载（模拟下次启动）沿用已记住的收起状态
   unmount();
