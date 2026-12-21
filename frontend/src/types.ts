@@ -10,6 +10,7 @@ export interface ProjectSummary extends Project {
   createdAt?: string | null;
   pinned?: boolean;
   archived?: boolean;
+  seriesId?: string | null;
 }
 
 export interface ProjectOverview {
@@ -25,6 +26,7 @@ export interface ProjectOverview {
   tags?: string[];
   targetWords?: number | null;
   dailyGoalWords?: number | null;
+  seriesId?: string | null;
 }
 
 export interface ProjectMetadataInput {
@@ -33,6 +35,7 @@ export interface ProjectMetadataInput {
   tags?: string[];
   targetWords?: number | null;
   dailyGoalWords?: number | null;
+  seriesId?: string | null;
 }
 
 export interface VolumeInfo {
@@ -1479,6 +1482,101 @@ export interface BookAnalysisConvertResult {
   outlineCreated: boolean;
   outlineVolumeTitle: string;
   outlineChaptersCreated: number;
+  skipped: string[];
+  note: string;
+}
+
+// P2-20: reusable structured templates built from book-analysis reports.
+export interface BookTemplate {
+  id: string;
+  name: string;
+  sourceAnalysisId?: string | null;
+  sourceTitle: string;
+  summary: string;
+  structure: string;
+  pacing: string;
+  characters: BookAnalysisCharacter[];
+  hooks: string[];
+  style: string;
+  techniques: string[];
+  advice: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BookTemplateCreateInput {
+  name: string;
+}
+
+export interface BookTemplateUpdateInput {
+  name?: string;
+  summary?: string;
+  structure?: string;
+  pacing?: string;
+  characters?: BookAnalysisCharacter[];
+  hooks?: string[];
+  style?: string;
+  techniques?: string[];
+  advice?: string[];
+}
+
+export interface BookTemplateApplyResult {
+  templateId: string;
+  templateName: string;
+  settingsCreated: string[];
+  charactersCreated: string[];
+  outlineCreated: boolean;
+  outlineVolumeTitle: string;
+  outlineChaptersCreated: number;
+  skipped: string[];
+  note: string;
+}
+
+// P2-19: multi-book series / shared worldview.
+export type SeriesSharedEntryType = "worldview" | "rule" | "timeline" | "relationship";
+
+export interface SeriesSharedEntry {
+  id: string;
+  type: SeriesSharedEntryType;
+  name: string;
+  aliases: string[];
+  fields: Record<string, string>;
+  body: string;
+}
+
+export interface SeriesSharedEntryInput {
+  type: SeriesSharedEntryType;
+  name: string;
+  aliases?: string[];
+  fields?: Record<string, string>;
+  body?: string;
+}
+
+export interface SeriesMember {
+  projectId: string;
+  name: string;
+}
+
+export interface SeriesView {
+  id: string;
+  name: string;
+  description: string;
+  members: SeriesMember[];
+  sharedEntries: SeriesSharedEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeriesInput {
+  name: string;
+  description?: string;
+}
+
+export interface SeriesSyncResult {
+  seriesId: string;
+  seriesName: string;
+  projectId: string;
+  entriesCreated: string[];
   skipped: string[];
   note: string;
 }

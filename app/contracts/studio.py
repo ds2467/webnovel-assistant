@@ -375,6 +375,72 @@ class BookAnalysisConvertResult(ContractModel):
 
 
 # ---------------------------------------------------------------------------
+# P2-20: structured reuse of book-analysis reports as reusable templates
+# ---------------------------------------------------------------------------
+
+BOOK_TEMPLATE_DELETE_CONFIRMATION = "确认删除"
+
+
+class BookTemplateCreateRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class BookTemplateUpdateRequest(ContractModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    summary: str | None = Field(default=None, max_length=4000)
+    structure: str | None = Field(default=None, max_length=4000)
+    pacing: str | None = Field(default=None, max_length=4000)
+    characters: list[BookAnalysisCharacter] | None = Field(default=None, max_length=30)
+    hooks: list[str] | None = Field(default=None, max_length=30)
+    style: str | None = Field(default=None, max_length=4000)
+    techniques: list[str] | None = Field(default=None, max_length=30)
+    advice: list[str] | None = Field(default=None, max_length=30)
+
+
+class BookTemplate(ContractModel):
+    id: str = Field(pattern=r"^bt-[0-9a-f]{12}$")
+    name: str
+    source_analysis_id: str | None = None
+    source_title: str = ""
+    summary: str = ""
+    structure: str = ""
+    pacing: str = ""
+    characters: list[BookAnalysisCharacter] = Field(default_factory=list)
+    hooks: list[str] = Field(default_factory=list)
+    style: str = ""
+    techniques: list[str] = Field(default_factory=list)
+    advice: list[str] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class BookTemplateLibraryDocument(ContractModel):
+    items: list[BookTemplate] = Field(default_factory=list)
+
+
+class BookTemplateApplyRequest(ContractModel):
+    targets: list[BookAnalysisConvertTarget] = Field(min_length=1, max_length=3)
+
+    @model_validator(mode="after")
+    def validate_unique_targets(self):
+        if len(set(self.targets)) != len(self.targets):
+            raise ValueError("targets 不能重复")
+        return self
+
+
+class BookTemplateApplyResult(ContractModel):
+    template_id: str
+    template_name: str
+    settings_created: list[str] = Field(default_factory=list)
+    characters_created: list[str] = Field(default_factory=list)
+    outline_created: bool = False
+    outline_volume_title: str = ""
+    outline_chapters_created: int = Field(default=0, ge=0)
+    skipped: list[str] = Field(default_factory=list)
+    note: str = ""
+
+
+# ---------------------------------------------------------------------------
 # P1-5: creative toolbox (golden opening / golden finger & brainstorm / names)
 # ---------------------------------------------------------------------------
 
@@ -542,6 +608,13 @@ __all__ = [
     "BookAnalysisConvertTarget",
     "BookAnalysisConvertRequest",
     "BookAnalysisConvertResult",
+    "BOOK_TEMPLATE_DELETE_CONFIRMATION",
+    "BookTemplateCreateRequest",
+    "BookTemplateUpdateRequest",
+    "BookTemplate",
+    "BookTemplateLibraryDocument",
+    "BookTemplateApplyRequest",
+    "BookTemplateApplyResult",
     "CreativeKind",
     "CreativeGenerateRequest",
     "CreativeSuggestion",

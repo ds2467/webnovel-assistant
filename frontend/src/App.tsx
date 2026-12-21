@@ -269,6 +269,8 @@ export default function App() {
             onRenameWork={renameWork} onUpdateMeta={updateMeta} onUpdateShelf={updateShelf} onDeleteWork={deleteWork}
             onFetchOverview={fetchOverview}
             onContinue={continueEditing} api={api}
+            onRefreshProjects={async () => { if (api) await refreshProjects(api); }}
+            onProjectUpdated={applyProjectSummary}
             onTrashRestored={async (result) => {
               if (result.kind === "project") await refreshProjects(api);
             }} />

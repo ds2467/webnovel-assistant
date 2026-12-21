@@ -5,11 +5,19 @@ import type {
   BookAnalysisRecord,
   BookAnalysisConvertInput,
   BookAnalysisConvertResult,
+  BookTemplate,
+  BookTemplateApplyResult,
+  BookTemplateCreateInput,
+  BookTemplateUpdateInput,
   ContextPreview,
   KnowledgeCard,
   KnowledgeCardInput,
   PromptCard,
   PromptCardInput,
+  SeriesInput,
+  SeriesSharedEntryInput,
+  SeriesSyncResult,
+  SeriesView,
   TrashEntry,
   TrashRestoreResult,
   UiPreferences,
@@ -66,6 +74,94 @@ export const libraryMethods = {
       },
       true,
     );
+  },
+
+  // P2-20: structured book templates.
+  listBookTemplates(this: ApiRuntime): Promise<BookTemplate[]> {
+    return this.request("/api/v1/book-templates");
+  },
+
+  createBookTemplate(this: ApiRuntime,
+    analysisId: string, payload: BookTemplateCreateInput,
+  ): Promise<BookTemplate> {
+    return this.request(`/api/v1/book-analyses/${encodeURIComponent(analysisId)}/templates`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  },
+
+  updateBookTemplate(this: ApiRuntime,
+    templateId: string, payload: BookTemplateUpdateInput,
+  ): Promise<BookTemplate> {
+    return this.request(`/api/v1/book-templates/${encodeURIComponent(templateId)}`, {
+      method: "PATCH", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  deleteBookTemplate(this: ApiRuntime, templateId: string): Promise<void> {
+    return this.request(`/api/v1/book-templates/${encodeURIComponent(templateId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  },
+
+  applyBookTemplate(this: ApiRuntime, projectId: string, templateId: string,
+    targets: ("settings" | "characters" | "outline")[] = ["settings", "characters", "outline"],
+  ): Promise<BookTemplateApplyResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/book-templates/${encodeURIComponent(templateId)}/apply`,
+      {
+        method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+        body: JSON.stringify({ targets }),
+      },
+      true,
+    );
+  },
+
+  // P2-19: multi-book series / shared worldview.
+  listSeries(this: ApiRuntime): Promise<SeriesView[]> {
+    return this.request("/api/v1/series");
+  },
+
+  createSeries(this: ApiRuntime, payload: SeriesInput): Promise<SeriesView> {
+    return this.request("/api/v1/series", {
+      method: "POST", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  updateSeries(this: ApiRuntime, seriesId: string,
+    payload: Partial<SeriesInput>,
+  ): Promise<SeriesView> {
+    return this.request(`/api/v1/series/${encodeURIComponent(seriesId)}`, {
+      method: "PATCH", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  deleteSeries(this: ApiRuntime, seriesId: string): Promise<void> {
+    return this.request(`/api/v1/series/${encodeURIComponent(seriesId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  },
+
+  addSeriesSharedEntry(this: ApiRuntime, seriesId: string,
+    payload: SeriesSharedEntryInput,
+  ): Promise<SeriesView> {
+    return this.request(`/api/v1/series/${encodeURIComponent(seriesId)}/shared-entries`, {
+      method: "POST", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  deleteSeriesSharedEntry(this: ApiRuntime, seriesId: string, entryId: string): Promise<SeriesView> {
+    return this.request(
+      `/api/v1/series/${encodeURIComponent(seriesId)}/shared-entries/${encodeURIComponent(entryId)}`,
+      { method: "DELETE" },
+      true,
+    );
+  },
+
+  syncSeriesToProject(this: ApiRuntime, projectId: string): Promise<SeriesSyncResult> {
+    return this.request(`/api/v1/projects/${projectId}/series/sync`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+    }, true);
   },
 
   // Studio local library: prompts / knowledge cards / UI preferences persisted

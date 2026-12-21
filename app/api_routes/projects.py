@@ -57,9 +57,10 @@ def register_project_routes(app: FastAPI) -> None:
     @app.patch("/api/v1/projects/{project_id}")
     def rename_project(project_id: str, payload: ProjectMetadataUpdate, request: Request):
         require_write(request)
-        summary = request.app.state.project_service.update_metadata(
-            parse_project_id(project_id), payload
-        )
+        parsed = parse_project_id(project_id)
+        if "series_id" in payload.model_fields_set and payload.series_id:
+            request.app.state.series_service.require_exists(payload.series_id)
+        summary = request.app.state.project_service.update_metadata(parsed, payload)
         return success(request.app.state.local_library_service.annotate_projects([summary])[0])
 
     @app.put("/api/v1/projects/{project_id}/shelf")

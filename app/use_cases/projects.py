@@ -101,6 +101,7 @@ class ProjectService:
             platform=config.platform,
             schema_version=config.schema_version,
             created_at=config.created_at,
+            series_id=config.series_id,
         )
 
     def rename(self, project_id: UUID, name: str) -> ProjectSummary:
@@ -166,6 +167,9 @@ class ProjectService:
                 updates["daily_goal_words"] = None
             else:
                 updates["daily_goal_words"] = int(goal)
+        if "series_id" in raw:
+            series_id = raw["series_id"]
+            updates["series_id"] = str(series_id).strip() if series_id else None
         with self._lock:
             config = self._configs.get(project_id)
             root = self._roots.get(project_id)
@@ -251,6 +255,7 @@ class ProjectService:
             tags=list(config.tags),
             target_words=config.target_words,
             daily_goal_words=config.daily_goal_words,
+            series_id=config.series_id,
         )
 
     def writing_stats(self, project_id: UUID):

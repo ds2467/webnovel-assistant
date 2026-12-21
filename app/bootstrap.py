@@ -12,6 +12,8 @@ from app.llm_gateway import ModelGateway
 from app.logging_config import configure_logging
 from app.use_cases.book_analysis import BookAnalysisService
 from app.use_cases.book_analysis_convert import BookAnalysisConvertService
+from app.use_cases.book_templates import BookTemplateService
+from app.use_cases.series import SeriesService
 from app.use_cases.book_meta import BookMetaService
 from app.use_cases.candidates import CandidateService
 from app.use_cases.compliance import ComplianceService
@@ -155,6 +157,17 @@ def create_app(
         app.state.book_analysis_service,
         app.state.setting_service,
         app.state.outline_service,
+    )
+    app.state.book_template_service = BookTemplateService(
+        LocalLibraryStore(app_data_dir),
+        app.state.book_analysis_service,
+        app.state.setting_service,
+        app.state.outline_service,
+    )
+    app.state.series_service = SeriesService(
+        LocalLibraryStore(app_data_dir),
+        app.state.project_service,
+        app.state.setting_service,
     )
     app.state.compliance_service = ComplianceService()
     app.state.transfer_service = TransferService(app.state.project_service)

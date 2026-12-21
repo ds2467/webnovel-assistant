@@ -6,6 +6,7 @@ import type {
 } from "../types";
 import { BeginnerGuide } from "./BeginnerGuide";
 import { Icon } from "./Icon";
+import { SeriesDialog } from "./SeriesDialog";
 import { TrashDialog } from "./TrashDialog";
 import { ImportTxtDialog } from "./ImportTxtDialog";
 import { ModuleHeader } from "./ModuleHeader";
@@ -44,6 +45,10 @@ interface WorksModuleProps {
   api?: WorkbenchApi;
   /** 回收站恢复成功后回调，便于刷新书架列表。 */
   onTrashRestored?: (result: TrashRestoreResult) => void | Promise<void>;
+  /** 系列成员/删除后刷新书架缓存（P2-19）。 */
+  onRefreshProjects?: () => void | Promise<void>;
+  /** 单部作品元数据更新后同步书架（P2-19 加入/移出系列）。 */
+  onProjectUpdated?: (summary: ProjectSummary) => void;
 }
 
 type ShelfDialog = { kind: "info" | "rename" | "meta" | "delete"; item: ProjectSummary };
@@ -57,11 +62,12 @@ export function WorksModule({
   shell, projects, project, busy, error,
   onOpenWork, onCreateWork, onImportTxt,
   onRenameWork, onUpdateMeta, onUpdateShelf, onDeleteWork, onFetchOverview,
-  onContinue, api, onTrashRestored,
+  onContinue, api, onTrashRestored, onRefreshProjects, onProjectUpdated,
 }: WorksModuleProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [seriesOpen, setSeriesOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [status, setStatus] = useState("");
   const [menuId, setMenuId] = useState<string | null>(null);
@@ -176,6 +182,7 @@ export function WorksModule({
           <h3 title={item.name}>{item.name}</h3>
           <div className="work-card-badges">
             {item.pinned && <span className="work-card-badge is-pin">置顶</span>}
+            {item.seriesId && <span className="work-card-badge">系列作品</span>}
             {item.archived && <span className="work-card-badge is-muted">已归档</span>}
             <span className="work-card-badge">{current ? "当前作品" : "作品"}</span>
           </div>
@@ -240,6 +247,12 @@ export function WorksModule({
               <p>管理你的作品与草稿；也可以把已有的 TXT / Markdown / DOCX 书稿导入为新作品，预览分章后保存。</p>
             </div>
             <div className="module-actions">
+              {api && typeof api.listSeries === "function" && (
+                <button type="button" className="secondary-button"
+                  onClick={() => { resetMessages(); setSeriesOpen(true); }}>
+                  <Icon name="book" />系列与共享世界观
+                </button>
+              )}
               {api && (
                 <button type="button" className="secondary-button" onClick={() => { resetMessages(); setTrashOpen(true); }}>
                   <Icon name="trash" />回收站
@@ -341,6 +354,12 @@ export function WorksModule({
             await onTrashRestored?.(result);
             setStatus(result.message || "已从回收站恢复");
           }} />
+      )}
+      {api && seriesOpen && typeof api.listSeries === "function" && (
+        <SeriesDialog api={api} projects={projects} currentProject={project}
+          onClose={() => setSeriesOpen(false)}
+          onProjectUpdated={onProjectUpdated}
+          onRefreshProjects={onRefreshProjects} />
       )}
     </div>
   );

@@ -103,6 +103,7 @@ class ProjectSummary(ContractModel):
     created_at: datetime | None = None
     pinned: bool = False
     archived: bool = False
+    series_id: str | None = None
 
 
 class ProjectCreateRequest(ContractModel):
@@ -123,6 +124,7 @@ class ProjectMetadataUpdate(ContractModel):
     tags: list[str] | None = Field(default=None, max_length=12)
     target_words: int | None = Field(default=None, ge=0, le=10_000_000)
     daily_goal_words: int | None = Field(default=None, ge=0, le=100_000)
+    series_id: str | None = Field(default=None, pattern=r"^series-[0-9a-f]{12}$")
 
 
 class ProjectDeleteRequest(ContractModel):
@@ -144,6 +146,7 @@ class ProjectOverview(ContractModel):
     tags: list[str] = Field(default_factory=list)
     target_words: int | None = None
     daily_goal_words: int | None = None
+    series_id: str | None = None
 
 
 class VolumeInfo(ContractModel):
@@ -215,6 +218,78 @@ class ShelfStateUpdate(ContractModel):
     pinned: bool | None = None
     archived: bool | None = None
 
+
+# ---------------------------------------------------------------------------
+# P2-19: multi-book series / shared worldview
+# ---------------------------------------------------------------------------
+
+SeriesSharedEntryType = Literal["worldview", "rule", "timeline", "relationship"]
+
+
+class SeriesSharedEntry(ContractModel):
+    id: str = Field(pattern=r"^ss-[0-9a-f]{12}$")
+    type: SeriesSharedEntryType
+    name: str = Field(min_length=1, max_length=200)
+    aliases: list[str] = Field(default_factory=list, max_length=20)
+    fields: dict[str, str] = Field(default_factory=dict)
+    body: str = Field(default="", max_length=8000)
+
+
+class SeriesSharedEntryCreateRequest(ContractModel):
+    type: SeriesSharedEntryType = "worldview"
+    name: str = Field(min_length=1, max_length=200)
+    aliases: list[str] = Field(default_factory=list, max_length=20)
+    fields: dict[str, str] = Field(default_factory=dict)
+    body: str = Field(default="", max_length=8000)
+
+
+class SeriesCreateRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+
+
+class SeriesUpdateRequest(ContractModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=1000)
+
+
+class SeriesRecord(ContractModel):
+    id: str = Field(pattern=r"^series-[0-9a-f]{12}$")
+    name: str
+    description: str = ""
+    shared_entries: list[SeriesSharedEntry] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class SeriesLibraryDocument(ContractModel):
+    items: list[SeriesRecord] = Field(default_factory=list)
+
+
+class SeriesMember(ContractModel):
+    project_id: UUID
+    name: str
+
+
+class SeriesView(ContractModel):
+    id: str
+    name: str
+    description: str = ""
+    members: list[SeriesMember] = Field(default_factory=list)
+    shared_entries: list[SeriesSharedEntry] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class SeriesSyncResult(ContractModel):
+    series_id: str
+    series_name: str
+    project_id: UUID
+    entries_created: list[str] = Field(default_factory=list)
+    skipped: list[str] = Field(default_factory=list)
+    note: str = ""
+
+
 __all__ = [
     "BackupSettings",
     "BackupStatus",
@@ -228,6 +303,16 @@ __all__ = [
     "ProjectMetadataUpdate",
     "ProjectDeleteRequest",
     "ProjectOverview",
+    "SeriesSharedEntryType",
+    "SeriesSharedEntry",
+    "SeriesSharedEntryCreateRequest",
+    "SeriesCreateRequest",
+    "SeriesUpdateRequest",
+    "SeriesRecord",
+    "SeriesLibraryDocument",
+    "SeriesMember",
+    "SeriesView",
+    "SeriesSyncResult",
     "VolumeInfo",
     "VolumeCreateRequest",
     "VolumeRenameRequest",

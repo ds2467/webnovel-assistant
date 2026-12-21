@@ -78,6 +78,22 @@ function fakeApi(overrides: Record<string, unknown> = {}) {
       skipped: [],
       note: "拆书结果已写入当前作品。",
     }),
+    listBookTemplates: vi.fn().mockResolvedValue([]),
+    createBookTemplate: vi.fn().mockResolvedValue({
+      id: "bt-1234567890ab", name: "雾都模板", sourceAnalysisId: "ba-1234567890ab",
+      sourceTitle: "雾都参考", summary: report.summary, structure: report.structure,
+      pacing: report.pacing, characters: report.characters, hooks: report.hooks,
+      style: report.style, techniques: report.techniques, advice: report.advice,
+      createdAt: "2026-12-19T08:00:00Z", updatedAt: "2026-12-19T08:00:00Z",
+    }),
+    applyBookTemplate: vi.fn().mockResolvedValue({
+      templateId: "bt-1234567890ab", templateName: "雾都模板",
+      settingsCreated: ["拆书模板·雾都模板"],
+      charactersCreated: ["模板角色·黄金陆沉"],
+      outlineCreated: true, outlineVolumeTitle: "模板参考·雾都模板",
+      outlineChaptersCreated: 4, skipped: [], note: "已套用。",
+    }),
+    deleteBookTemplate: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
   return api as WorkbenchApi & typeof api;
@@ -172,6 +188,50 @@ describe("AnalysisModule", () => {
     expect(within(reportRegion).getByRole("button", { name: "一键转为设定/角色/大纲" })).toBeDisabled();
     expect(within(reportRegion).getByText(/当前作品只读/)).toBeInTheDocument();
     expect(api.convertBookAnalysis).not.toHaveBeenCalled();
+  });
+
+  it("可从拆书报告保存结构化模板并套用/删除模板", async () => {
+    const api = fakeApi({
+      listBookAnalyses: vi.fn().mockResolvedValue([record({ report })]),
+    });
+    render(<AnalysisModule api={api} project={{ projectId: "p-1", name: "雾都余烬" }} />);
+    const reportRegion = await screen.findByRole("region", { name: "拆书报告" });
+    const templateBox = within(reportRegion).getByLabelText("保存为拆书模板");
+    await userEvent.type(within(templateBox).getByLabelText("拆书模板名称"), "雾都模板");
+    await userEvent.click(within(templateBox).getByRole("button", { name: "存为拆书模板" }));
+    await waitFor(() => expect(api.createBookTemplate).toHaveBeenCalledWith(
+      "ba-1234567890ab", { name: "雾都模板" },
+    ));
+    expect(await screen.findByText(/存为模板「雾都模板」/)).toBeInTheDocument();
+
+    const library = screen.getByRole("region", { name: "拆书模板库" });
+    expect(within(library).getByText("雾都模板")).toBeInTheDocument();
+    expect(within(library).getByText(/1 人物 · 2 技巧/)).toBeInTheDocument();
+    await userEvent.click(within(library).getByRole("button", { name: "套用到当前作品" }));
+    await waitFor(() => expect(api.applyBookTemplate).toHaveBeenCalledWith("p-1", "bt-1234567890ab"));
+    expect(await screen.findByText(/新建 1 条设定、新建 1 个角色/)).toBeInTheDocument();
+
+    await userEvent.click(within(library).getByRole("button", { name: "删除模板" }));
+    await userEvent.click(within(library).getByRole("button", { name: "确认删除模板" }));
+    await waitFor(() => expect(api.deleteBookTemplate).toHaveBeenCalledWith("bt-1234567890ab"));
+    expect(await within(library).findByText(/还没有拆书模板/)).toBeInTheDocument();
+  });
+
+  it("拆书模板列表展示已有模板并在未打开作品时禁用套用", async () => {
+    const api = fakeApi({
+      listBookTemplates: vi.fn().mockResolvedValue([{
+        id: "bt-1234567890ab", name: "雾都三幕模板", sourceTitle: "雾都参考",
+        summary: report.summary, structure: report.structure, pacing: report.pacing,
+        characters: report.characters, hooks: report.hooks, style: report.style,
+        techniques: report.techniques, advice: report.advice,
+        createdAt: "2026-12-19T08:00:00Z", updatedAt: "2026-12-19T08:00:00Z",
+      }]),
+    });
+    render(<AnalysisModule api={api} project={null} />);
+    const library = await screen.findByRole("region", { name: "拆书模板库" });
+    expect(within(library).getByText("雾都三幕模板")).toBeInTheDocument();
+    expect(within(library).getByRole("button", { name: "套用到当前作品" })).toBeDisabled();
+    expect(within(library).getByText(/打开一部作品后，可把模板套用/)).toBeInTheDocument();
   });
 
   it("拒绝非 TXT 文件，删除参考需两步确认", async () => {

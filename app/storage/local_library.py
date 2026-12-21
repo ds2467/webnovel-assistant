@@ -19,9 +19,11 @@ from pathlib import Path
 from app.storage.atomic import atomic_write_text
 
 from app.models import (
+    BookTemplateLibraryDocument,
     ConflictError,
     KnowledgeLibraryDocument,
     PromptLibraryDocument,
+    SeriesLibraryDocument,
     ShelfDocument,
     UiPreferences,
 )
@@ -32,6 +34,8 @@ PROMPTS_FILE_NAME = "prompts.json"
 KNOWLEDGE_FILE_NAME = "knowledge-cards.json"
 PREFERENCES_FILE_NAME = "preferences.json"
 SHELF_FILE_NAME = "shelf.json"
+BOOK_TEMPLATES_FILE_NAME = "book-templates.json"
+SERIES_FILE_NAME = "series.json"
 
 
 def default_app_data_dir() -> Path:
@@ -67,6 +71,14 @@ class LocalLibraryStore:
     def shelf_path(self) -> Path:
         return self._root / SHELF_FILE_NAME
 
+    @property
+    def book_templates_path(self) -> Path:
+        return self._root / LIBRARY_DIR_NAME / BOOK_TEMPLATES_FILE_NAME
+
+    @property
+    def series_path(self) -> Path:
+        return self._root / LIBRARY_DIR_NAME / SERIES_FILE_NAME
+
     def load_prompts(self) -> PromptLibraryDocument:
         return self._read(self.prompts_path, PromptLibraryDocument, "提示词")
 
@@ -90,6 +102,18 @@ class LocalLibraryStore:
 
     def save_shelf(self, document: ShelfDocument) -> None:
         self._write(self.shelf_path, document)
+
+    def load_book_templates(self) -> BookTemplateLibraryDocument:
+        return self._read(self.book_templates_path, BookTemplateLibraryDocument, "拆书模板")
+
+    def save_book_templates(self, document: BookTemplateLibraryDocument) -> None:
+        self._write(self.book_templates_path, document)
+
+    def load_series(self) -> SeriesLibraryDocument:
+        return self._read(self.series_path, SeriesLibraryDocument, "系列")
+
+    def save_series(self, document: SeriesLibraryDocument) -> None:
+        self._write(self.series_path, document)
 
     def _read(self, path: Path, model, label: str):
         if not path.exists():

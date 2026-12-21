@@ -110,6 +110,59 @@ def register_library_routes(app: FastAPI) -> None:
         )
         return success(result)
 
+    # --- P2-20: structured book-analysis templates (app-level) ---
+
+    @app.get("/api/v1/book-templates")
+    def list_book_templates(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.book_template_service.list())
+
+    @app.post("/api/v1/book-analyses/{analysis_id}/templates", status_code=201)
+    def create_book_template(
+        analysis_id: str, payload: BookTemplateCreateRequest, request: Request
+    ):
+        require_write(request)
+        template = request.app.state.book_template_service.create_from_analysis(
+            analysis_id, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=book_template_create template_id=%s analysis_id=%s",
+            template.id, analysis_id,
+        )
+        return success(template, 201)
+
+    @app.patch("/api/v1/book-templates/{template_id}")
+    def update_book_template(
+        template_id: str, payload: BookTemplateUpdateRequest, request: Request
+    ):
+        require_write(request)
+        return success(request.app.state.book_template_service.update(template_id, payload))
+
+    @app.delete("/api/v1/book-templates/{template_id}", status_code=204)
+    def delete_book_template(
+        template_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        request.app.state.book_template_service.delete(template_id, payload.confirmation)
+        return Response(status_code=204)
+
+    @app.post("/api/v1/projects/{project_id}/book-templates/{template_id}/apply")
+    def apply_book_template(
+        project_id: str, template_id: str, payload: BookTemplateApplyRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.book_template_service.apply(
+            context, template_id, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=book_template_apply project_id=%s template_id=%s "
+            "settings=%d characters=%d outline=%s",
+            context.project_id, template_id, len(result.settings_created),
+            len(result.characters_created), result.outline_created,
+        )
+        return success(result)
+
     # --- Studio local library: prompts, knowledge cards, UI preferences ---
     # App-level data under %LOCALAPPDATA%\\ShimoWritingWorkbench (not project data).
 
@@ -195,3 +248,58 @@ def register_library_routes(app: FastAPI) -> None:
         require_write(request)
         request.app.state.trash_service.delete_permanent(trash_id, payload.confirmation)
         return Response(status_code=204)
+
+    # --- P2-19: multi-book series / shared worldview ---
+
+    @app.get("/api/v1/series")
+    def list_series(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.series_service.list_views())
+
+    @app.post("/api/v1/series", status_code=201)
+    def create_series(payload: SeriesCreateRequest, request: Request):
+        require_write(request)
+        view = request.app.state.series_service.create(payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=series_create series_id=%s", view.id,
+        )
+        return success(view, 201)
+
+    @app.patch("/api/v1/series/{series_id}")
+    def update_series(series_id: str, payload: SeriesUpdateRequest, request: Request):
+        require_write(request)
+        return success(request.app.state.series_service.update(series_id, payload))
+
+    @app.delete("/api/v1/series/{series_id}", status_code=204)
+    def delete_series(series_id: str, payload: ConfirmationRequest, request: Request):
+        require_write(request)
+        request.app.state.series_service.delete(series_id, payload.confirmation)
+        return Response(status_code=204)
+
+    @app.post("/api/v1/series/{series_id}/shared-entries", status_code=201)
+    def add_series_shared_entry(
+        series_id: str, payload: SeriesSharedEntryCreateRequest, request: Request
+    ):
+        require_write(request)
+        return success(request.app.state.series_service.add_shared_entry(series_id, payload), 201)
+
+    @app.delete("/api/v1/series/{series_id}/shared-entries/{entry_id}")
+    def delete_series_shared_entry(series_id: str, entry_id: str, request: Request):
+        require_write(request)
+        return success(request.app.state.series_service.delete_shared_entry(series_id, entry_id))
+
+    @app.post("/api/v1/projects/{project_id}/series/sync")
+    def sync_series_to_project(project_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        summary = request.app.state.project_service.summary_for(context.project_id)
+        if not summary.series_id:
+            raise BusinessRuleError("当前作品尚未加入任何系列")
+        result = request.app.state.series_service.sync_to_project(
+            context, summary.series_id, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=series_sync project_id=%s series_id=%s created=%d",
+            context.project_id, result.series_id, len(result.entries_created),
+        )
+        return success(result)

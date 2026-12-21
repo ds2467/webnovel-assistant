@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ShellBridge } from "../shell";
-import type { DocumentImportInput, ProjectSummary } from "../types";
+import type { DocumentImportInput, ProjectSummary, SeriesSharedEntryType, SeriesView } from "../types";
 import { WorksModule } from "./WorksModule";
 
 const summaries: ProjectSummary[] = [
@@ -367,4 +367,82 @@ it("test_复制书库路径_写入剪贴板并提示", async () => {
   await user.click(within(menu).getByRole("menuitem", { name: "复制书库路径" }));
   expect(writeText).toHaveBeenCalledWith("C:/Books/旧梦");
   expect(await screen.findByRole("status")).toHaveTextContent("已复制书库路径");
+});
+
+it("test_系列与共享世界观_可创建系列、加入作品、维护共享设定并同步到当前作品", async () => {
+  const user = userEvent.setup();
+  const baseSeries: SeriesView = {
+    id: "series-1234567890ab", name: "雾港三部曲", description: "共享旧城设定",
+    members: [], sharedEntries: [], createdAt: "2026-12-19T08:00:00Z",
+    updatedAt: "2026-12-19T08:00:00Z",
+  };
+  let currentSeries = baseSeries;
+  const api = {
+    previewImport: vi.fn(),
+    listSeries: vi.fn().mockImplementation(async () => [currentSeries]),
+    createSeries: vi.fn().mockImplementation(async (payload: { name: string; description?: string }) => {
+      currentSeries = { ...currentSeries, name: payload.name, description: payload.description ?? "" };
+      return currentSeries;
+    }),
+    updateProjectMetadata: vi.fn().mockImplementation(async (projectId: string, payload: { seriesId?: string | null }) => {
+      if (payload.seriesId) {
+        currentSeries = { ...currentSeries, members: [{ projectId: "p-1", name: "旧梦" }] };
+      } else {
+        currentSeries = { ...currentSeries, members: [] };
+      }
+      return {
+        ...summaries.find((item) => item.projectId === projectId)!,
+        seriesId: payload.seriesId ?? null,
+      };
+    }),
+    addSeriesSharedEntry: vi.fn().mockImplementation(async (_id: string, payload: { type: SeriesSharedEntryType; name: string; body?: string }) => {
+      currentSeries = {
+        ...currentSeries,
+        sharedEntries: [{
+          id: "ss-1234567890ab", type: payload.type, name: payload.name,
+          aliases: [], fields: {}, body: payload.body ?? "",
+        }],
+      };
+      return { ...currentSeries, members: [{ projectId: "p-1", name: "旧梦" }] };
+    }),
+    deleteSeriesSharedEntry: vi.fn().mockImplementation(async () => {
+      currentSeries = { ...currentSeries, sharedEntries: [] };
+      return { ...currentSeries, members: [{ projectId: "p-1", name: "旧梦" }] };
+    }),
+    syncSeriesToProject: vi.fn().mockResolvedValue({
+      seriesId: baseSeries.id, seriesName: "雾港三部曲", projectId: "p-1",
+      entriesCreated: ["系列设定·雾港潮汐历"], skipped: [], note: "已同步。",
+    }),
+  };
+  const onProjectUpdated = vi.fn();
+  const props = setup({
+    api, project: { projectId: "p-1", name: "旧梦" }, onProjectUpdated,
+  });
+  await user.click(screen.getByRole("button", { name: /系列与共享世界观/ }));
+  const dialog = await screen.findByRole("dialog", { name: "系列与共享世界观" });
+  await within(dialog).findByRole("button", { name: /雾港三部曲/ });
+
+  await user.selectOptions(within(dialog).getByLabelText("选择要加入系列的作品"), "p-1");
+  await user.click(within(dialog).getByRole("button", { name: "加入系列" }));
+  await waitFor(() => expect(api.updateProjectMetadata).toHaveBeenCalledWith(
+    "p-1", { seriesId: baseSeries.id },
+  ));
+  expect(onProjectUpdated).toHaveBeenCalledWith(expect.objectContaining({ projectId: "p-1", seriesId: baseSeries.id }));
+
+  await user.type(within(dialog).getByLabelText("共享设定名称"), "雾港潮汐历");
+  await user.type(within(dialog).getByLabelText("共享设定内容"), "潮汐决定城门开合。");
+  await user.click(within(dialog).getByRole("button", { name: "添加共享设定" }));
+  await waitFor(() => expect(api.addSeriesSharedEntry).toHaveBeenCalledWith(baseSeries.id, {
+    type: "worldview", name: "雾港潮汐历", body: "潮汐决定城门开合。",
+  }));
+  expect(await within(dialog).findByText("雾港潮汐历")).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "同步共享设定到当前作品" }));
+  await waitFor(() => expect(api.syncSeriesToProject).toHaveBeenCalledWith("p-1"));
+  expect(await within(dialog).findByText(/已同步 1 条共享设定到当前作品/)).toBeInTheDocument();
+
+  await user.click(within(dialog).getByRole("button", { name: "移除" }));
+  await waitFor(() => expect(api.deleteSeriesSharedEntry).toHaveBeenCalledWith(baseSeries.id, "ss-1234567890ab"));
+  expect(await within(dialog).findByText("还没有共享设定。")).toBeInTheDocument();
+  expect(props.onUpdateMeta).not.toHaveBeenCalled();
 });

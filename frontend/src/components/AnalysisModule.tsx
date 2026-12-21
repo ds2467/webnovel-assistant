@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
-  BookAnalysisConvertTarget, BookAnalysisRecord, ContextPreview, ModelConfigView, Project,
+  BookAnalysisConvertTarget, BookAnalysisRecord, BookTemplate, ContextPreview, ModelConfigView, Project,
 } from "../types";
 import { Icon } from "./Icon";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
@@ -80,6 +80,20 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
   const [distillDone, setDistillDone] = useState<Record<string, boolean>>({});
   const [convertKey, setConvertKey] = useState("");
   const [convertDone, setConvertDone] = useState<Record<string, boolean>>({});
+  const [templates, setTemplates] = useState<BookTemplate[]>([]);
+  const [templateName, setTemplateName] = useState("");
+  const [templateBusy, setTemplateBusy] = useState("");
+  const [templateDeleteArmed, setTemplateDeleteArmed] = useState<string | null>(null);
+  const hasTemplateApi = typeof api.listBookTemplates === "function";
+
+  const loadTemplates = useCallback(async () => {
+    if (!hasTemplateApi) return;
+    try {
+      setTemplates(await api.listBookTemplates());
+    } catch {
+      setTemplates([]);
+    }
+  }, [api, hasTemplateApi]);
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -99,8 +113,9 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
 
   useEffect(() => {
     void loadList();
+    void loadTemplates();
     api.getModelConfig().then(setConfig).catch(() => setConfig(null));
-  }, [api, loadList]);
+  }, [api, loadList, loadTemplates]);
 
   const current = useMemo(
     () => items.find((item) => item.id === selectedId) ?? null,
@@ -276,6 +291,61 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
   };
 
   const report = current?.report ?? null;
+
+  const createTemplate = async () => {
+    if (!current?.report || templateBusy) return;
+    const name = templateName.trim();
+    if (!name) { setError("请输入拆书模板名称。"); return; }
+    setTemplateBusy("create"); setError(""); setNotice("");
+    try {
+      const created = await api.createBookTemplate(current.id, { name });
+      setTemplates((rows) => [created, ...rows.filter((item) => item.id !== created.id)]);
+      setTemplateName("");
+      setNotice(`已把「${current.title}」的结构化拆书报告存为模板「${created.name}」，可复用到其他作品。`);
+    } catch (err) {
+      setError(messageOf(err, "拆分模板创建失败，请稍后重试。"));
+    } finally {
+      setTemplateBusy("");
+    }
+  };
+
+  const applyTemplate = async (template: BookTemplate) => {
+    if (templateBusy) return;
+    if (!project) { setError("请先在「作品」里打开一部作品，再套用拆书模板。"); return; }
+    if (projectReadOnly) { setError("当前作品只读，不能套用拆书模板写入设定、角色或大纲。"); return; }
+    setTemplateBusy(`apply:${template.id}`); setError(""); setNotice("");
+    try {
+      const result = await api.applyBookTemplate(project.projectId, template.id);
+      const parts: string[] = [];
+      if (result.settingsCreated.length > 0) parts.push(`新建 ${result.settingsCreated.length} 条设定`);
+      if (result.charactersCreated.length > 0) parts.push(`新建 ${result.charactersCreated.length} 个角色`);
+      if (result.outlineCreated) {
+        parts.push(`追加大纲卷「${result.outlineVolumeTitle}」（${result.outlineChaptersCreated} 章）`);
+      }
+      if (parts.length === 0) parts.push("没有新增内容");
+      const skipped = result.skipped.length > 0 ? `；跳过：${result.skipped.join("、")}` : "";
+      setNotice(`已套用模板「${template.name}」：${parts.join("、")}${skipped}。${result.note}`);
+    } catch (err) {
+      setError(messageOf(err, "拆书模板套用失败，请稍后重试。"));
+    } finally {
+      setTemplateBusy("");
+    }
+  };
+
+  const removeTemplate = async (template: BookTemplate) => {
+    if (templateBusy) return;
+    setTemplateBusy(`delete:${template.id}`); setError(""); setNotice("");
+    try {
+      await api.deleteBookTemplate(template.id);
+      setTemplates((rows) => rows.filter((item) => item.id !== template.id));
+      setTemplateDeleteArmed(null);
+      setNotice(`已删除拆书模板「${template.name}」。`);
+    } catch (err) {
+      setError(messageOf(err, "删除拆书模板失败，请稍后重试。"));
+    } finally {
+      setTemplateBusy("");
+    }
+  };
 
   return (
     <div className="module-page">
@@ -459,6 +529,26 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
                           <p className="s1-hint">当前作品只读，无法写入设定、角色库或大纲。</p>
                         )}
                       </div>
+                      {hasTemplateApi && (
+                        <div className="analysis-convert" aria-label="保存为拆书模板">
+                          <div className="analysis-convert-head">
+                            <h4>存为拆书模板</h4>
+                            <span className="s1-hint">保留报告的结构化字段，之后可套用到任意作品</span>
+                          </div>
+                          <div className="analysis-instruction-row">
+                            <label>模板名称
+                              <input value={templateName} maxLength={200} aria-label="拆书模板名称"
+                                placeholder={`例如：${current.title}三幕结构模板`}
+                                onChange={(event) => setTemplateName(event.target.value)} />
+                            </label>
+                            <button type="button" className="secondary-button"
+                              disabled={!!templateBusy || !templateName.trim()}
+                              onClick={() => void createTemplate()}>
+                              {templateBusy === "create" ? "保存中…" : "存为拆书模板"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </section>
                   )}
 
@@ -515,6 +605,65 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
                 </article>
               )}
             </div>
+          )}
+
+          {hasTemplateApi && (
+            <section className="analysis-template-library" aria-label="拆书模板库">
+              <div className="s1-section-heading">
+                <h3>拆书模板库</h3>
+                <span className="s1-hint">结构化模板独立保存在本机，套用时按名称去重写入当前作品</span>
+              </div>
+              {templates.length === 0 ? (
+                <p className="s1-hint">还没有拆书模板。在上方已生成的拆书报告里输入名称，即可保存为可复用模板。</p>
+              ) : (
+                <div className="analysis-template-grid">
+                  {templates.map((template) => (
+                    <article key={template.id} className="analysis-card">
+                      <header className="analysis-report-head">
+                        <h4>{template.name}</h4>
+                        <span className="s1-hint">
+                          {template.sourceTitle || "手动整理"} · {template.characters.length} 人物 · {template.techniques.length} 技巧
+                        </span>
+                      </header>
+                      {template.summary && <p>{template.summary}</p>}
+                      <details>
+                        <summary>查看结构化内容</summary>
+                        {template.structure && <p><strong>结构：</strong>{template.structure}</p>}
+                        {template.pacing && <p><strong>节奏：</strong>{template.pacing}</p>}
+                        {template.style && <p><strong>文风：</strong>{template.style}</p>}
+                        {template.hooks.length > 0 && <p><strong>钩子：</strong>{template.hooks.join("；")}</p>}
+                        {template.techniques.length > 0 && <p><strong>技巧：</strong>{template.techniques.join("；")}</p>}
+                        {template.advice.length > 0 && <p><strong>建议：</strong>{template.advice.join("；")}</p>}
+                      </details>
+                      <div className="analysis-distill">
+                        <button type="button" className="primary-button"
+                          disabled={!!templateBusy || !project || projectReadOnly}
+                          title={!project ? "请先打开一部作品" : projectReadOnly ? "当前作品只读" : ""}
+                          onClick={() => void applyTemplate(template)}>
+                          {templateBusy === `apply:${template.id}` ? "套用中…" : "套用到当前作品"}
+                        </button>
+                        {templateDeleteArmed === template.id ? (
+                          <>
+                            <button type="button" className="secondary-button"
+                              onClick={() => setTemplateDeleteArmed(null)}>取消</button>
+                            <button type="button" className="danger-button" disabled={!!templateBusy}
+                              onClick={() => void removeTemplate(template)}>
+                              {templateBusy === `delete:${template.id}` ? "删除中…" : "确认删除模板"}
+                            </button>
+                          </>
+                        ) : (
+                          <button type="button" className="secondary-button" disabled={!!templateBusy}
+                            onClick={() => setTemplateDeleteArmed(template.id)}>删除模板</button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+              {!project && templates.length > 0 && (
+                <p className="s1-hint">打开一部作品后，可把模板套用到当前作品的设定、角色库与大纲。</p>
+              )}
+            </section>
           )}
         </div>
       </div>

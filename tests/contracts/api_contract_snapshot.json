@@ -710,6 +710,176 @@
       },
       "module": "studio"
     },
+    "BookTemplate": {
+      "fields": {
+        "advice": {
+          "annotation": "list",
+          "required": false
+        },
+        "characters": {
+          "annotation": "list",
+          "required": false
+        },
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "hooks": {
+          "annotation": "list",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "pacing": {
+          "annotation": "str",
+          "required": false
+        },
+        "sourceAnalysisId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "sourceTitle": {
+          "annotation": "str",
+          "required": false
+        },
+        "structure": {
+          "annotation": "str",
+          "required": false
+        },
+        "style": {
+          "annotation": "str",
+          "required": false
+        },
+        "summary": {
+          "annotation": "str",
+          "required": false
+        },
+        "techniques": {
+          "annotation": "list",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        }
+      },
+      "module": "studio"
+    },
+    "BookTemplateApplyRequest": {
+      "fields": {
+        "targets": {
+          "annotation": "list",
+          "required": true
+        }
+      },
+      "module": "studio"
+    },
+    "BookTemplateApplyResult": {
+      "fields": {
+        "charactersCreated": {
+          "annotation": "list",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "outlineChaptersCreated": {
+          "annotation": "int",
+          "required": false
+        },
+        "outlineCreated": {
+          "annotation": "bool",
+          "required": false
+        },
+        "outlineVolumeTitle": {
+          "annotation": "str",
+          "required": false
+        },
+        "settingsCreated": {
+          "annotation": "list",
+          "required": false
+        },
+        "skipped": {
+          "annotation": "list",
+          "required": false
+        },
+        "templateId": {
+          "annotation": "str",
+          "required": true
+        },
+        "templateName": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "studio"
+    },
+    "BookTemplateCreateRequest": {
+      "fields": {
+        "name": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "studio"
+    },
+    "BookTemplateLibraryDocument": {
+      "fields": {
+        "items": {
+          "annotation": "list",
+          "required": false
+        }
+      },
+      "module": "studio"
+    },
+    "BookTemplateUpdateRequest": {
+      "fields": {
+        "advice": {
+          "annotation": "list[str] | None",
+          "required": false
+        },
+        "characters": {
+          "annotation": "list[studio.BookAnalysisCharacter] | None",
+          "required": false
+        },
+        "hooks": {
+          "annotation": "list[str] | None",
+          "required": false
+        },
+        "name": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "pacing": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "structure": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "style": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "summary": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "techniques": {
+          "annotation": "list[str] | None",
+          "required": false
+        }
+      },
+      "module": "studio"
+    },
     "CandidateAdoptRequest": {
       "fields": {
         "confirmation": {
@@ -4287,6 +4457,10 @@
           "annotation": "str | None",
           "required": false
         },
+        "seriesId": {
+          "annotation": "str | None",
+          "required": false
+        },
         "tags": {
           "annotation": "list[str] | None",
           "required": false
@@ -4335,6 +4509,10 @@
         "schemaVersion": {
           "annotation": "int",
           "required": true
+        },
+        "seriesId": {
+          "annotation": "str | None",
+          "required": false
         },
         "tags": {
           "annotation": "list",
@@ -4393,6 +4571,10 @@
         "schemaVersion": {
           "annotation": "int",
           "required": true
+        },
+        "seriesId": {
+          "annotation": "str | None",
+          "required": false
         }
       },
       "module": "project"
@@ -5000,6 +5182,199 @@
         }
       },
       "module": "settings"
+    },
+    "SeriesCreateRequest": {
+      "fields": {
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "project"
+    },
+    "SeriesLibraryDocument": {
+      "fields": {
+        "items": {
+          "annotation": "list",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "SeriesMember": {
+      "fields": {
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "projectId": {
+          "annotation": "UUID",
+          "required": true
+        }
+      },
+      "module": "project"
+    },
+    "SeriesRecord": {
+      "fields": {
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "sharedEntries": {
+          "annotation": "list",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        }
+      },
+      "module": "project"
+    },
+    "SeriesSharedEntry": {
+      "fields": {
+        "aliases": {
+          "annotation": "list",
+          "required": false
+        },
+        "body": {
+          "annotation": "str",
+          "required": false
+        },
+        "fields": {
+          "annotation": "dict",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "type": {
+          "annotation": "Literal",
+          "required": true
+        }
+      },
+      "module": "project"
+    },
+    "SeriesSharedEntryCreateRequest": {
+      "fields": {
+        "aliases": {
+          "annotation": "list",
+          "required": false
+        },
+        "body": {
+          "annotation": "str",
+          "required": false
+        },
+        "fields": {
+          "annotation": "dict",
+          "required": false
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "type": {
+          "annotation": "Literal",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "SeriesSyncResult": {
+      "fields": {
+        "entriesCreated": {
+          "annotation": "list",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "projectId": {
+          "annotation": "UUID",
+          "required": true
+        },
+        "seriesId": {
+          "annotation": "str",
+          "required": true
+        },
+        "seriesName": {
+          "annotation": "str",
+          "required": true
+        },
+        "skipped": {
+          "annotation": "list",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "SeriesUpdateRequest": {
+      "fields": {
+        "description": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "name": {
+          "annotation": "str | None",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "SeriesView": {
+      "fields": {
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "members": {
+          "annotation": "list",
+          "required": false
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "sharedEntries": {
+          "annotation": "list",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        }
+      },
+      "module": "project"
     },
     "SessionInfo": {
       "fields": {
