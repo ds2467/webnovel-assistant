@@ -107,3 +107,18 @@ def test_executor_persist_failure_still_returns_billed_result(tmp_path: Path):
     # The in-process cache still serves the exact retry.
     replay = executor.execute(project_id, "draft-generate", "key-2", "fp", lambda: None)
     assert replay == sample_status()
+
+
+def test_store_decodes_legacy_app_models_type_path(tmp_path: Path):
+    store = IdempotencyStore(tmp_path)
+    store.path.parent.mkdir(parents=True, exist_ok=True)
+    store.path.write_text(
+        '{"version":1,"entries":{"legacy":{"fingerprint":"fp","result":'
+        '{"kind":"model","type":"app.models:CostBudgetStatus","payload":'
+        '{"dailyLimitCny":1.5,"todayCostCny":1.2,"dailyRatio":0.8,'
+        '"level":"warning","message":"legacy"}}}}}',
+        "utf-8",
+    )
+    restored = IdempotencyStore(tmp_path).get("legacy", "fp")
+    assert isinstance(restored, CostBudgetStatus)
+    assert restored.message == "legacy"

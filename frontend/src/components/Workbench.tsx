@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
-import { useChapterEditor } from "../editor/useChapterEditor";
+import type { WorkbenchApi } from "../api/client";
 import type {
-  BackupStatus, CandidateMode, CandidateView, Project, RewriteAction, SearchResult, Snapshot, TrashEntry, VolumeInfo,
+  BackupStatus, Project, RewriteAction, SearchResult,
 } from "../types";
-import { RELEASE_SCOPE, type ToolKey } from "../scope";
+import { RELEASE_SCOPE } from "../scope";
 import { useAssistantRail, type RailTab } from "../useAssistantRail";
+import { useCandidates } from "../workbench/useCandidates";
+import { useChapterCatalog } from "../workbench/useChapterCatalog";
+import { useSnapshots } from "../workbench/useSnapshots";
+import { useWorkbenchDialogs } from "../workbench/useWorkbenchDialogs";
 import { ArchivePanel } from "./ArchivePanel";
 import { AssistantActionBar } from "./AssistantActionBar";
 import { BackupDialog } from "./BackupDialog";
-import { BiblePanel, type BibleView } from "./BiblePanel";
+import { BiblePanel } from "./BiblePanel";
 import { EmergencePanel } from "./EmergencePanel";
 import { MemoPanel } from "./MemoPanel";
 import { ChapterSidebar } from "./ChapterSidebar";
@@ -56,62 +59,54 @@ export function Workbench({
   api, project, readOnly = false, readOnlyReasons = [], onRefreshSession,
   onSelectDirectory, onOpenProject, onExitLibrary,
 }: WorkbenchProps) {
-  const [chapters, setChapters] = useState<Awaited<ReturnType<WorkbenchApi["listChapters"]>>>([]);
-  const [volumes, setVolumes] = useState<VolumeInfo[]>([]);
-  const [statsOpen, setStatsOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [backupOpen, setBackupOpen] = useState(false);
-  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
-  const [archiveOpen, setArchiveOpen] = useState(false);
-  const [bibleOpen, setBibleOpen] = useState(false);
-  const [bibleView, setBibleView] = useState<BibleView>("all");
-  const [memoOpen, setMemoOpen] = useState(false);
-  const [memoPreview, setMemoPreview] = useState("");
-  const [emergenceOpen, setEmergenceOpen] = useState(false);
-  const [outlineOpen, setOutlineOpen] = useState(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const [toolsInitialTool, setToolsInitialTool] = useState<ToolKey | undefined>(undefined);
-  const [toolsLeftSnapshot, setToolsLeftSnapshot] = useState<string | null>(null);
-  const [complianceOpen, setComplianceOpen] = useState(false);
-  const [complianceTab, setComplianceTab] = useState<"check" | "format">("check");
+  const projectId = project.projectId;
   const [findSignal, setFindSignal] = useState(0);
   const [findPreset, setFindPreset] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingCaretRef = useRef<number | "end" | null>(null);
   const [selection, setSelection] = useState<SelectionTarget | null>(null);
-  const [rewriteDialog, setRewriteDialog] = useState<{ action: RewriteAction; selection: SelectionTarget } | null>(null);
   const [toolError, setToolError] = useState("");
-  const [wrapupOpen, setWrapupOpen] = useState(false);
-  const [wrapupBusy, setWrapupBusy] = useState(false);
-  const [wrapupNote, setWrapupNote] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [rightOpen, setRightOpen] = useState(true);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [focusSettings, setFocusSettings] = useState<FocusSettings>(() => loadFocusSettings());
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const commandShortcutRef = useRef<{
-    chapters: typeof chapters;
-    selectedId: string | null;
-    select: ((chapterId: string) => Promise<void>) | null;
-    snapshot: (() => void) | null;
-  }>({ chapters: [], selectedId: null, select: null, snapshot: null });
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [navigationBusy, setNavigationBusy] = useState(false);
-  const [actionError, setActionError] = useState("");
-  const [undoEntry, setUndoEntry] = useState<TrashEntry | null>(null);
-  const [undoBusy, setUndoBusy] = useState(false);
-  const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
-  const [snapshotLoading, setSnapshotLoading] = useState(false);
-  const [snapshotError, setSnapshotError] = useState("");
-  const [candidates, setCandidates] = useState<CandidateView[]>([]);
-  const [candidateLoading, setCandidateLoading] = useState(false);
-  const [candidateError, setCandidateError] = useState("");
-  const [candidateBusy, setCandidateBusy] = useState(false);
-  const adoptionBases = useRef<Record<string, string>>({});
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
   const [railDragging, setRailDragging] = useState(false);
   const railDragStart = useRef<{ x: number; width: number } | null>(null);
+
+  const clearToolError = useCallback(() => setToolError(""), []);
+  const dialogs = useWorkbenchDialogs(clearToolError);
+  const {
+    statsOpen, setStatsOpen,
+    exportOpen, setExportOpen,
+    backupOpen, setBackupOpen,
+    archiveOpen, setArchiveOpen,
+    bibleOpen, setBibleOpen, bibleView, openBible,
+    memoOpen, setMemoOpen, memoPreview, setMemoPreview,
+    emergenceOpen, setEmergenceOpen,
+    outlineOpen, setOutlineOpen,
+    toolsOpen, setToolsOpen, toolsInitialTool, setToolsInitialTool,
+    toolsLeftSnapshot, setToolsLeftSnapshot, openTools, closeTools,
+    complianceOpen, setComplianceOpen, complianceTab, openCompliance,
+    rewriteDialog, setRewriteDialog,
+    wrapupOpen, setWrapupOpen, wrapupBusy, setWrapupBusy, wrapupNote, setWrapupNote,
+  } = dialogs;
+
+  const catalog = useChapterCatalog({
+    api, projectId, readOnly, reloadNonce, setReloadNonce, onRefreshSession,
+  });
+  const {
+    chapters, volumes, selectedId, selected, orderedChapters, recoveryChapterCount,
+    catalogLoading, navigationBusy, setNavigationBusy, actionError,
+    undoEntry, clearUndoEntry, undoBusy, undoDeleteChapter,
+    editor, selectChapter, resolveConflict,
+    createChapter, renameChapter, toggleChapterStatus, deleteChapter,
+    createVolume, renameVolume, deleteVolume, reorderVolumes, moveChapter,
+    adoptRecovery, disposeInvalidRecovery,
+  } = catalog;
+
   const railAvailable: readonly RailTab[] = useMemo(
     () => ([
       ...(RELEASE_SCOPE.tools.materials ? ["materials" as const] : []),
@@ -124,18 +119,39 @@ export function Workbench({
     [],
   );
   const rail = useAssistantRail(railAvailable);
-  const selected = useMemo(() => chapters.find((item) => item.id === selectedId) ?? null, [chapters, selectedId]);
-  const orderedChapters = useMemo(
-    () => [...chapters].sort((left, right) => left.order - right.order),
-    [chapters],
-  );
-  const recoveryChapterCount = useMemo(
-    () => chapters.filter((item) => item.hasRecoveryCandidate).length,
-    [chapters],
-  );
-  const editor = useChapterEditor({
-    api, projectId: project.projectId, chapter: selected, reloadNonce, projectReadOnly: readOnly,
+  const rollbackDisabled = editor.readOnly
+    || !["clean", "saved"].includes(editor.status)
+    || !editor.fileHash;
+
+  const compareSnapshotFromPanel = useCallback((snapshotId: string) => {
+    setToolsInitialTool("comparison");
+    setToolsLeftSnapshot(snapshotId);
+    setToolsOpen(true);
+  }, [setToolsInitialTool, setToolsLeftSnapshot, setToolsOpen]);
+
+  const {
+    snapshots, snapshotLoading, snapshotError, refreshSnapshots,
+    createSnapshot, rollbackSnapshot, renameSnapshot,
+  } = useSnapshots({
+    api, projectId, selectedId, selected, editor, rollbackDisabled,
+    navigationBusy, setNavigationBusy, setReloadNonce, onCompareSnapshot: compareSnapshotFromPanel,
   });
+
+  const {
+    candidates, candidateLoading, candidateError, candidateBusy, adoptionBases,
+    refreshCandidates, createCandidate, adoptCandidate, dismissCandidate, rollbackCandidate,
+  } = useCandidates({
+    api, projectId, selectedId, selected, editor, rollbackDisabled,
+    setReloadNonce, refreshSnapshots,
+  });
+
+  const commandShortcutRef = useRef<{
+    chapters: typeof chapters;
+    selectedId: string | null;
+    select: ((chapterId: string) => Promise<void>) | null;
+    snapshot: (() => void) | null;
+  }>({ chapters: [], selectedId: null, select: null, snapshot: null });
+
 
   // Apply a caret request after controlled body updates (undo/redo/paste/replace).
   useEffect(() => {
@@ -186,6 +202,7 @@ export function Workbench({
     };
   }, [railDragging, rail]);
 
+
   const refreshBackupStatus = useCallback(async () => {
     if (!RELEASE_SCOPE.backups) return;
     try {
@@ -212,35 +229,6 @@ export function Workbench({
     return () => { active = false; };
   }, [api, project.projectId, readOnly, refreshBackupStatus]);
 
-  const loadVolumes = useCallback(async () => {
-    if (typeof api.listVolumes !== "function") return;
-    try {
-      setVolumes(await api.listVolumes(project.projectId));
-    } catch {
-      // Volume list is supplementary; chapter catalog still drives the sidebar.
-    }
-  }, [api, project.projectId]);
-
-  useEffect(() => { void loadVolumes(); }, [loadVolumes]);
-
-  const refreshSnapshots = useCallback(async (chapterId: string) => {
-    setSnapshotLoading(true);
-    try {
-      setSnapshots(await api.listSnapshots(project.projectId, chapterId));
-      setSnapshotError("");
-    } catch {
-      setSnapshotError("快照列表读取失败。");
-    } finally {
-      setSnapshotLoading(false);
-    }
-  }, [api, project.projectId]);
-
-  useEffect(() => {
-    if (!RELEASE_SCOPE.snapshots) return;
-    if (!selectedId) { setSnapshots([]); return; }
-    void refreshSnapshots(selectedId);
-  }, [refreshSnapshots, selectedId]);
-
   // 切换章节时，上一章的选区与改写/排版弹窗全部失效。
   useEffect(() => {
     setSelection(null);
@@ -248,29 +236,6 @@ export function Workbench({
     setComplianceOpen(false);
     setToolError("");
   }, [selectedId]);
-
-  const refreshCandidates = useCallback(async (chapterId: string) => {
-    setCandidateLoading(true);
-    try {
-      setCandidates(await api.listCandidates(project.projectId, chapterId));
-      setCandidateError("");
-    } catch {
-      setCandidateError("候选列表读取失败。");
-    } finally {
-      setCandidateLoading(false);
-    }
-  }, [api, project.projectId]);
-
-  useEffect(() => {
-    if (!selectedId) { setCandidates([]); return; }
-    void refreshCandidates(selectedId);
-  }, [refreshCandidates, selectedId]);
-
-  // Saving changes the chapter file hash, so pending candidates may become stale.
-  useEffect(() => {
-    if (!selectedId || !["clean", "saved"].includes(editor.status)) return;
-    void refreshCandidates(selectedId);
-  }, [editor.status, selectedId, refreshCandidates]);
 
   const saveBeforeExternalAction = async () => {
     if (navigationBusy) return false;
@@ -287,69 +252,6 @@ export function Workbench({
     return onOpenProject(destination, project.name);
   };
 
-  const createSnapshot = async (reason: string) => {
-    if (!selected || editor.readOnly || navigationBusy || snapshotLoading) return;
-    setNavigationBusy(true);
-    setSnapshotLoading(true);
-    setSnapshotError("");
-    try {
-      if (!await editor.save()) {
-        setSnapshotError("正文尚未安全保存，未创建快照。");
-        return;
-      }
-      await api.createSnapshot(project.projectId, selected.id, reason);
-      await refreshSnapshots(selected.id);
-    } catch {
-      setSnapshotError("快照创建失败，请检查本地书库后重试。");
-    } finally {
-      setSnapshotLoading(false);
-      setNavigationBusy(false);
-    }
-  };
-
-  const rollbackSnapshot = async (snapshotId: string) => {
-    if (!selected || rollbackDisabled || navigationBusy || snapshotLoading) return;
-    setNavigationBusy(true);
-    setSnapshotLoading(true);
-    setSnapshotError("");
-    try {
-      await api.rollbackSnapshot(project.projectId, snapshotId, editor.fileHash);
-      setReloadNonce((value) => value + 1);
-      await refreshSnapshots(selected.id);
-    } catch (error) {
-      setSnapshotError(error instanceof ApiError && error.status === 409
-        ? "回滚失败，当前版本已变化或存在待恢复内容。"
-        : "回滚失败，请检查本地书库后重试。");
-    } finally {
-      setSnapshotLoading(false);
-      setNavigationBusy(false);
-    }
-  };
-  const rollbackDisabled = editor.readOnly || !["clean", "saved"].includes(editor.status) || !editor.fileHash;
-
-  const renameSnapshot = async (snapshotId: string, name: string) => {
-    if (!selected || editor.readOnly || navigationBusy || snapshotLoading) return;
-    if (typeof api.renameSnapshot !== "function") return;
-    setSnapshotLoading(true);
-    setSnapshotError("");
-    try {
-      await api.renameSnapshot(project.projectId, selected.id, snapshotId, name);
-      await refreshSnapshots(selected.id);
-    } catch (error) {
-      setSnapshotError(error instanceof ApiError && error.status === 409
-        ? "命名失败，请刷新快照列表后重试。"
-        : "快照命名失败，请检查本地书库后重试。");
-    } finally {
-      setSnapshotLoading(false);
-    }
-  };
-
-  const compareSnapshotFromPanel = (snapshotId: string) => {
-    setToolsInitialTool("comparison");
-    setToolsLeftSnapshot(snapshotId);
-    setToolsOpen(true);
-  };
-
   const locateSearchResult = async (result: SearchResult, keyword: string) => {
     if (result.kind === "chapter") {
       if (result.resourceId !== selectedId) await selectChapter(result.resourceId);
@@ -360,76 +262,6 @@ export function Workbench({
       return;
     }
     if (result.kind === "setting") openBible("all");
-  };
-
-  // A9: suggestions live in the candidate inbox; only an explicit adoption writes.
-  const createCandidate = async (title: string, text: string): Promise<boolean> => {
-    if (!selected || editor.readOnly || candidateBusy) return false;
-    setCandidateBusy(true);
-    setCandidateError("");
-    try {
-      // Bind the candidate to the latest saved version so it is not stale at birth.
-      if (!["clean", "saved", "recovery"].includes(editor.status) && !await editor.save()) {
-        setCandidateError("正文尚未安全保存，未存入候选。");
-        return false;
-      }
-      await api.createCandidate(project.projectId, selected.id, { title, text, source: "manual" });
-      await refreshCandidates(selected.id);
-      return true;
-    } catch (error) {
-      setCandidateError(candidateErrorMessage(error, "存入候选失败"));
-      return false;
-    } finally {
-      setCandidateBusy(false);
-    }
-  };
-
-  const adoptCandidate = async (candidateId: string, mode: CandidateMode) => {
-    if (!selected || rollbackDisabled || candidateBusy) return;
-    setCandidateBusy(true);
-    setCandidateError("");
-    adoptionBases.current[candidateId] = editor.body;
-    try {
-      await api.adoptCandidate(
-        project.projectId, selected.id, candidateId, mode, "确认采纳", editor.fileHash,
-      );
-      setReloadNonce((value) => value + 1);
-      await Promise.all([refreshCandidates(selected.id), refreshSnapshots(selected.id)]);
-    } catch (error) {
-      delete adoptionBases.current[candidateId];
-      setCandidateError(candidateErrorMessage(error, "采纳候选失败"));
-    } finally {
-      setCandidateBusy(false);
-    }
-  };
-
-  const dismissCandidate = async (candidateId: string) => {
-    if (!selected || editor.readOnly || candidateBusy) return;
-    setCandidateBusy(true);
-    setCandidateError("");
-    try {
-      await api.dismissCandidate(project.projectId, selected.id, candidateId);
-      await refreshCandidates(selected.id);
-    } catch (error) {
-      setCandidateError(candidateErrorMessage(error, "忽略候选失败"));
-    } finally {
-      setCandidateBusy(false);
-    }
-  };
-
-  const rollbackCandidate = async (candidateId: string) => {
-    if (!selected || rollbackDisabled || candidateBusy) return;
-    setCandidateBusy(true);
-    setCandidateError("");
-    try {
-      await api.rollbackCandidate(project.projectId, selected.id, candidateId, editor.fileHash);
-      setReloadNonce((value) => value + 1);
-      await Promise.all([refreshCandidates(selected.id), refreshSnapshots(selected.id)]);
-    } catch (error) {
-      setCandidateError(candidateErrorMessage(error, "回滚候选失败"));
-    } finally {
-      setCandidateBusy(false);
-    }
   };
 
   // 收工是所有检查的汇总点：在这里保存、汇总，绝不打断正在打的字。
@@ -448,61 +280,6 @@ export function Workbench({
       setWrapupOpen(true);
     } finally {
       setWrapupBusy(false);
-    }
-  };
-
-  const refresh = useCallback(async () => {
-    try {
-      const items = await api.listChapters(project.projectId);
-      setChapters(items);
-      setSelectedId((current) => current && items.some((item) => item.id === current)
-        ? current
-        : (items.find((item) => item.hasRecoveryCandidate)?.id ?? items[0]?.id ?? null));
-      setActionError("");
-    void loadVolumes();
-    } catch {
-      setActionError("章节目录读取失败，请确认本地服务仍在运行。");
-    } finally {
-      setCatalogLoading(false);
-    }
-  }, [api, project.projectId, loadVolumes]);
-
-  useEffect(() => { void refresh(); }, [refresh]);
-  useEffect(() => {
-    if (!selectedId) return;
-    if (!["clean", "saved", "recovery"].includes(editor.status)) return;
-    setChapters((items) => {
-      const current = items.find((item) => item.id === selectedId);
-      if (!current || current.wordCount === editor.wordCount) return items;
-      return items.map((item) => item.id === selectedId ? { ...item, wordCount: editor.wordCount } : item);
-    });
-  }, [editor.wordCount, editor.status, selectedId]);
-
-  const selectChapter = async (chapterId: string) => {
-    if (chapterId === selectedId || navigationBusy) return;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      const canLeave = !selected
-        || editor.status === "recovery"
-        || editor.status === "conflict"
-        || await editor.save();
-      if (!canLeave) {
-        setActionError("当前章节尚未安全保存，请先处理上方状态提示。");
-        return;
-      }
-      // A conflicted chapter must not be left with an unreplayable log behind:
-      // that log would turn the whole project read-only on the next open. Keep
-      // the disk version, archive the draft, then move on.
-      if (editor.status === "conflict") {
-        await api.resolveConflict(project.projectId, selected!.id, "keep_disk");
-        await refresh();
-      }
-      setSelectedId(chapterId);
-    } catch {
-      setActionError("冲突留档失败，请先在上方提示中处置后再切换章节。");
-    } finally {
-      setNavigationBusy(false);
     }
   };
 
@@ -545,263 +322,6 @@ export function Workbench({
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
-
-  /** Resolve a conflict explicitly: keep the disk text or overwrite with the draft. */
-  const resolveConflict = async (choice: "keep_disk" | "keep_memory") => {
-    if (!selected || navigationBusy) return;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      const fresh = await api.getChapter(project.projectId, selected.id);
-      const result = await api.resolveConflict(
-        project.projectId, selected.id, choice, fresh.fileHash,
-      );
-      setReloadNonce((value) => value + 1);
-      await refresh();
-      if (onRefreshSession && (readOnly || result.readOnly !== readOnly)) {
-        await onRefreshSession();
-      }
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
-        setActionError("书库又发生了变化，请重新加载本章后再选择一次。");
-      } else if (error instanceof ApiError && error.status === 422) {
-        setActionError(error.message || "这一步没有生效，请重试。");
-      } else {
-        setActionError("冲突处置失败，请检查书库目录后重试。");
-      }
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const createChapter = async (title: string, volume: string): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      if (selected && editor.status !== "recovery" && !await editor.save()) return false;
-      const record = await api.createChapter(project.projectId, title, volume);
-      setChapters((items) => [...items, record.metadata]);
-      setSelectedId(record.id);
-      return true;
-    } catch {
-      setActionError("章节创建失败，请检查书库目录是否可写。");
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const renameChapter = async (chapterId: string, title: string): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      if (selected?.id === chapterId && !await editor.save()) return false;
-      const fresh = await api.getChapter(project.projectId, chapterId);
-      const record = await api.renameChapter(project.projectId, chapterId, title, fresh.fileHash);
-      setChapters((items) => items.map((item) => item.id === chapterId ? record.metadata : item));
-      if (selected?.id === chapterId) setReloadNonce((value) => value + 1);
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "章节重命名失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const toggleChapterStatus = async (chapterId: string, status: "草稿" | "定稿"): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      if (selected?.id === chapterId && !await editor.save()) return false;
-      const fresh = await api.getChapter(project.projectId, chapterId);
-      const record = await api.setChapterStatus(project.projectId, chapterId, status, fresh.fileHash);
-      setChapters((items) => items.map((item) => item.id === chapterId ? record.metadata : item));
-      if (selected?.id === chapterId) setReloadNonce((value) => value + 1);
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "章节状态更新失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const deleteChapter = async (chapterId: string): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      if (selected?.id === chapterId && !await editor.save()) return false;
-      const fresh = await api.getChapter(project.projectId, chapterId);
-      const entry = await api.deleteChapter(project.projectId, chapterId, fresh.fileHash);
-      setUndoEntry(entry ?? null);
-      await refresh();
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "章节删除失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const createVolume = async (name: string): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      setVolumes(await api.addVolume(project.projectId, name));
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "新建分卷失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const renameVolume = async (oldName: string, newName: string): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      if (selected && editor.status !== "recovery" && !await editor.save()) return false;
-      setVolumes(await api.renameVolume(project.projectId, oldName, newName));
-      await refresh();
-      setReloadNonce((value) => value + 1);
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "分卷重命名失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const deleteVolume = async (name: string): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      setVolumes(await api.deleteVolume(project.projectId, name));
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "删除分卷失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const reorderVolumes = async (names: string[]): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      setVolumes(await api.reorderVolumes(project.projectId, names));
-      await refresh();
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "调整分卷顺序失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  const moveChapter = async (chapterId: string, volume: string, position: number): Promise<boolean> => {
-    if (navigationBusy || readOnly) return false;
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      if (selected && editor.status !== "recovery" && !await editor.save()) return false;
-      await api.moveChapter(project.projectId, chapterId, volume, position);
-      await refresh();
-      setReloadNonce((value) => value + 1);
-      return true;
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "调整章节顺序失败"));
-      return false;
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
-
-  // P2-9: undo a chapter deletion by restoring it from the local recycle bin.
-  const undoDeleteChapter = async () => {
-    if (!undoEntry || undoBusy || navigationBusy) return;
-    setUndoBusy(true);
-    setActionError("");
-    try {
-      // Restoring switches the editor back to the restored chapter; save or
-      // archive the currently selected chapter first so edits are not lost.
-      const canLeave = !selected
-        || editor.status === "recovery"
-        || editor.status === "conflict"
-        || await editor.save();
-      if (!canLeave) {
-        setActionError("当前章节尚未安全保存，请先处理上方状态提示。");
-        return;
-      }
-      if (selected && editor.status === "conflict") {
-        await api.resolveConflict(project.projectId, selected.id, "keep_disk");
-        await refresh();
-      }
-      await api.restoreTrash(undoEntry.trashId);
-      const restoredId = undoEntry.chapterId;
-      setUndoEntry(null);
-      await refresh();
-      if (restoredId) setSelectedId(restoredId);
-    } catch (error) {
-      setActionError(actionErrorMessage(error, "撤销删除失败：可稍后在作品页的「回收站」中恢复"));
-    } finally {
-      setUndoBusy(false);
-    }
-  };
-
-  const adoptRecovery = async () => {
-    if (!await editor.adoptRecovery()) return;
-    await refresh();
-    if (!readOnly || !onRefreshSession) return;
-    try {
-      // Drain any in-flight edits before the server rotates all page tokens;
-      // otherwise queued autosaves could fail with 401/403 after the refresh.
-      await editor.save();
-      await onRefreshSession();
-    } catch {
-      setActionError("恢复已保存，但会话状态刷新失败，请重新打开项目。");
-    }
-  };
-
-  // P0-1 exit hatch: quarantine damaged recovery data with the required
-  // confirmation, then reload the catalog, editor and session so the project
-  // becomes writable without ever touching authoritative chapter bodies.
-  const disposeInvalidRecovery = async () => {
-    setNavigationBusy(true);
-    setActionError("");
-    try {
-      await api.disposeRecovery(project.projectId, {
-        confirmation: "确认丢弃恢复数据",
-        chapterId: selectedId,
-      });
-      setReloadNonce((value) => value + 1);
-      await refresh();
-      if (onRefreshSession) {
-        await editor.save();  // drain before token rotation
-        await onRefreshSession();
-      }
-    } catch (error) {
-      setActionError(error instanceof ApiError && error.status === 422
-        ? "处置未生效，请确认后重试。"
-        : "恢复数据处置失败，请检查本地书库后重试。");
-    } finally {
-      setNavigationBusy(false);
-    }
-  };
 
   const headerStatus = readOnly
     ? readOnlyReasons.length
@@ -884,17 +404,6 @@ export function Workbench({
     }
   };
 
-  const openBible = (view: BibleView = "all") => {
-    setBibleView(view);
-    setBibleOpen(true);
-  };
-
-  const openCompliance = (tab: "check" | "format") => {
-    setToolError("");
-    setComplianceTab(tab);
-    setComplianceOpen(true);
-  };
-
   const undoEditor = () => {
     if (!editor.canUndo || editor.readOnly) return;
     pendingCaretRef.current = "end";
@@ -969,6 +478,7 @@ export function Workbench({
       },
     ];
   })();
+
 
   const focusPalette = focusThemeColors(focusSettings.theme);
 
@@ -1058,11 +568,7 @@ export function Workbench({
             onDismissCandidate={(id) => void dismissCandidate(id)}
             onRollbackCandidate={(id) => void rollbackCandidate(id)}
             backupStatus={backupStatus}
-            onOpenTools={() => {
-              setToolsInitialTool(undefined);
-              setToolsLeftSnapshot(null);
-              setToolsOpen(true);
-            }}
+            onOpenTools={openTools}
             onOpenArchive={() => setArchiveOpen(true)}
             onOpenExport={() => setExportOpen(true)}
             onOpenBackup={() => setBackupOpen(true)} />} />
@@ -1072,7 +578,7 @@ export function Workbench({
             <button type="button" className="undo-toast-action" disabled={undoBusy}
               onClick={() => void undoDeleteChapter()}>{undoBusy ? "恢复中…" : "撤销"}</button>
             <button type="button" className="selection-bar-close" aria-label="关闭撤销提示"
-              disabled={undoBusy} onClick={() => setUndoEntry(null)}>×</button>
+              disabled={undoBusy} onClick={clearUndoEntry}>×</button>
           </div>
         )}
         {selected ? <>
@@ -1189,11 +695,7 @@ export function Workbench({
       }} />
     <OutlinePanel open={outlineOpen} onClose={() => setOutlineOpen(false)} project={project} api={api}
       chapters={chapters} readOnly={readOnly} />
-    <S1ToolsPanel open={toolsOpen} onClose={() => {
-      setToolsOpen(false);
-      setToolsInitialTool(undefined);
-      setToolsLeftSnapshot(null);
-    }} project={project} api={api}
+    <S1ToolsPanel open={toolsOpen} onClose={closeTools} project={project} api={api}
       chapter={selected} snapshots={snapshots} readOnly={readOnly}
       initialTool={toolsInitialTool} initialLeftSnapshotId={toolsLeftSnapshot ?? undefined} />
     <WrapUpDialog open={wrapupOpen} onClose={() => setWrapupOpen(false)}
@@ -1233,43 +735,3 @@ function formatSavedAt(value: Date | null): string {
   return `最后保存 ${new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(value)}`;
 }
 
-/** Map candidate write failures to actionable text; server Chinese messages pass through. */
-function candidateErrorMessage(error: unknown, action: string): string {
-  if (error instanceof ApiError) {
-    const chinese = /[\u4e00-\u9fff]/.test(error.message);
-    if (error.status === 409) {
-      return chinese ? `${action}：${error.message}` : `${action}：章节已变化或存在未处置内容，请刷新后重试。`;
-    }
-    if (error.status === 422) {
-      return chinese ? error.message : `${action}：这一步没有生效，请重试。`;
-    }
-    if (error.status === 404) return `${action}：候选不存在，请刷新候选列表。`;
-    if (error.status === 401 || error.status === 403) return `${action}：会话已失效，请重新打开项目后重试。`;
-  }
-  if (error instanceof TypeError) return `${action}：本地服务连接中断，请确认服务仍在运行。`;
-  return `${action}，请检查本地书库后重试。`;
-}
-
-/** Route write failures by machine code instead of a blanket 409 message. */
-function actionErrorMessage(error: unknown, action: string): string {
-  if (error instanceof ApiError) {
-    const code = error.code.toUpperCase();
-    if (code === "PROJECT_READ_ONLY") {
-      return `${action}：项目只读，请先处置恢复候选或修复健康问题。`;
-    }
-    if (code.startsWith("RECOVERY_")) {
-      return `${action}：存在需人工处置的恢复数据，请先在章节内核对并处置。`;
-    }
-    if (error.status === 422) {
-      return `${action}：仍有未接管的恢复内容，请先保存或接管后再操作。`;
-    }
-    if (code === "STALE_FILE" || error.status === 409) {
-      return `${action}：章节已被其他程序修改，请刷新后重试。`;
-    }
-    if (error.status === 401 || error.status === 403) {
-      return `${action}：会话已失效，请重新打开项目后重试。`;
-    }
-  }
-  if (error instanceof TypeError) return `${action}：本地服务连接中断，请确认服务仍在运行。`;
-  return `${action}，请检查本地书库后重试。`;
-}

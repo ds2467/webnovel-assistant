@@ -169,11 +169,23 @@ class IdempotencyStore:
         if not isinstance(type_path, str) or ":" not in type_path:
             return None
         module_name, _, class_name = type_path.partition(":")
-        try:
-            module = importlib.import_module(module_name)
-            cls = getattr(module, class_name)
-        except (ImportError, AttributeError, ValueError) as exc:
-            logger.warning("idempotency result type unavailable error=%s", type(exc).__name__)
+        cls = None
+        last_error: Exception | None = None
+        # Entries written before the domain split stored ``app.models:<Class>``;
+        # newer entries carry ``app.contracts.<domain>:<Class>``. Try both so
+        # upgrades never lose a paid idempotent result.
+        for candidate in dict.fromkeys((module_name, "app.models")):
+            try:
+                module = importlib.import_module(candidate)
+                cls = getattr(module, class_name)
+                break
+            except (ImportError, AttributeError, ValueError) as exc:
+                last_error = exc
+        if cls is None:
+            logger.warning(
+                "idempotency result type unavailable error=%s",
+                type(last_error).__name__ if last_error else "ValueError",
+            )
             return None
         if not (isinstance(cls, type) and issubclass(cls, BaseModel)):
             return None
