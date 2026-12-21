@@ -860,6 +860,8 @@ export interface DraftBannedHit {
 export interface DraftGenerateInput {
   chapterId: string;
   instruction?: string;
+  templateTitle?: string;
+  templateContent?: string;
   maxChars?: number;
   temperature?: number;
   consentSendContext: boolean;
@@ -885,6 +887,8 @@ export interface DraftGenerateResult {
 export interface ContinueGenerateInput {
   chapterId: string;
   instruction?: string;
+  templateTitle?: string;
+  templateContent?: string;
   maxChars?: number;
   tailChars?: number;
   temperature?: number;
@@ -899,6 +903,8 @@ export interface ContinueGenerateResult extends Omit<DraftGenerateResult, "readi
 export interface ReviewGenerateInput {
   chapterId: string;
   focus?: string;
+  templateTitle?: string;
+  templateContent?: string;
   consentSendContext: boolean;
 }
 
@@ -1040,6 +1046,8 @@ export interface OutlineResult {
 export interface DeflavorGenerateInput {
   chapterId: string;
   instruction?: string;
+  templateTitle?: string;
+  templateContent?: string;
   consentSendContext: boolean;
 }
 
@@ -1148,6 +1156,8 @@ export interface RewritePreviewInput {
 export interface RewriteGenerateInput extends RewritePreviewInput {
   action: RewriteAction;
   instruction?: string;
+  templateTitle?: string;
+  templateContent?: string;
   styleTarget?: string;
   consentSendContext: boolean;
 }

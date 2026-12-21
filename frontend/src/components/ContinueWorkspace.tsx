@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { PromptTemplatePicker } from "./PromptTemplatePicker";
 
 interface ContinueWorkspaceProps {
   projectId: string;
@@ -37,6 +38,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
+  const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [maxChars, setMaxChars] = useState(800);
   const [tailChars, setTailChars] = useState(1200);
   const [consent, setConsent] = useState(false);
@@ -67,6 +69,9 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
       const next = await api.generateContinue(projectId, {
         chapterId: chapter.id,
         instruction: instruction.trim(),
+        ...(template.templateContent.trim()
+          ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
+          : {}),
         maxChars,
         tailChars,
         consentSendContext: true,
@@ -119,6 +124,8 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
         <input type="number" value={tailChars} onChange={(e) => setTailChars(Number(e.target.value) || 0)}
           min={0} max={3000} step={100} aria-label="正文结尾节选" />
       </label>
+      <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
+        hint="提示词模板库：选择续写模板作为核心指令，也可不选直接填写附加要求。" />
       <label>附加要求（可选）
         <input value={instruction} onChange={(e) => setInstruction(e.target.value)}
           placeholder="例如：接一句动作作结、收住情绪" aria-label="续写附加要求" maxLength={500} />

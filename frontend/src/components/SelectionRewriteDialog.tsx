@@ -11,6 +11,7 @@ import type {
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { PromptTemplatePicker } from "./PromptTemplatePicker";
 
 export interface SelectionTarget {
   start: number;
@@ -55,6 +56,7 @@ export function SelectionRewriteDialog({
 }: SelectionRewriteDialogProps) {
   const [action, setAction] = useState<RewriteAction>(initialAction);
   const [instruction, setInstruction] = useState("");
+  const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [consent, setConsent] = useState(false);
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
@@ -109,6 +111,9 @@ export function SelectionRewriteDialog({
         action,
         selection: selection.text,
         instruction: instruction.trim(),
+        ...(template.templateContent.trim()
+          ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
+          : {}),
         consentSendContext: true,
         ...(action === "style" ? { styleTarget } : {}),
       });
@@ -201,6 +206,11 @@ export function SelectionRewriteDialog({
           )) : <p>选中的正文片段 + 本章任务与出场人物名，不发送整章。</p>}
         </details>
 
+        <PromptTemplatePicker api={api} value={template} disabled={readOnly || busy}
+          onChange={(nextTemplate) => {
+            setTemplate(nextTemplate); setResult(null); setApplied(false); setError("");
+          }}
+          hint="提示词模板库：选择改写模板作为核心指令，也可不选直接填写附加要求。" />
         <label>附加要求（可选）
           <input value={instruction} maxLength={300} aria-label="改写附加要求"
             placeholder="例如：更紧张一点、保留原有对白信息"

@@ -67,6 +67,30 @@ def compose_brief_instruction(payload: Any) -> str:
     return "\n\n".join(parts)[:MAX_BRIEF_CHARS]
 
 
+def compose_prompt_instruction(
+    instruction: str,
+    template_title: str = "",
+    template_content: str = "",
+) -> str:
+    """Combine an optional prompt template with a free-form instruction.
+
+    Used by the in-project AI tools (draft / continue / review / deflavor /
+    selection rewrite). Backward compatible: without a template the stripped
+    instruction is returned unchanged so existing prompts stay byte-identical.
+    """
+
+    title = (template_title or "").strip()
+    content = (template_content or "").strip()
+    text = (instruction or "").strip()
+    if not content:
+        return text[:MAX_BRIEF_CHARS]
+    heading = f"《{title}》" if title else ""
+    parts = [f"请参考提示词模板{heading}：\n{content}"]
+    if text:
+        parts.append(f"作者补充要求：{text}")
+    return "\n\n".join(parts)[:MAX_BRIEF_CHARS]
+
+
 def select_knowledge_cards(
     library: Any, card_ids: Iterable[str] | None
 ) -> list[KnowledgeCard]:

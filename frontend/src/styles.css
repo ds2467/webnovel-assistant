@@ -886,6 +886,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .creative-brief-head .link-button { @apply ml-auto text-[11px]; }
 .creative-brief-head span { @apply text-[11px]; }
 .creative-brief-row { @apply flex flex-wrap items-center justify-between gap-2; }
+.prompt-template-picker { @apply my-2 space-y-1.5; }
 .creative-brief-picked { @apply flex flex-1 flex-wrap items-center gap-2 text-[11px] text-muted; }
 .creative-brief-picked strong { @apply text-ink; }
 .creative-brief-grid { @apply grid gap-3 md:grid-cols-2; }

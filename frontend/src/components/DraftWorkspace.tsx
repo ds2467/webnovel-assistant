@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { PromptTemplatePicker } from "./PromptTemplatePicker";
 
 interface DraftWorkspaceProps {
   projectId: string;
@@ -37,6 +38,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
+  const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [maxChars, setMaxChars] = useState(1200);
   const [consent, setConsent] = useState(false);
 
@@ -66,6 +68,9 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
       const next = await api.generateDraft(projectId, {
         chapterId: chapter.id,
         instruction: instruction.trim(),
+        ...(template.templateContent.trim()
+          ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
+          : {}),
         maxChars,
         consentSendContext: true,
       });
@@ -106,6 +111,8 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
         {preview && <p className="s1-hint">合计约 {preview.totalChars} 字 / {preview.estimatedPromptTokens} token；包含正文原稿：{preview.containsManuscript ? "是" : "否"}。</p>}
       </div>
 
+      <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
+        hint="提示词模板库：选择草稿模板作为核心指令，也可不选直接填写附加要求。" />
       <label>附加要求（可选）
         <input value={instruction} onChange={(e) => setInstruction(e.target.value)}
           placeholder="例如：冷静克制、对话多一点" aria-label="附加要求" maxLength={500} />

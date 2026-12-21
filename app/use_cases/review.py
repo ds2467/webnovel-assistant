@@ -7,6 +7,7 @@ and the manuscript is never modified: the author remains the judge.
 
 from __future__ import annotations
 
+from app.domain.creative_brief import compose_prompt_instruction
 from app.domain.review import (
     MAX_BODY_CHARS,
     assemble_review_context,
@@ -74,7 +75,10 @@ class ReviewService:
             character_names=chars, recent_summaries=summaries, body=record.body,
             **reference_kwargs(context.root),
         )
-        messages = build_review_messages(preview, payload.focus)
+        focus = compose_prompt_instruction(
+            payload.focus, payload.template_title, payload.template_content
+        )
+        messages = build_review_messages(preview, focus)
         response = self._gateway.generate(LLMRequest(
             messages=messages,
             temperature=0.2,

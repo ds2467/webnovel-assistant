@@ -1843,9 +1843,20 @@ class ContextPreview(ContractModel):
     styleSourceHash: str = ""
 
 
+class PromptTemplateFields(ContractModel):
+    """Optional prompt-template binding for in-project AI tools.
+
+    Both fields default to empty so older clients remain valid; when a template
+    is supplied the service folds it into the instruction sent to the model.
+    """
+
+    template_title: str = Field(default="", max_length=120)
+    template_content: str = Field(default="", max_length=4000)
+
+
 # A11 draft generation request: a bounded, explicit instruction. The body is
 # assembled from the library by the service, not pasted wholesale by the client.
-class DraftGenerateRequest(ContractModel):
+class DraftGenerateRequest(PromptTemplateFields):
     chapterId: str = Field(pattern=r"^c-[0-9]+$")
     instruction: str = Field(default="", max_length=500)
     maxChars: int = Field(default=1200, ge=200, le=4000)
@@ -1889,7 +1900,7 @@ class DraftGenerateResult(ContractModel):
 # an AI candidate through the same A9 base; review persists nothing.
 # ---------------------------------------------------------------------------
 
-class ContinueGenerateRequest(ContractModel):
+class ContinueGenerateRequest(PromptTemplateFields):
     """Continuation request: carries a bounded tail of the open chapter.
 
     The tail is part of the preview/consent boundary — nothing is sent unless
@@ -1926,7 +1937,7 @@ class ContinueGenerateResult(ContractModel):
     truncated: bool = False
 
 
-class ReviewGenerateRequest(ContractModel):
+class ReviewGenerateRequest(PromptTemplateFields):
     """AI review request: advisory only; never stores or rewrites a chapter."""
 
     chapterId: str = Field(pattern=r"^c-[0-9]+$")
@@ -2152,7 +2163,7 @@ class OutlineResult(ContractModel):
     note: str = ""
 
 
-class DeflavorGenerateRequest(ContractModel):
+class DeflavorGenerateRequest(PromptTemplateFields):
     chapterId: str = Field(pattern=r"^c-[0-9]+$")
     instruction: str = Field(default="", max_length=300)
     consentSendContext: bool = False
@@ -2311,7 +2322,7 @@ class RewritePreviewRequest(ContractModel):
         return self
 
 
-class RewriteGenerateRequest(ContractModel):
+class RewriteGenerateRequest(PromptTemplateFields):
     chapterId: str = Field(pattern=r"^c-[0-9]+$")
     action: RewriteAction
     selection: str = Field(min_length=1, max_length=2000)

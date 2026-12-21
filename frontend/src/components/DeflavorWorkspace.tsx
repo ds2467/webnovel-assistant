@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { PromptTemplatePicker } from "./PromptTemplatePicker";
 
 interface DeflavorWorkspaceProps {
   projectId: string;
@@ -32,6 +33,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
+  const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [consent, setConsent] = useState(false);
 
   const reload = useCallback(async () => {
@@ -60,6 +62,9 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
       const next = await api.generateDeflavor(projectId, {
         chapterId: chapter.id,
         instruction: instruction.trim(),
+        ...(template.templateContent.trim()
+          ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
+          : {}),
         consentSendContext: true,
       });
       setResult(next);
@@ -107,6 +112,8 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
         )}
       </div>
 
+      <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
+        hint="提示词模板库：选择去味模板作为核心指令，也可不选直接填写附加要求。" />
       <label>去味附加要求（可选）
         <input value={instruction} onChange={(e) => setInstruction(e.target.value)}
           placeholder="例如：保留对白语气、少用成语" aria-label="去味附加要求" maxLength={300} />

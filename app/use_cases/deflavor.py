@@ -8,6 +8,7 @@ over-long body is refused instead of being truncated into a lossy candidate.
 
 from __future__ import annotations
 
+from app.domain.creative_brief import compose_prompt_instruction
 from app.domain.deflavor import (
     MAX_BODY_CHARS,
     assemble_deflavor_context,
@@ -94,7 +95,10 @@ class DeflavorService:
             body=body,
             **reference_kwargs(context.root),
         )
-        messages = build_deflavor_messages(preview, payload.instruction)
+        instruction = compose_prompt_instruction(
+            payload.instruction, payload.template_title, payload.template_content
+        )
+        messages = build_deflavor_messages(preview, instruction)
         response = self._gateway.generate(LLMRequest(
             messages=messages,
             temperature=0.3,

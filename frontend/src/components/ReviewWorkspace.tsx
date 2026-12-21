@@ -7,6 +7,7 @@ import type {
   ReviewResult,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { PromptTemplatePicker } from "./PromptTemplatePicker";
 
 interface ReviewWorkspaceProps {
   projectId: string;
@@ -32,6 +33,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [focus, setFocus] = useState("");
+  const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [consent, setConsent] = useState(false);
 
   const reload = useCallback(async () => {
@@ -60,6 +62,9 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
       const next = await api.generateReview(projectId, {
         chapterId: chapter.id,
         focus: focus.trim(),
+        ...(template.templateContent.trim()
+          ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
+          : {}),
         consentSendContext: true,
       });
       setResult(next);
@@ -104,6 +109,8 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
         )}
       </div>
 
+      <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
+        hint="提示词模板库：选择审查模板作为核心指令，也可不选直接填写审查侧重。" />
       <label>审查侧重（可选）
         <input value={focus} onChange={(e) => setFocus(e.target.value)}
           placeholder="例如：时间线、人物动机、前后衔接" aria-label="审查侧重" maxLength={300} />

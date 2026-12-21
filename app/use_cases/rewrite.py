@@ -9,6 +9,7 @@ the whole chapter.
 
 from __future__ import annotations
 
+from app.domain.creative_brief import compose_prompt_instruction
 from app.domain.rewrite import (
     MAX_SELECTION_CHARS,
     action_label,
@@ -73,13 +74,18 @@ class RewriteService:
             raise BusinessRuleError("需确认发送所选片段与上下文后才能改写")
         selection = self._clean_selection(payload.selection)
         style_target = (payload.styleTarget or "").strip() if payload.action == "style" else ""
+        instruction = compose_prompt_instruction(
+            payload.instruction, payload.template_title, payload.template_content
+        )
         fingerprint = request_fingerprint(
             "rewrite-generate",
             {
                 "chapterId": payload.chapterId,
                 "action": payload.action,
                 "selection": selection,
-                "instruction": (payload.instruction or "").strip(),
+                "instruction": instruction,
+                "templateTitle": (payload.template_title or "").strip(),
+                "templateContent": (payload.template_content or "").strip(),
                 "styleTarget": style_target,
             },
         )
@@ -108,8 +114,11 @@ class RewriteService:
             style_label=style_label, style_directive=style_directive,
             **reference_kwargs(context.root),
         )
+        instruction = compose_prompt_instruction(
+            payload.instruction, payload.template_title, payload.template_content
+        )
         messages = build_rewrite_messages(
-            preview, action=payload.action, instruction=payload.instruction
+            preview, action=payload.action, instruction=instruction
         )
         max_tokens = int(max(256, min(4000, len(selection) * _MAX_TOKENS_FACTOR.get(payload.action, 2.5))))
         response = self._gateway.generate(LLMRequest(

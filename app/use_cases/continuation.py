@@ -10,6 +10,7 @@ until the author adopts it (with "追加到末尾" to splice a continuation).
 from __future__ import annotations
 
 from app.domain.context import assemble_context, render_continue_messages
+from app.domain.creative_brief import compose_prompt_instruction
 from app.domain.style import find_banned_hits
 from app.llm_gateway import LLMCallContext, LLMRequest, ModelGateway
 from app.models import (
@@ -106,8 +107,11 @@ class ContinueService:
         if not preview.blocks:
             raise BusinessRuleError("上下文为空，请先补充本章大纲或设定")
 
+        instruction = compose_prompt_instruction(
+            payload.instruction, payload.template_title, payload.template_content
+        )
         messages = render_continue_messages(
-            preview, payload.instruction, payload.maxChars, view.document.targets
+            preview, instruction, payload.maxChars, view.document.targets
         )
         response = self._gateway.generate(LLMRequest(
             messages=messages,
