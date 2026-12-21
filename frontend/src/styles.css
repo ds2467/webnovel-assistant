@@ -555,6 +555,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .cost-ledger-list { @apply max-h-32 space-y-1 overflow-y-auto; }
   .cost-ledger-list li { @apply flex items-center justify-between gap-2 rounded px-1 text-[10px] leading-4 text-muted; }
   .cost-ledger-list li span:last-child { @apply whitespace-nowrap text-right; }
+  .cost-budget { @apply space-y-1.5 border-t border-line/70 pt-3; }
+  .cost-budget h6 { @apply text-[11px] font-medium text-ink; }
+  .cost-budget-warn { @apply rounded border border-[#a67c00]/40 bg-[#a67c00]/5 px-3 py-1.5 text-[11px] leading-4 text-[#8a6600]; }
+  .cost-budget-fields { @apply grid grid-cols-2 gap-2; }
+  .cost-budget-fields label { @apply flex flex-col gap-1 text-[10px] text-muted; }
+  .cost-budget-fields input { @apply h-7 rounded border border-line bg-white/60 px-2 text-[11px] text-ink outline-none focus:border-accent disabled:opacity-60; }
 
   /* ---------- 工作室外壳：作品 / 创意 / 提示词 / 知识卡 四模块分层 ---------- */
   .studio-layout { @apply flex h-screen overflow-hidden bg-canvas text-ink; }

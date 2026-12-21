@@ -39,6 +39,7 @@ from app.models import (
     CandidateRollbackRequest,
     ConnectionCheckResult,
     ContinueGenerateRequest,
+    CostBudgetUpdateRequest,
     DeflavorGenerateRequest,
     DraftGenerateRequest,
     ModelConfigSaveRequest,
@@ -977,6 +978,16 @@ def register_routes(app: FastAPI) -> None:
         require_startup_token(request)
         context = project_context(request, project_id)
         return success(request.app.state.cost_ledger_service.view(context))
+
+    @app.put("/api/v1/projects/{project_id}/cost-ledger/budget")
+    def update_cost_ledger_budget(
+        project_id: str, payload: CostBudgetUpdateRequest, request: Request
+    ):
+        """Set or clear daily/monthly AI budget caps (CNY) for this project."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.cost_ledger_service.set_budget(context, payload))
 
     def _card_ids(raw: str | None) -> list[str]:
         return [item.strip() for item in (raw or "").split(",") if item.strip()][:20]

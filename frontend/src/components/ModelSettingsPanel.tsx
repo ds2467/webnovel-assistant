@@ -89,7 +89,7 @@ export function ModelSettingsPanel({
       </div>
       {checkResult && <p className="s1-hint">{checkResult.ok ? `连接正常（${checkResult.latencyMs}ms）` : `${checkResult.message}`}</p>}
       {error && <p className="s1-error" role="alert">{error}</p>}
-      <CostLedgerSummary projectId={projectId} api={api} refreshKey={ledgerRefresh} />
+      <CostLedgerSummary projectId={projectId} api={api} refreshKey={ledgerRefresh} readOnly={readOnly} />
     </div>
   );
 }

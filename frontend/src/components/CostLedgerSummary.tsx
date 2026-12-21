@@ -7,6 +7,8 @@ interface CostLedgerSummaryProps {
   api: WorkbenchApi;
   /** Change this token after a generation so the ledger summary refetches. */
   refreshKey?: unknown;
+  /** Read-only projects may view the budget but not change its caps. */
+  readOnly?: boolean;
 }
 
 const OP_LABEL: Record<CostLedgerOperation, string> = {
@@ -31,25 +33,66 @@ const OP_ORDER: CostLedgerOperation[] = [
  * 2.0 A15 persistent cost ledger summary shown inside the shared model settings
  * panel. Totals come from the journaled 12-索引/成本台账.json document, so they
  * survive restarts; entries carry metadata only (no prompt, prose, or key).
+ * The same document stores the optional daily/monthly AI budget caps: reaching
+ * 80% warns, reaching 100% blocks further paid generations until raised.
  */
-export function CostLedgerSummary({ projectId, api, refreshKey }: CostLedgerSummaryProps) {
+export function CostLedgerSummary({
+  projectId, api, refreshKey, readOnly = false,
+}: CostLedgerSummaryProps) {
   const [ledger, setLedger] = useState<CostLedgerView | null>(null);
   const [error, setError] = useState("");
+  const [dailyInput, setDailyInput] = useState("");
+  const [monthlyInput, setMonthlyInput] = useState("");
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [budgetError, setBudgetError] = useState("");
+  const [budgetNotice, setBudgetNotice] = useState("");
 
   useEffect(() => {
     if (!projectId) return;
     let alive = true;
     setError("");
     api.getCostLedger(projectId)
-      .then((next) => { if (alive) setLedger(next); })
+      .then((next) => {
+        if (!alive) return;
+        setLedger(next);
+        setDailyInput(toInput(next.budget?.dailyLimitCny));
+        setMonthlyInput(toInput(next.budget?.monthlyLimitCny));
+      })
       .catch((err) => { if (alive) setError(messageOf(err, "成本台账读取失败。")); });
     return () => { alive = false; };
   }, [api, projectId, refreshKey]);
+
+  const saveBudget = async () => {
+    if (readOnly || !projectId) return;
+    setBudgetError("");
+    setBudgetNotice("");
+    const daily = parseLimit(dailyInput);
+    const monthly = parseLimit(monthlyInput);
+    if (daily === undefined || monthly === undefined) {
+      setBudgetError("预算上限需为大于 0 的数字，留空表示不限制。");
+      return;
+    }
+    setSavingBudget(true);
+    try {
+      const next = await api.saveCostBudget(projectId, {
+        dailyLimitCny: daily, monthlyLimitCny: monthly,
+      });
+      setLedger(next);
+      setDailyInput(toInput(next.budget?.dailyLimitCny));
+      setMonthlyInput(toInput(next.budget?.monthlyLimitCny));
+      setBudgetNotice("预算已保存。");
+    } catch (err) {
+      setBudgetError(messageOf(err, "预算保存失败。"));
+    } finally {
+      setSavingBudget(false);
+    }
+  };
 
   if (!projectId) return null;
 
   const totals = ledger?.totals;
   const recent = ledger ? ledger.entries.slice(0, 5) : [];
+  const budget = ledger?.budget;
 
   return (
     <div className="cost-ledger" aria-label="成本台账">
@@ -74,6 +117,57 @@ export function CostLedgerSummary({ projectId, api, refreshKey }: CostLedgerSumm
               );
             })}
           </div>
+          {budget && (
+            <div className="cost-budget" aria-label="AI 预算">
+              <h6>AI 预算上限（本作品）</h6>
+              <p className="s1-hint">
+                今日已用 ¥{budget.todayCostCny.toFixed(4)}（上限 {limitText(budget.dailyLimitCny)}）
+                · 本月已用 ¥{budget.monthCostCny.toFixed(4)}（上限 {limitText(budget.monthlyLimitCny)}）
+              </p>
+              {budget.message && (
+                <p
+                  className={budget.level === "exceeded" ? "s1-error" : "cost-budget-warn"}
+                  role={budget.level === "exceeded" ? "alert" : "status"}
+                >
+                  {budget.message}
+                </p>
+              )}
+              <div className="cost-budget-fields">
+                <label>日预算（元）
+                  <input
+                    value={dailyInput}
+                    onChange={(e) => setDailyInput(e.target.value)}
+                    placeholder="不限制"
+                    inputMode="decimal"
+                    aria-label="日预算（元）"
+                    disabled={readOnly}
+                  />
+                </label>
+                <label>月预算（元）
+                  <input
+                    value={monthlyInput}
+                    onChange={(e) => setMonthlyInput(e.target.value)}
+                    placeholder="不限制"
+                    inputMode="decimal"
+                    aria-label="月预算（元）"
+                    disabled={readOnly}
+                  />
+                </label>
+              </div>
+              <div className="s1-actions">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => void saveBudget()}
+                  disabled={savingBudget || readOnly}
+                >
+                  {savingBudget ? "保存中…" : "保存预算"}
+                </button>
+                {budgetNotice && <span className="s1-hint">{budgetNotice}</span>}
+              </div>
+              {budgetError && <p className="s1-error" role="alert">{budgetError}</p>}
+            </div>
+          )}
           {recent.length === 0
             ? <p className="s1-hint">尚无调用记录；生成一次后这里会记下模型、token 与估算成本。</p>
             : <ul className="cost-ledger-list" aria-label="最近调用记录">
@@ -93,6 +187,23 @@ export function CostLedgerSummary({ projectId, api, refreshKey }: CostLedgerSumm
       )}
     </div>
   );
+}
+
+function limitText(value: number | null | undefined): string {
+  return value == null ? "不限制" : `¥${value}`;
+}
+
+function toInput(value: number | null | undefined): string {
+  return value == null ? "" : String(value);
+}
+
+/** "" -> null (no cap); positive finite number -> value; anything else invalid. */
+function parseLimit(raw: string): number | null | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
+  return parsed;
 }
 
 function messageOf(error: unknown, fallback: string): string {

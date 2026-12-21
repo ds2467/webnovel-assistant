@@ -966,6 +966,26 @@ export interface CostLedgerView {
   droppedEntries: number;
   maxEntries: number;
   updatedAt: string | null;
+  budget?: CostBudgetStatus;
+}
+
+export type CostBudgetLevel = "unconfigured" | "ok" | "warning" | "exceeded";
+
+export interface CostBudgetStatus {
+  dailyLimitCny: number | null;
+  monthlyLimitCny: number | null;
+  todayCostCny: number;
+  monthCostCny: number;
+  dailyRatio: number | null;
+  monthlyRatio: number | null;
+  level: CostBudgetLevel;
+  warningRatio: number;
+  message: string;
+}
+
+export interface CostBudgetInput {
+  dailyLimitCny: number | null;
+  monthlyLimitCny: number | null;
 }
 
 // 2.0 right-rail extension: AI detailed outline (advisory) and AI de-flavor (candidate).

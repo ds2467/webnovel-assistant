@@ -82,6 +82,7 @@ import type {
   ContextPreview,
   ContinueGenerateInput,
   ContinueGenerateResult,
+  CostBudgetInput,
   CostLedgerView,
   DeflavorGenerateInput,
   DeflavorGenerateResult,
@@ -1020,6 +1021,13 @@ export class WorkbenchApi {
   // 2.0 extension: persistent cost ledger, AI detailed outline, AI de-flavor.
   getCostLedger(projectId: string): Promise<CostLedgerView> {
     return this.request(`/api/v1/projects/${projectId}/cost-ledger`);
+  }
+
+  saveCostBudget(projectId: string, payload: CostBudgetInput): Promise<CostLedgerView> {
+    return this.request(`/api/v1/projects/${projectId}/cost-ledger/budget`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }, true);
   }
 
   getOutlineAiContextPreview(

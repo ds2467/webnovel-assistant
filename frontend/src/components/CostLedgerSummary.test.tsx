@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
 import type { CostLedgerView } from "../types";
@@ -78,4 +78,74 @@ it("test_成本台账_读取失败展示错误提示", async () => {
   });
   render(<CostLedgerSummary projectId="p1" api={api} refreshKey={0} />);
   expect(await screen.findByRole("alert")).toHaveTextContent("成本台账读取失败。");
+});
+
+const budgetLedger: CostLedgerView = {
+  ...ledger,
+  budget: {
+    dailyLimitCny: 0.001, monthlyLimitCny: 10, todayCostCny: 0.0008, monthCostCny: 0.0008,
+    dailyRatio: 0.8, monthlyRatio: 0.0001, level: "warning", warningRatio: 0.8,
+    message: "今日 AI 预算已用 80%（¥0.0008 / ¥0.001）",
+  },
+};
+
+it("test_成本台账_展示预算进度与告警并可保存预算", async () => {
+  const saved: CostLedgerView = {
+    ...budgetLedger,
+    budget: {
+      ...budgetLedger.budget!, dailyLimitCny: 1, dailyRatio: 0.0008, level: "ok", message: "",
+    },
+  };
+  const saveCostBudget = vi.fn().mockResolvedValue(saved);
+  const api = fakeApi({
+    getCostLedger: vi.fn().mockResolvedValue(budgetLedger),
+    saveCostBudget,
+  });
+  render(<CostLedgerSummary projectId="p1" api={api} refreshKey={0} />);
+
+  expect(await screen.findByText(/今日已用 ¥0.0008（上限 ¥0.001）/)).toBeInTheDocument();
+  expect(screen.getByText(/本月已用 ¥0.0008（上限 ¥10）/)).toBeInTheDocument();
+  expect(screen.getByRole("status")).toHaveTextContent("今日 AI 预算已用 80%");
+  const dailyInput = screen.getByLabelText("日预算（元）") as HTMLInputElement;
+  const monthlyInput = screen.getByLabelText("月预算（元）") as HTMLInputElement;
+  expect(dailyInput.value).toBe("0.001");
+  expect(monthlyInput.value).toBe("10");
+
+  fireEvent.change(dailyInput, { target: { value: "1" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存预算" }));
+  await waitFor(() => expect(saveCostBudget).toHaveBeenCalledWith("p1", {
+    dailyLimitCny: 1, monthlyLimitCny: 10,
+  }));
+  expect(await screen.findByText("预算已保存。")).toBeInTheDocument();
+  expect(screen.getByText(/今日已用 ¥0.0008（上限 ¥1）/)).toBeInTheDocument();
+  expect(screen.queryByRole("status")).not.toBeInTheDocument();
+});
+
+it("test_成本台账_预算输入非法不发请求_保存失败展示错误", async () => {
+  const saveCostBudget = vi.fn().mockRejectedValue(new Error("预算保存失败。"));
+  const api = fakeApi({
+    getCostLedger: vi.fn().mockResolvedValue(budgetLedger),
+    saveCostBudget,
+  });
+  render(<CostLedgerSummary projectId="p1" api={api} refreshKey={0} />);
+  const dailyInput = await screen.findByLabelText("日预算（元）");
+  fireEvent.change(dailyInput, { target: { value: "-3" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存预算" }));
+  expect(await screen.findByText(/预算上限需为大于 0 的数字/)).toBeInTheDocument();
+  expect(saveCostBudget).not.toHaveBeenCalled();
+
+  fireEvent.change(dailyInput, { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存预算" }));
+  await waitFor(() => expect(saveCostBudget).toHaveBeenCalledWith("p1", {
+    dailyLimitCny: null, monthlyLimitCny: 10,
+  }));
+  expect(await screen.findByText("预算保存失败。")).toBeInTheDocument();
+});
+
+it("test_成本台账_只读模式可看预算但不可保存", async () => {
+  const api = fakeApi({ getCostLedger: vi.fn().mockResolvedValue(budgetLedger) });
+  render(<CostLedgerSummary projectId="p1" api={api} refreshKey={0} readOnly />);
+  expect(await screen.findByText(/今日已用 ¥0.0008/)).toBeInTheDocument();
+  expect(screen.getByLabelText("日预算（元）")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "保存预算" })).toBeDisabled();
 });

@@ -285,6 +285,27 @@ const api = {
         usageReported: true, attempts: 1 },
     ],
     droppedEntries: 0, maxEntries: 200, updatedAt: "2026-12-17T02:00:00Z",
+    budget: {
+      dailyLimitCny: null, monthlyLimitCny: 50, todayCostCny: 0.0006, monthCostCny: 0.0006,
+      dailyRatio: null, monthlyRatio: 0.000012, level: "ok", warningRatio: 0.8, message: "",
+    },
+  }),
+  saveCostBudget: async (
+    _projectId: string,
+    payload: { dailyLimitCny: number | null; monthlyLimitCny: number | null },
+  ) => ({
+    totals: {
+      calls: 3, failedCalls: 0, promptTokens: 360, completionTokens: 120,
+      totalTokens: 480, estimatedCostCny: 0.0006, lastErrorCode: "", byOperation: {},
+    },
+    entries: [],
+    droppedEntries: 0, maxEntries: 200, updatedAt: "2026-12-17T02:00:00Z",
+    budget: {
+      dailyLimitCny: payload.dailyLimitCny, monthlyLimitCny: payload.monthlyLimitCny,
+      todayCostCny: 0.0006, monthCostCny: 0.0006, dailyRatio: null, monthlyRatio: null,
+      level: payload.dailyLimitCny == null && payload.monthlyLimitCny == null ? "unconfigured" : "ok",
+      warningRatio: 0.8, message: "",
+    },
   }),
   getOutlineAiContextPreview: async () => ({
     blocks: [

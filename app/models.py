@@ -73,6 +73,13 @@ class BusinessRuleError(WorkbenchError):
         super().__init__("BUSINESS_RULE_FAILED", message, 422)
 
 
+class AIBudgetExceededError(WorkbenchError):
+    """Today's or this month's configured AI budget has been used up."""
+
+    def __init__(self, message: str):
+        super().__init__("AI_BUDGET_EXCEEDED", message, 422)
+
+
 class ContractModel(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1961,6 +1968,11 @@ class ReviewResult(ContractModel):
 # ---------------------------------------------------------------------------
 
 COST_LEDGER_MAX_ENTRIES = 200
+# A call is allowed while spend is below the cap; once today's or this month's
+# spend reaches the configured cap (or 100%) further AI calls are rejected.
+AI_BUDGET_WARNING_RATIO = 0.8
+AI_BUDGET_MAX_CNY = 1_000_000.0
+CostBudgetLevel = Literal["unconfigured", "ok", "warning", "exceeded"]
 CostLedgerOperation = Literal[
     "draft", "continue", "review", "outline", "deflavor", "rewrite",
     "book_meta", "emergence", "creative", "book_analysis", "style_imitation",
@@ -2006,6 +2018,51 @@ class CostLedgerTotals(ContractModel):
     by_operation: dict[str, CostOperationTotals] = Field(default_factory=dict)
 
 
+class CostBudgetSettings(ContractModel):
+    """Optional daily/monthly AI spend caps in CNY; ``None`` means unlimited.
+
+    Stored inside the ledger document so the cap travels with the project (and
+    its backup/export) instead of living in process memory.
+    """
+
+    daily_limit_cny: float | None = Field(default=None, ge=0, le=AI_BUDGET_MAX_CNY)
+    monthly_limit_cny: float | None = Field(default=None, ge=0, le=AI_BUDGET_MAX_CNY)
+
+
+class CostBudgetUpdateRequest(ContractModel):
+    """Full replacement of both caps; ``null`` clears that cap."""
+
+    daily_limit_cny: float | None = None
+    monthly_limit_cny: float | None = None
+
+
+class CostPeriodSpend(ContractModel):
+    """Local-day / local-month spend accumulators kept in the ledger document.
+
+    Accumulators (not entry scans) so trimming the 200-entry history window
+    never undercounts what was spent today or this month.
+    """
+
+    daily_key: str = ""
+    daily_cost_cny: float = Field(default=0.0, ge=0)
+    monthly_key: str = ""
+    monthly_cost_cny: float = Field(default=0.0, ge=0)
+
+
+class CostBudgetStatus(ContractModel):
+    """Computed budget view: caps, current period spend and warning level."""
+
+    daily_limit_cny: float | None = None
+    monthly_limit_cny: float | None = None
+    today_cost_cny: float = Field(default=0.0, ge=0)
+    month_cost_cny: float = Field(default=0.0, ge=0)
+    daily_ratio: float | None = Field(default=None, ge=0)
+    monthly_ratio: float | None = Field(default=None, ge=0)
+    level: CostBudgetLevel = "unconfigured"
+    warning_ratio: float = AI_BUDGET_WARNING_RATIO
+    message: str = ""
+
+
 class CostLedgerDocument(ContractModel):
     """Sole authority at 12-索引/成本台账.json."""
 
@@ -2013,16 +2070,19 @@ class CostLedgerDocument(ContractModel):
     totals: CostLedgerTotals = Field(default_factory=CostLedgerTotals)
     dropped_entries: int = Field(default=0, ge=0)
     updated_at: datetime | None = None
+    budget: CostBudgetSettings = Field(default_factory=CostBudgetSettings)
+    spend: CostPeriodSpend = Field(default_factory=CostPeriodSpend)
 
 
 class CostLedgerView(ContractModel):
-    """API view: all-time totals + newest-first retained entries."""
+    """API view: all-time totals + newest-first retained entries + budget state."""
 
     totals: CostLedgerTotals
     entries: list[CostLedgerEntry] = Field(default_factory=list)
     dropped_entries: int = Field(default=0, ge=0)
     max_entries: int = Field(ge=0)
     updated_at: datetime | None = None
+    budget: CostBudgetStatus = Field(default_factory=CostBudgetStatus)
 
 
 # ---------------------------------------------------------------------------

@@ -22,7 +22,12 @@ from pathlib import Path
 from typing import Callable
 
 from app.llm_credentials import CredentialStore, ModelConfig
-from app.models import BusinessRuleError, CostLedgerOperation, WorkbenchError
+from app.models import (
+    AIBudgetExceededError,
+    BusinessRuleError,
+    CostLedgerOperation,
+    WorkbenchError,
+)
 from app.use_cases.cost_ledger import CostLedgerService
 
 logger = logging.getLogger("writing_workbench")
@@ -192,6 +197,7 @@ class ModelGateway:
         if not api_key:
             raise BusinessRuleError("尚未配置模型密钥，无法生成草稿")
         self._validate(request)
+        self._enforce_budget(request)
         url = f"{config.base_url}/chat/completions"
         headers = {
             "Content-Type": "application/json",
@@ -246,6 +252,25 @@ class ModelGateway:
         if last_code == "E_LLM_TIMEOUT":
             raise LLMUnavailableError(last_code, "模型响应超时，已重试仍不可用")
         raise LLMUnavailableError(last_code, "模型服务暂不可用，已重试仍失败")
+
+    def _enforce_budget(self, request: LLMRequest) -> None:
+        """Block a paid call once the project's daily/monthly cap is reached.
+
+        The guard fails open when the ledger itself is unreadable: the existing
+        contract is that a ledger problem never discards a billed result, and a
+        corrupt ledger cannot express a budget. A reached cap raises before any
+        transport attempt and is not recorded as a failed model call.
+        """
+
+        call = request.call
+        if call is None:
+            return
+        try:
+            self._ledger.check_budget(call.root)
+        except AIBudgetExceededError:
+            raise
+        except Exception as exc:
+            logger.warning("ai budget check skipped error=%s", type(exc).__name__)
 
     def _record(
         self,
