@@ -1,4 +1,8 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  CHAPTER_HEADER_HEIGHT, CHAPTER_ROW_HEIGHT, computeVirtualWindow,
+  estimateChapterOffset, VIRTUALIZE_AFTER,
+} from "../lib/virtualList";
 import type { ChapterMetadata, VolumeInfo } from "../types";
 import { Icon } from "./Icon";
 
@@ -41,11 +45,23 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
   const [volumeToDelete, setVolumeToDelete] = useState<string | null>(null);
   const [collapsedVolumes, setCollapsedVolumes] = useState<Set<string>>(() => new Set());
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(760);
+  const navRef = useRef<HTMLElement>(null);
+  const focusRequestedRef = useRef(false);
   const volumeGroups = useMemo(
     () => groupVolumes(props.chapters, props.volumes ?? []),
     [props.chapters, props.volumes],
   );
   const volumeNames = useMemo(() => volumeGroups.map(([name]) => name), [volumeGroups]);
+  const flatVisibleChapters = useMemo(
+    () => volumeGroups.flatMap(([name, items]) => (
+      collapsedVolumes.has(name) ? [] : items
+    )),
+    [volumeGroups, collapsedVolumes],
+  );
+  const virtualEnabled = props.chapters.length > VIRTUALIZE_AFTER
+    && !action && !volumeEditor && !volumeToDelete && !creating && !draggedId;
   const canManageVolumes = !props.readOnly && Boolean(
     props.onCreateVolume || props.onRenameVolume || props.onDeleteVolume || props.onReorderVolumes,
   );
@@ -101,6 +117,63 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
   const startRename = (chapter: ChapterMetadata) => {
     setAction({ kind: "rename", id: chapter.id });
     setDraft(chapter.title);
+  };
+
+  // P2-22: reveal the selected chapter when a long catalog is windowed, and
+  // restore focus after keyboard navigation without rendering hidden rows.
+  useEffect(() => {
+    if (!props.selectedId) return;
+    if (virtualEnabled) {
+      const nav = navRef.current;
+      const offset = estimateChapterOffset(
+        props.chapters, props.volumes ?? [], collapsedVolumes, props.selectedId,
+      );
+      if (nav && offset !== null) {
+        const nextTop = Math.max(0, offset - 120);
+        if (Math.abs(nav.scrollTop - nextTop) > CHAPTER_ROW_HEIGHT) {
+          nav.scrollTop = nextTop;
+          setScrollTop(nextTop);
+        }
+      }
+    }
+    if (focusRequestedRef.current) {
+      focusRequestedRef.current = false;
+      const button = navRef.current?.querySelector<HTMLButtonElement>(
+        `[data-chapter-id="${props.selectedId}"]`,
+      );
+      button?.focus();
+    }
+  }, [props.selectedId, props.chapters, props.volumes, collapsedVolumes, virtualEnabled]);
+
+  const handleNavKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const origin = event.target as HTMLElement | null;
+    if (origin?.closest("input, textarea, select, [contenteditable='true']")) return;
+    if (flatVisibleChapters.length === 0) return;
+    const currentIndex = flatVisibleChapters.findIndex((item) => item.id === props.selectedId);
+    let nextIndex = currentIndex < 0 ? 0 : currentIndex;
+    if (event.key === "ArrowDown") nextIndex = Math.min(flatVisibleChapters.length - 1, nextIndex + 1);
+    else if (event.key === "ArrowUp") nextIndex = Math.max(0, nextIndex - 1);
+    else if (event.key === "Home") nextIndex = 0;
+    else nextIndex = flatVisibleChapters.length - 1;
+    event.preventDefault();
+    const target = flatVisibleChapters[nextIndex];
+    if (!target) return;
+    focusRequestedRef.current = true;
+    if (target.id !== props.selectedId) void props.onSelect(target.id);
+    else {
+      focusRequestedRef.current = false;
+      navRef.current?.querySelector<HTMLButtonElement>(
+        `[data-chapter-id="${target.id}"]`,
+      )?.focus();
+    }
+  };
+
+  const handleNavScroll = (event: React.UIEvent<HTMLElement>) => {
+    const nextTop = event.currentTarget.scrollTop;
+    const nextHeight = event.currentTarget.clientHeight || 760;
+    setScrollTop(nextTop);
+    setViewportHeight((current) => (current === nextHeight ? current : nextHeight));
   };
 
   const submitRename = async (event: FormEvent) => {
@@ -172,10 +245,21 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
             <button type="button" className="secondary-button" onClick={() => setCreating(false)}>取消</button></div>
         </form>
       </div>}
-      <nav className="chapter-nav" aria-label="章节列表">
-        {volumeGroups.map(([name, chapters], volumeIndex) => {
+      <nav ref={navRef} className="chapter-nav" aria-label="章节列表"
+        onKeyDown={handleNavKeyDown} onScroll={handleNavScroll}>
+        {(() => { let virtualTop = 0; return volumeGroups.map(([name, chapters], volumeIndex) => {
           const renamingVolume = volumeEditor?.mode === "rename" && volumeEditor.target === name;
           const collapsed = collapsedVolumes.has(name);
+          const windowRange = virtualEnabled && !collapsed
+            ? computeVirtualWindow(
+              chapters.length, scrollTop - (virtualTop + CHAPTER_HEADER_HEIGHT),
+              viewportHeight, CHAPTER_ROW_HEIGHT, 6,
+            )
+            : { start: 0, end: chapters.length, topPad: 0, bottomPad: 0 };
+          virtualTop += CHAPTER_HEADER_HEIGHT + (collapsed ? 0 : chapters.length * CHAPTER_ROW_HEIGHT);
+          const renderedChapters = virtualEnabled && !collapsed
+            ? chapters.slice(windowRange.start, windowRange.end)
+            : chapters;
           return <section key={name} className={collapsed ? "is-volume-collapsed" : ""}
             onDragOver={(event) => { if (draggedId) event.preventDefault(); }}
             onDrop={(event) => {
@@ -249,7 +333,11 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                 </div>
               </div>
             )}
-            {!collapsed && chapters.map((chapter, chapterIndex) => {
+            {!collapsed && virtualEnabled && windowRange.topPad > 0 && (
+              <div className="volume-virtual-spacer" style={{ height: windowRange.topPad }} aria-hidden="true" />
+            )}
+            {!collapsed && renderedChapters.map((chapter, renderedIndex) => {
+              const chapterIndex = windowRange.start + renderedIndex;
               const editing = action?.kind === "rename" && action.id === chapter.id;
               const confirming = action?.kind === "delete" && action.id === chapter.id;
               const active = chapter.id === props.selectedId;
@@ -277,8 +365,13 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                   <div className="flex gap-2"><button className="primary-button flex-1" disabled={props.busy}>保存</button>
                     <button type="button" className="secondary-button" onClick={() => setAction(null)}>取消</button></div>
                 </form> : <>
-                  <button type="button" disabled={props.busy} onClick={() => void props.onSelect(chapter.id)}
+                  <button type="button" disabled={props.busy} data-chapter-id={chapter.id}
+                    onClick={() => void props.onSelect(chapter.id)}
                     title={`${chapter.title} · ${chapter.status}`}
+                    tabIndex={active || (!props.selectedId && chapterIndex === 0) ? 0 : -1}
+                    aria-current={active ? "true" : undefined}
+                    aria-setsize={chapters.length} aria-posinset={chapterIndex + 1}
+                    aria-label={`${chapter.order.toString().padStart(2, "0")} ${chapter.title}，${chapter.status}，${chapter.wordCount} 字${chapter.hasRecoveryCandidate ? "，有待恢复版本" : ""}`}
                     className={`chapter-item ${active ? "is-active" : ""}`}>
                     <span className="chapter-number">{chapter.order.toString().padStart(2, "0")}</span>
                     <span className="chapter-status-dot" data-status={chapter.status} aria-hidden="true" />
@@ -331,11 +424,14 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                 </>}
               </div>;
             })}
+            {!collapsed && virtualEnabled && windowRange.bottomPad > 0 && (
+              <div className="volume-virtual-spacer" style={{ height: windowRange.bottomPad }} aria-hidden="true" />
+            )}
             {!collapsed && chapters.length === 0 && draggedId && (
               <p className="volume-drop-hint">拖到这里移到「{name}」</p>
             )}
           </section>;
-        })}
+        }); })()}
         {!props.chapters.length && !volumeGroups.length && <p className="px-5 py-8 text-center text-xs leading-6 text-muted">书库还没有章节。<br />写下第一章，故事便开始了。</p>}
       </nav>
     </aside>

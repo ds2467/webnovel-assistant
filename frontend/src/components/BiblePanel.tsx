@@ -12,6 +12,7 @@ import type {
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
 import { RelationshipGraph, type RelationshipDraft } from "./RelationshipGraph";
+import { UndoToast } from "./UndoToast";
 
 const TYPE_LABELS: Record<SettingEntryType, string> = {
   worldview: "世界观",
@@ -71,6 +72,14 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
   const [formName, setFormName] = useState("");
   const [formBody, setFormBody] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // P1-13: edit an existing entry in place and keep one short-lived undo slot.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editType, setEditType] = useState<SettingEntryType>("worldview");
+  const [editName, setEditName] = useState("");
+  const [editAliases, setEditAliases] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [undo, setUndo] = useState<{ message: string; run: () => Promise<void> } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
 
   // Cold-start wizard state: suggestions are read-only until explicitly adopted.
   const [coldOpen, setColdOpen] = useState(false);
@@ -105,6 +114,8 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
 
   useEffect(() => {
     if (!open) return;
+    setEditingId(null);
+    setUndo(null);
     setView(initialView);
     if (initialView === "characters") {
       setFormType("character");
@@ -162,16 +173,85 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
 
   const deleteEntry = async (entryId: string) => {
     if (readOnly) return;
+    const removed = bible?.entries.find((item) => item.id === entryId) ?? null;
     setBusy(true);
     setError("");
     try {
       await api.deleteBibleEntry(project.projectId, entryId, "确认删除");
       setConfirmDeleteId(null);
+      if (editingId === entryId) setEditingId(null);
+      if (removed) {
+        setUndo({
+          message: `已删除设定「${removed.name}」`,
+          run: async () => {
+            await api.createBibleEntry(project.projectId, {
+              type: removed.type, name: removed.name, aliases: removed.aliases,
+              fields: removed.fields, refs: removed.refs, body: removed.body,
+            });
+            await reload();
+          },
+        });
+      }
       await reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "条目删除失败。");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const startEdit = (entry: SettingEntry) => {
+    setConfirmDeleteId(null);
+    setEditingId(entry.id);
+    setEditType(entry.type);
+    setEditName(entry.name);
+    setEditAliases(entry.aliases.join("、"));
+    setEditBody(entry.body);
+  };
+
+  const saveEdit = async (entry: SettingEntry) => {
+    if (readOnly) return;
+    const name = editName.trim();
+    if (!name) { setError("请填写条目名称。"); return; }
+    const previous: SettingEntry = { ...entry };
+    setBusy(true);
+    setError("");
+    try {
+      await api.updateBibleEntry(project.projectId, entry.id, {
+        type: editType, name,
+        aliases: editAliases.split(/[，,、\n]/).map((item) => item.trim()).filter(Boolean),
+        body: editBody,
+      });
+      setEditingId(null);
+      setUndo({
+        message: `已修改设定「${name}」`,
+        run: async () => {
+          await api.updateBibleEntry(project.projectId, entry.id, {
+            type: previous.type, name: previous.name, aliases: previous.aliases,
+            fields: previous.fields, refs: previous.refs, body: previous.body,
+          });
+          await reload();
+        },
+      });
+      await reload();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "条目修改失败。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runUndo = async () => {
+    if (!undo || undoBusy || readOnly) return;
+    setUndoBusy(true);
+    setError("");
+    try {
+      await undo.run();
+      setUndo(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "撤销失败，请稍后重试。");
+    } finally {
+      setUndoBusy(false);
     }
   };
 
@@ -343,6 +423,8 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
           onChange={(event) => setFormBody(event.target.value)} className="bible-body-input" />
 
         {error && <p className="bible-error" role="alert">{error}</p>}
+        {undo && <UndoToast inline message={undo.message} busy={undoBusy}
+          onUndo={() => void runUndo()} onDismiss={() => setUndo(null)} />}
 
         {(view === "all" || view === "characters" || view === "relationship") && (
           <RelationshipGraph entries={allEntries} readOnly={readOnly} busy={busy || loading}
@@ -359,20 +441,49 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
                 <ul>
                   {group.map((entry) => (
                     <li key={entry.id} className="bible-entry">
-                      <div className="bible-entry-head">
-                        <strong>{entry.name}</strong>
-                        {confirmDeleteId === entry.id ? (
-                          <span className="bible-delete-confirm">
-                            <button type="button" className="danger-button" disabled={busy || readOnly}
-                              onClick={() => void deleteEntry(entry.id)}>确认删除</button>
-                            <button type="button" onClick={() => setConfirmDeleteId(null)}>取消</button>
+                      {editingId === entry.id ? (
+                        <form className="bible-edit-form" onSubmit={(event) => {
+                          event.preventDefault();
+                          void saveEdit(entry);
+                        }}>
+                          <div className="bible-edit-row">
+                            <select aria-label="编辑条目类型" value={editType}
+                              onChange={(event) => setEditType(event.target.value as SettingEntryType)}>
+                              {TYPE_ORDER.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
+                            </select>
+                            <input aria-label="编辑条目名称" value={editName} maxLength={200}
+                              onChange={(event) => setEditName(event.target.value)} />
+                          </div>
+                          <input aria-label="编辑条目别名" placeholder="别名（用顿号或逗号分隔）"
+                            value={editAliases} onChange={(event) => setEditAliases(event.target.value)} />
+                          <textarea aria-label="编辑条目描述" placeholder="条目描述"
+                            value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+                          <div className="flex gap-2">
+                            <button type="submit" className="primary-button" disabled={busy || loading || readOnly}>保存修改</button>
+                            <button type="button" className="secondary-button" onClick={() => setEditingId(null)}>取消</button>
+                          </div>
+                        </form>
+                      ) : <>
+                        <div className="bible-entry-head">
+                          <strong>{entry.name}</strong>
+                          <span className="bible-entry-actions">
+                            <button type="button" className="link-button" disabled={readOnly || busy}
+                              onClick={() => startEdit(entry)}>编辑</button>
+                            {confirmDeleteId === entry.id ? (
+                              <span className="bible-delete-confirm">
+                                <button type="button" className="danger-button" disabled={busy || readOnly}
+                                  onClick={() => void deleteEntry(entry.id)}>确认删除</button>
+                                <button type="button" onClick={() => setConfirmDeleteId(null)}>取消</button>
+                              </span>
+                            ) : (
+                              <button type="button" className="link-button" disabled={readOnly}
+                                onClick={() => setConfirmDeleteId(entry.id)}>删除</button>
+                            )}
                           </span>
-                        ) : (
-                          <button type="button" className="link-button" disabled={readOnly} onClick={() => setConfirmDeleteId(entry.id)}>删除</button>
-                        )}
-                      </div>
-                      {entry.aliases.length > 0 && <p className="bible-aliases">别名：{entry.aliases.join("、")}</p>}
-                      {entry.body && <p className="bible-entry-body">{entry.body}</p>}
+                        </div>
+                        {entry.aliases.length > 0 && <p className="bible-aliases">别名：{entry.aliases.join("、")}</p>}
+                        {entry.body && <p className="bible-entry-body">{entry.body}</p>}
+                      </>}
                     </li>
                   ))}
                 </ul>

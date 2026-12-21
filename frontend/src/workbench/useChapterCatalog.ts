@@ -12,6 +12,18 @@ interface UseChapterCatalogOptions {
   onRefreshSession?: () => Promise<void>;
 }
 
+type CatalogUndoAction =
+  | { kind: "rename"; chapterId: string; label: string; previousTitle: string; nextTitle: string }
+  | {
+    kind: "status"; chapterId: string; label: string;
+    previousStatus: "草稿" | "定稿"; nextStatus: "草稿" | "定稿";
+  };
+
+export interface CatalogUndoNotice {
+  message: string;
+  run: () => Promise<void>;
+}
+
 /** Chapter catalog, volume mutations, chapter lifecycle and recovery/conflict actions. */
 export function useChapterCatalog({
   api, projectId, readOnly, reloadNonce, setReloadNonce, onRefreshSession,
@@ -23,6 +35,7 @@ export function useChapterCatalog({
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [undoEntry, setUndoEntry] = useState<TrashEntry | null>(null);
+  const [undoAction, setUndoAction] = useState<CatalogUndoAction | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
 
   const selected = useMemo(() => chapters.find((item) => item.id === selectedId) ?? null, [chapters, selectedId]);
@@ -151,16 +164,26 @@ export function useChapterCatalog({
     }
   };
 
-  const renameChapter = async (chapterId: string, title: string): Promise<boolean> => {
+  const applyRename = async (chapterId: string, title: string, offerUndo: boolean): Promise<boolean> => {
     if (navigationBusy || readOnly) return false;
     setNavigationBusy(true);
     setActionError("");
     try {
+      const previousTitle = chapters.find((item) => item.id === chapterId)?.title;
       if (selected?.id === chapterId && !await editor.save()) return false;
       const fresh = await api.getChapter(projectId, chapterId);
       const record = await api.renameChapter(projectId, chapterId, title, fresh.fileHash);
       setChapters((items) => items.map((item) => item.id === chapterId ? record.metadata : item));
       if (selected?.id === chapterId) setReloadNonce((value) => value + 1);
+      if (offerUndo && previousTitle && previousTitle !== title) {
+        setUndoEntry(null);
+        setUndoAction({
+          kind: "rename", chapterId, label: previousTitle,
+          previousTitle, nextTitle: title,
+        });
+      } else if (!offerUndo) {
+        setUndoAction(null);
+      }
       return true;
     } catch (error) {
       setActionError(actionErrorMessage(error, "章节重命名失败"));
@@ -170,16 +193,31 @@ export function useChapterCatalog({
     }
   };
 
-  const toggleChapterStatus = async (chapterId: string, status: "草稿" | "定稿"): Promise<boolean> => {
+  const renameChapter = (chapterId: string, title: string): Promise<boolean> =>
+    applyRename(chapterId, title, true);
+
+  const applyStatus = async (
+    chapterId: string, status: "草稿" | "定稿", offerUndo: boolean,
+  ): Promise<boolean> => {
     if (navigationBusy || readOnly) return false;
     setNavigationBusy(true);
     setActionError("");
     try {
+      const previousStatus = chapters.find((item) => item.id === chapterId)?.status;
       if (selected?.id === chapterId && !await editor.save()) return false;
       const fresh = await api.getChapter(projectId, chapterId);
       const record = await api.setChapterStatus(projectId, chapterId, status, fresh.fileHash);
       setChapters((items) => items.map((item) => item.id === chapterId ? record.metadata : item));
       if (selected?.id === chapterId) setReloadNonce((value) => value + 1);
+      if (offerUndo && previousStatus && previousStatus !== status) {
+        setUndoEntry(null);
+        setUndoAction({
+          kind: "status", chapterId, label: record.metadata.title,
+          previousStatus, nextStatus: status,
+        });
+      } else if (!offerUndo) {
+        setUndoAction(null);
+      }
       return true;
     } catch (error) {
       setActionError(actionErrorMessage(error, "章节状态更新失败"));
@@ -188,6 +226,9 @@ export function useChapterCatalog({
       setNavigationBusy(false);
     }
   };
+
+  const toggleChapterStatus = (chapterId: string, status: "草稿" | "定稿"): Promise<boolean> =>
+    applyStatus(chapterId, status, true);
 
   const deleteChapter = async (chapterId: string): Promise<boolean> => {
     if (navigationBusy || readOnly) return false;
@@ -198,6 +239,7 @@ export function useChapterCatalog({
       const fresh = await api.getChapter(projectId, chapterId);
       const entry = await api.deleteChapter(projectId, chapterId, fresh.fileHash);
       setUndoEntry(entry ?? null);
+      setUndoAction(null);
       await refresh();
       return true;
     } catch (error) {
@@ -322,6 +364,43 @@ export function useChapterCatalog({
     }
   };
 
+  // P1-13: chapter lifecycle ops share one short-lived undo slot. A newer
+  // rename/status/delete replaces the previous banner to avoid stale actions.
+  const undoLastAction = async () => {
+    if (undoBusy || navigationBusy) return;
+    if (undoEntry) return undoDeleteChapter();
+    if (!undoAction) return;
+    setUndoBusy(true);
+    setActionError("");
+    try {
+      const ok = undoAction.kind === "rename"
+        ? await applyRename(undoAction.chapterId, undoAction.previousTitle, false)
+        : await applyStatus(undoAction.chapterId, undoAction.previousStatus, false);
+      if (ok) setUndoAction(null);
+    } finally {
+      setUndoBusy(false);
+    }
+  };
+
+  const clearUndo = () => {
+    setUndoEntry(null);
+    setUndoAction(null);
+  };
+
+  const undoNotice: CatalogUndoNotice | null = undoEntry
+    ? {
+      message: `已删除章节「${undoEntry.title}」，已移入回收站`,
+      run: undoDeleteChapter,
+    }
+    : undoAction
+      ? {
+        message: undoAction.kind === "rename"
+          ? `已重命名为「${undoAction.nextTitle}」`
+          : `已将「${undoAction.label}」标记为${undoAction.nextStatus}`,
+        run: undoLastAction,
+      }
+      : null;
+
   const adoptRecovery = async () => {
     if (!await editor.adoptRecovery()) return;
     await refresh();
@@ -365,7 +444,8 @@ export function useChapterCatalog({
   return {
     chapters, volumes, selectedId, selected, orderedChapters, recoveryChapterCount,
     catalogLoading, navigationBusy, setNavigationBusy, actionError,
-    undoEntry, clearUndoEntry: () => setUndoEntry(null), undoBusy, undoDeleteChapter,
+    undoEntry, clearUndoEntry: clearUndo, undoBusy, undoDeleteChapter,
+    undoNotice, undoLastAction,
     editor, refresh,
     selectChapter, resolveConflict,
     createChapter, renameChapter, toggleChapterStatus, deleteChapter,

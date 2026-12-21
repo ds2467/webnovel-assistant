@@ -98,6 +98,19 @@ describe("Workbench", () => {
     expect(screen.getByLabelText("章节正文")).toBeVisible();
   });
 
+  it("test_无障碍_跳过链接可直达正文且正文关联保存状态说明", async () => {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    const textarea = await screen.findByLabelText("章节正文");
+    expect(textarea).toHaveAttribute("id", "manuscript-editor");
+    expect(textarea).toHaveAttribute("aria-describedby", "editor-status-hint");
+    expect(textarea).toHaveAttribute("aria-keyshortcuts", expect.stringContaining("Control+S"));
+    expect(document.getElementById("editor-status-hint")).toHaveAttribute("aria-label", "正文保存状态");
+
+    const skip = screen.getByRole("link", { name: "跳到正文" });
+    await userEvent.click(skip);
+    expect(textarea).toHaveFocus();
+  });
+
   it("test_编辑区顶部动作条_点击药丸在右栏展开对应工作面且不弹窗", async () => {
     render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -484,6 +497,58 @@ describe("Workbench", () => {
 
     await waitFor(() => expect(renameChapter).toHaveBeenCalledWith("project-1", "c-1", "晴窗", record.fileHash));
     await waitFor(() => expect(screen.getByRole("heading", { name: "晴窗" })).toBeInTheDocument());
+  });
+
+  it("test_章节重命名_提示条支持短时撤销回原标题", async () => {
+    let current = { ...record };
+    const getChapter = vi.fn().mockImplementation(async () => current);
+    const renameChapter = vi.fn().mockImplementation(
+      async (_projectId: string, _chapterId: string, title: string) => {
+        current = { ...current, title, metadata: { ...current.metadata, title } };
+        return current;
+      },
+    );
+    render(<Workbench api={fakeApi({ renameChapter, getChapter })} project={project}
+      onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: "重命名 雨夜" }));
+    const input = screen.getByLabelText("重命名章节");
+    await userEvent.clear(input);
+    await userEvent.type(input, "晴窗");
+    await userEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "晴窗" })).toBeInTheDocument());
+
+    const toast = (await screen.findAllByRole("status"))
+      .find((element) => element.textContent?.includes("已重命名为「晴窗」"));
+    expect(toast).toBeDefined();
+    await userEvent.click(within(toast!).getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(renameChapter).toHaveBeenLastCalledWith(
+      "project-1", "c-1", "雨夜", expect.any(String),
+    ));
+  });
+
+  it("test_章节状态切换_提示条支持短时撤销回原状态", async () => {
+    let current = { ...record };
+    const getChapter = vi.fn().mockImplementation(async () => current);
+    const setChapterStatus = vi.fn().mockImplementation(
+      async (_projectId: string, _chapterId: string, status: "草稿" | "定稿") => {
+        current = { ...current, metadata: { ...current.metadata, status } };
+        return current;
+      },
+    );
+    render(<Workbench api={fakeApi({ setChapterStatus, getChapter })} project={project}
+      onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: "标记定稿 雨夜" }));
+    const toast = (await screen.findAllByRole("status"))
+      .find((element) => element.textContent?.includes("标记为定稿"));
+    expect(toast).toBeDefined();
+    await userEvent.click(within(toast!).getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(setChapterStatus).toHaveBeenLastCalledWith(
+      "project-1", "c-1", "草稿", expect.any(String),
+    ));
   });
 
   it("test_章节删除_二次确认后移除章节", async () => {    const deleteChapter = vi.fn().mockResolvedValue(undefined);

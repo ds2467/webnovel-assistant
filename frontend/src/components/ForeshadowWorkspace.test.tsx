@@ -139,6 +139,26 @@ it("test_删除伏笔_可取消且确认后才调用接口", async () => {
   await waitFor(() => expect(api.deleteForeshadow).toHaveBeenCalledWith("project-1", "f-1"));
 });
 
+it("test_删除伏笔_短时撤销按原字段重建台账行", async () => {
+  const api = fakeApi();
+  mount(api);
+  await waitFor(() => expect(screen.getByRole("button", { name: "删除" })).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole("button", { name: "删除" }));
+  await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
+  await waitFor(() => expect(api.deleteForeshadow).toHaveBeenCalledWith("project-1", "f-1"));
+
+  const toast = await screen.findByRole("status");
+  expect(toast).toHaveTextContent("已删除伏笔「玉佩发烫」");
+  await userEvent.click(within(toast).getByRole("button", { name: "撤销" }));
+
+  await waitFor(() => expect(api.createForeshadow).toHaveBeenCalledWith("project-1", {
+    type: "物品", plantedChapterId: "c-1", plantedExcerpt: "玉佩发烫", entityRefs: [],
+    expectedVolume: "卷一", expectedChapterStart: 7, expectedChapterEnd: 7,
+    importance: "中", notes: "第三章再提",
+  }));
+});
+
 it("test_只读项目_禁用登记回收与删除", async () => {
   mount(fakeApi(), chapter, true);
   await waitFor(() => expect(screen.getByRole("button", { name: "回收" })).toBeInTheDocument());

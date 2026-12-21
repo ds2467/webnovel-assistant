@@ -39,6 +39,7 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
     getDerivatives: vi.fn().mockResolvedValue(freshDerivatives),
     getHealth: vi.fn().mockResolvedValue(healthy),
     createBibleEntry: vi.fn().mockResolvedValue(bible),
+    updateBibleEntry: vi.fn().mockResolvedValue(bible),
     deleteBibleEntry: vi.fn().mockResolvedValue({ entries: [], sourceHash: "hash-2" }),
     regenerateDerivatives: vi.fn().mockResolvedValue(freshDerivatives),
     ...overrides,
@@ -68,6 +69,52 @@ it("test_新增条目_调用createBibleEntry并刷新", async () => {
   await waitFor(() =>
     expect(api.createBibleEntry).toHaveBeenCalledWith("project-1", expect.objectContaining({ name: "林岚" })),
   );
+});
+
+it("test_编辑设定_保存后可撤销回修改前内容", async () => {
+  const api = fakeApi();
+  mount(api);
+  await waitFor(() => expect(screen.getByText("雾都")).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole("button", { name: "编辑" }));
+  const nameInput = screen.getByLabelText("编辑条目名称");
+  await userEvent.clear(nameInput);
+  await userEvent.type(nameInput, "雾都新城");
+  const aliasesInput = screen.getByLabelText("编辑条目别名");
+  await userEvent.clear(aliasesInput);
+  await userEvent.type(aliasesInput, "雾港、旧港");
+  const bodyInput = screen.getByLabelText("编辑条目描述");
+  await userEvent.clear(bodyInput);
+  await userEvent.type(bodyInput, "港口扩建。");
+  await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
+
+  await waitFor(() => expect(api.updateBibleEntry).toHaveBeenCalledWith("project-1", "s-abc123", {
+    type: "worldview", name: "雾都新城", aliases: ["雾港", "旧港"], body: "港口扩建。",
+  }));
+  const toast = await screen.findByRole("status");
+  expect(toast).toHaveTextContent("已修改设定「雾都新城」");
+  await userEvent.click(within(toast).getByRole("button", { name: "撤销" }));
+
+  await waitFor(() => expect(api.updateBibleEntry).toHaveBeenLastCalledWith("project-1", "s-abc123", {
+    type: "worldview", name: "雾都", aliases: ["雾港"], fields: {}, refs: [], body: "浓雾笼罩的港口。",
+  }));
+});
+
+it("test_删除设定_短时撤销会用原字段重建条目", async () => {
+  const api = fakeApi();
+  mount(api);
+  await waitFor(() => expect(screen.getByText("雾都")).toBeInTheDocument());
+
+  await userEvent.click(screen.getByRole("button", { name: "删除" }));
+  await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
+  await waitFor(() => expect(api.deleteBibleEntry).toHaveBeenCalledWith("project-1", "s-abc123", "确认删除"));
+
+  const toast = await screen.findByRole("status");
+  expect(toast).toHaveTextContent("已删除设定「雾都」");
+  await userEvent.click(within(toast).getByRole("button", { name: "撤销" }));
+  await waitFor(() => expect(api.createBibleEntry).toHaveBeenCalledWith("project-1", {
+    type: "worldview", name: "雾都", aliases: ["雾港"], fields: {}, refs: [], body: "浓雾笼罩的港口。",
+  }));
 });
 
 it("test_派生物过期_显示重新生成按钮并调用重建", async () => {

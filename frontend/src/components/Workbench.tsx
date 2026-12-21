@@ -34,6 +34,8 @@ import { WorkbenchLeftRail, WorkbenchToolsPanel } from "./WorkbenchToolsPanel";
 import { WritingStatsDialog } from "./WritingStatsDialog";
 import { WrapUpDialog } from "./WrapUpDialog";
 
+const EMPTY_READ_ONLY_REASONS: string[] = [];
+
 const SELECTION_ACTIONS: readonly { key: RewriteAction; label: string }[] = [
   { key: "expand", label: "扩写" },
   { key: "shrink", label: "缩写" },
@@ -56,7 +58,7 @@ interface WorkbenchProps {
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
 export function Workbench({
-  api, project, readOnly = false, readOnlyReasons = [], onRefreshSession,
+  api, project, readOnly = false, readOnlyReasons = EMPTY_READ_ONLY_REASONS, onRefreshSession,
   onSelectDirectory, onOpenProject, onExitLibrary,
 }: WorkbenchProps) {
   const projectId = project.projectId;
@@ -100,7 +102,7 @@ export function Workbench({
   const {
     chapters, volumes, selectedId, selected, orderedChapters, recoveryChapterCount,
     catalogLoading, navigationBusy, setNavigationBusy, actionError,
-    undoEntry, clearUndoEntry, undoBusy, undoDeleteChapter,
+    clearUndoEntry, undoBusy, undoNotice, undoLastAction,
     editor, selectChapter, resolveConflict,
     createChapter, renameChapter, toggleChapterStatus, deleteChapter,
     createVolume, renameVolume, deleteVolume, reorderVolumes, moveChapter,
@@ -263,6 +265,16 @@ export function Workbench({
     }
     if (result.kind === "setting") openBible("all");
   };
+  // Stable wrappers keep the memoized right sidebar from re-rendering per keystroke.
+  const locateSearchResultRef = useRef(locateSearchResult);
+  locateSearchResultRef.current = locateSearchResult;
+  const handleLocateSearch = useCallback((result: SearchResult, keyword: string) => {
+    void locateSearchResultRef.current(result, keyword);
+  }, []);
+  const closeStatusSidebar = useCallback(() => setRightOpen(false), []);
+  const disposeRecoveryRef = useRef(disposeInvalidRecovery);
+  disposeRecoveryRef.current = disposeInvalidRecovery;
+  const handleDisposeRecovery = useCallback(() => { void disposeRecoveryRef.current(); }, []);
 
   // 收工是所有检查的汇总点：在这里保存、汇总，绝不打断正在打的字。
   const openWrapUp = async () => {
@@ -546,8 +558,12 @@ export function Workbench({
               memoPreview={memoPreview} />} />
         )}
       </div>
-      <main className="editor-column"
+      <main className="editor-column" aria-label="写作区"
         style={focusMode ? { background: focusPalette.background, color: focusPalette.color } : undefined}>
+        <a className="skip-link" href="#manuscript-editor" onClick={(event) => {
+          event.preventDefault();
+          textareaRef.current?.focus();
+        }}>跳到正文</a>
         <AssistantActionBar tabs={rail.tabs} active={rail.active} open={rightOpen}
           onSelect={selectRailTab}
           menu={<WorkbenchMoreMenu
@@ -572,11 +588,11 @@ export function Workbench({
             onOpenArchive={() => setArchiveOpen(true)}
             onOpenExport={() => setExportOpen(true)}
             onOpenBackup={() => setBackupOpen(true)} />} />
-        {undoEntry && (
+        {undoNotice && (
           <div className="undo-toast" role="status">
-            <span>已删除章节「{undoEntry.title}」，已移入回收站</span>
+            <span>{undoNotice.message}</span>
             <button type="button" className="undo-toast-action" disabled={undoBusy}
-              onClick={() => void undoDeleteChapter()}>{undoBusy ? "恢复中…" : "撤销"}</button>
+              onClick={() => void undoLastAction()}>{undoBusy ? "恢复中…" : "撤销"}</button>
             <button type="button" className="selection-bar-close" aria-label="关闭撤销提示"
               disabled={undoBusy} onClick={clearUndoEntry}>×</button>
           </div>
@@ -627,7 +643,9 @@ export function Workbench({
                 onClick={() => setToolError("")}>×</button>
             </p>
           )}
-          <div className="editor-scroll"><textarea ref={textareaRef} aria-label="章节正文" value={editor.body}
+          <div className="editor-scroll"><textarea ref={textareaRef} id="manuscript-editor"
+            aria-label="章节正文" aria-describedby="editor-status-hint"
+            aria-keyshortcuts="Control+S Control+F Alt+ArrowUp Alt+ArrowDown" value={editor.body}
             style={focusMode ? {
               fontSize: `${focusSettings.fontSize}px`, lineHeight: focusSettings.lineHeight,
               background: "transparent", color: focusPalette.color,
@@ -656,7 +674,7 @@ export function Workbench({
             onCompositionEnd={(event) => editor.endComposition(event.currentTarget.value)}
             onBlur={() => void editor.save()} placeholder={editor.status === "loading" ? "正在读取正文…" : "从这里开始，写下这一幕……"}
             className="manuscript-editor" /></div>
-          <footer className="editor-footer"><span aria-live="polite">{["pending", "dirty", "saving"].includes(editor.status)
+          <footer id="editor-status-hint" className="editor-footer" aria-label="正文保存状态"><span aria-live="polite">{["pending", "dirty", "saving"].includes(editor.status)
             ? "有未落盘的改动 · 失焦或 Ctrl S 立即保存"
             : "正文已落盘"}</span>
             <span>{formatSavedAt(editor.lastSavedAt)}{!rightOpen && " · 专注写作"}</span></footer>
@@ -669,9 +687,9 @@ export function Workbench({
         railTabs={rail.tabs} railTab={rail.active}
         railDragging={railDragging} onRailResizeStart={onRailResizeStart}
         volumes={volumes}
-        onLocateSearch={(result, keyword) => void locateSearchResult(result, keyword)}
-        onClose={() => setRightOpen(false)} onRetry={editor.retry}
-        onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined} /></div>
+        onLocateSearch={handleLocateSearch}
+        onClose={closeStatusSidebar} onRetry={editor.retry}
+        onDisposeRecovery={editor.status === "recovery-invalid" ? handleDisposeRecovery : undefined} /></div>
     </div>
     <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} project={project} chapters={chapters}
       defaultChapterId={selectedId} api={api} selectDirectory={onSelectDirectory} />

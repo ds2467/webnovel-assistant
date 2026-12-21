@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
-import type { ChapterMetadata, ForeshadowView, Project } from "../types";
+import type { ChapterMetadata, ForeshadowEntry, ForeshadowView, Project } from "../types";
 import { ForeshadowTimeline } from "./ForeshadowTimeline";
+import { UndoToast } from "./UndoToast";
 
 interface ForeshadowProps {
   project: Project;
@@ -21,11 +22,13 @@ export function ForeshadowWorkspace({ project, api, chapter, readOnly }: Foresha
   const [confirming, setConfirming] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [undo, setUndo] = useState<{ message: string; run: () => Promise<void> } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
   const reload = useCallback(async () => {
     try { setItems(await api.listForeshadows(project.projectId, chapter?.id)); }
     catch (err) { setError(messageOf(err, "伏笔台账读取失败。")); }
   }, [api, chapter?.id, project.projectId]);
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { setUndo(null); void reload(); }, [reload]);
   useEffect(() => {
     if (typeof api.listChapters !== "function") {
       setChapters(chapter ? [chapter] : []);
@@ -61,10 +64,37 @@ export function ForeshadowWorkspace({ project, api, chapter, readOnly }: Foresha
   };
   const remove = async (id: string) => {
     if (readOnly) return;
+    const removed = items.find((item) => item.entry.id === id)?.entry ?? null;
     setBusy(true);
-    try { await api.deleteForeshadow(project.projectId, id); setConfirming(""); await reload(); }
-    catch (err) { setError(messageOf(err, "伏笔删除失败。")); }
+    setError("");
+    try {
+      await api.deleteForeshadow(project.projectId, id);
+      setConfirming("");
+      if (removed) {
+        setUndo({
+          message: `已删除伏笔「${removed.plantedExcerpt}」`,
+          run: async () => {
+            await restoreForeshadow(api, project.projectId, removed);
+            await reload();
+          },
+        });
+      }
+      await reload();
+    } catch (err) { setError(messageOf(err, "伏笔删除失败。")); }
     finally { setBusy(false); }
+  };
+  const runUndo = async () => {
+    if (!undo || undoBusy || readOnly) return;
+    setUndoBusy(true);
+    setError("");
+    try {
+      await undo.run();
+      setUndo(null);
+    } catch (err) {
+      setError(messageOf(err, "撤销删除失败，请稍后重试。"));
+    } finally {
+      setUndoBusy(false);
+    }
   };
   return <section className="s1-section"><h4>伏笔台账</h4><p className="s1-hint">埋点摘录必须能在所选章节的同一段落反查；回收以当前选中章为准。</p>
     <div className="s1-foreshadow-form"><select aria-label="伏笔类型" value={type} onChange={(e) => setType(e.target.value)}>
@@ -75,6 +105,8 @@ export function ForeshadowWorkspace({ project, api, chapter, readOnly }: Foresha
     <input aria-label="伏笔备注" placeholder="备注（可选）" value={notes} onChange={(e) => setNotes(e.target.value)} />
     <button type="button" className="primary-button" disabled={busy || !chapter || readOnly} onClick={() => void create()}>登记伏笔</button>
     {error && <p className="bible-error" role="alert">{error}</p>}
+    {undo && <UndoToast inline message={undo.message} busy={undoBusy}
+      onUndo={() => void runUndo()} onDismiss={() => setUndo(null)} />}
     <ForeshadowTimeline items={items} chapters={chapters} />
     <ForeshadowList items={items} confirming={confirming} readOnly={readOnly} onConfirm={setConfirming}
       onResolve={(id) => void resolve(id)} onDelete={(id) => void remove(id)} />
@@ -111,6 +143,23 @@ function ForeshadowList({ items, confirming, readOnly, onConfirm, onResolve, onD
           <button type="button" className="link-button" onClick={() => onConfirm("")}>取消</button>}
       </div></li>;
   })}</ul>;
+}
+
+async function restoreForeshadow(api: WorkbenchApi, projectId: string, entry: ForeshadowEntry) {
+  const restored = await api.createForeshadow(projectId, {
+    type: entry.type,
+    plantedChapterId: entry.plantedChapterId,
+    plantedExcerpt: entry.plantedExcerpt,
+    entityRefs: entry.entityRefs,
+    expectedVolume: entry.expectedVolume,
+    expectedChapterStart: entry.expectedChapterStart,
+    expectedChapterEnd: entry.expectedChapterEnd,
+    importance: entry.importance,
+    notes: entry.notes,
+  });
+  if (entry.status === "已回收" && entry.resolvedChapterId && restored?.entry?.id) {
+    await api.resolveForeshadow(projectId, restored.entry.id, entry.resolvedChapterId);
+  }
 }
 
 function messageOf(error: unknown, fallback: string): string {

@@ -98,7 +98,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .chapter-status-dot[data-status="定稿"] { @apply bg-[#6e8973]; }
   .chapter-meta { @apply shrink-0 font-mono text-[10px] font-normal text-muted/80; }
   .chapter-recovery { @apply shrink-0 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[9px] text-accent; }
-  .chapter-row { @apply relative; }
+  .chapter-row { @apply relative; content-visibility: auto; contain-intrinsic-size: auto 46px; }
+  .volume-virtual-spacer { width: 100%; pointer-events: none; }
+  .skip-link { position: fixed; left: 12px; top: 12px; z-index: 120; transform: translateY(-180%);
+    border-radius: 8px; background: #fff; padding: 8px 12px; font-size: 12px; color: #2b2622;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .16); transition: transform .15s ease; }
+  .skip-link:focus { transform: translateY(0); outline: 2px solid #56705b; outline-offset: 2px; }
   /* 操作行放在选中项下方，而不是悬浮压住字数——与星月的「选中才有操作条」一致 */
   .chapter-actions { @apply -mt-0.5 flex items-center justify-end gap-1 pb-1.5 pr-2; }
   .chapter-action { @apply flex h-6 items-center gap-1 rounded px-1.5 text-[10px] text-muted/70 transition hover:bg-black/5 hover:text-accent disabled:opacity-40; }
@@ -997,6 +1002,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .trash-item-actions { @apply flex shrink-0 flex-wrap items-center gap-1.5; }
 .trash-item-actions .secondary-button, .trash-item-actions .danger-button { @apply h-8 px-3 text-[11px]; }
 .undo-toast { @apply mx-10 mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#6e8973]/35 bg-[#6e8973]/10 px-3 py-2 text-xs text-ink; }
+.bible-entry-actions { display: inline-flex; align-items: center; gap: 8px; }
+.bible-edit-form { display: flex; flex-direction: column; gap: 8px; }
+.bible-edit-form .bible-edit-row { display: flex; gap: 8px; }
+.bible-edit-form input, .bible-edit-form select, .bible-edit-form textarea {
+  border: 1px solid rgba(0, 0, 0, .12); border-radius: 6px; padding: 6px 8px;
+  font-size: 12px; background: #fff; color: inherit;
+}
+.bible-edit-form textarea { min-height: 64px; resize: vertical; }
+.undo-toast.is-inline { @apply mx-0 mt-2; }
 .undo-toast-action { @apply shrink-0 rounded-md bg-[#56705b] px-2.5 py-1 text-[11px] text-white transition hover:bg-[#465c4a] disabled:opacity-50; }
 
 /* —— P2-11 新手引导 —— */

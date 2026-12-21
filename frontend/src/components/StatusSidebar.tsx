@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
 import { RAIL_TOOLS, toolLabel } from "../scope";
@@ -56,13 +57,17 @@ const REASON_HINTS: Record<string, string> = {
   HEALTH_CHECK_FAILED: "数据体检未通过，请查看健康报告。",
 };
 
+const EMPTY_REASONS: string[] = [];
+
 /**
  * 右栏助手槽：只承载当前工作面（入口是编辑区顶部的 AI 动作条），
  * 下方是本章状态与版本入口。六个工作面常挂载、hidden 切换，切走不丢输入。
+ * P2-22: memoized so long-chapter typing only re-renders the editor chrome
+ * when save status actually changes, not all six hidden workspaces per key.
  */
-export function StatusSidebar(props: StatusSidebarProps) {
+export const StatusSidebar = memo(function StatusSidebar(props: StatusSidebarProps) {
   const warning = ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(props.status);
-  const reasons = props.readOnlyReasons ?? [];
+  const reasons = props.readOnlyReasons ?? EMPTY_REASONS;
   const showAssistant = RAIL_TOOLS.length > 0 && props.project && props.api;
   const tabs: readonly RailTab[] = props.railTabs?.length
     ? props.railTabs
@@ -143,7 +148,7 @@ export function StatusSidebar(props: StatusSidebarProps) {
       </div>
     </aside>
   );
-}
+});
 
 function stateDescription(status: SaveStatus): string {
   if (status === "dirty") return "编辑已持久化，保存后更新 Markdown。";

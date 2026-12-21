@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ModalWindow } from "./ModalWindow";
@@ -65,6 +65,26 @@ describe("ModalWindow 三按钮窗口控件", () => {
       </ModalWindow>,
     );
     await user.click(screen.getByRole("button", { name: "关闭" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("Escape 关闭且 Tab 焦点在弹窗内循环", () => {
+    const onClose = vi.fn();
+    render(
+      <ModalWindow label="数据与回看" title="数据与回看" onClose={onClose}>
+        <button type="button">内部操作</button>
+      </ModalWindow>,
+    );
+    const dialog = screen.getByRole("dialog", { name: "数据与回看" });
+    const buttons = Array.from(dialog.querySelectorAll<HTMLButtonElement>("button"));
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
