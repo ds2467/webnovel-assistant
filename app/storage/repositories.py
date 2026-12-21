@@ -80,6 +80,14 @@ PROJECT_DIRECTORIES = (
     "export",
 )
 
+CHAPTERS_DIR = "05-正文"
+
+
+def chapter_relative_path(volume: str, order: int) -> str:
+    """Canonical on-disk path derived from a chapter's volume and order."""
+
+    return f"{CHAPTERS_DIR}/{volume}/第{order:02d}章.md"
+
 
 class ProjectRegistry:
     """Persist only user-selected roots; project.json remains authoritative."""
@@ -235,11 +243,17 @@ class ChapterRepository:
     """Read chapters and build transaction operations without direct writes."""
 
     def create_record(self, root: Path, title: str, volume: str) -> ChapterRecord:
-        """Build a stable-ID chapter with the next volume-local order."""
+        """Build a stable-ID chapter with the next free volume-local order."""
 
         _validate_volume(volume)
+        root = root.expanduser().resolve(strict=False)
         chapters = [chapter for chapter in self.list(root) if chapter.metadata.volume == volume]
         order = max((chapter.metadata.order for chapter in chapters), default=0) + 1
+        # A stray or legacy file may already occupy the computed name (for
+        # example a chapter moved to another volume whose file still lives
+        # under this folder). Never hand out a path that is already taken.
+        while (root / chapter_relative_path(volume, order)).exists():
+            order += 1
         chapter_id = f"c-{uuid4().int}"
         metadata = ChapterMetadata(
             id=chapter_id,
@@ -249,7 +263,7 @@ class ChapterRepository:
             content_hash=body_hash(""),
             updated_at=_utc_now(),
         )
-        relative_path = f"05-正文/{volume}/第{order:02d}章.md"
+        relative_path = chapter_relative_path(volume, order)
         markdown = serialize_markdown(metadata.model_dump(mode="json", by_alias=True), "")
         return ChapterRecord(
             metadata=metadata,

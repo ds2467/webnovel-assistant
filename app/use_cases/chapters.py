@@ -8,7 +8,14 @@ import threading
 from uuid import uuid4
 
 from app.domain.provenance import apply_edit, unknown_spans, validate_spans
-from app.domain.text import body_hash, count_words, file_hash, normalize_text, serialize_markdown
+from app.domain.text import (
+    body_hash,
+    count_words,
+    file_hash,
+    normalize_text,
+    normalized_file_hash,
+    serialize_markdown,
+)
 from app.models import (
     RECOVERY_LOG_INVALID,
     RECOVERY_NO_CANDIDATE,
@@ -20,7 +27,10 @@ from app.models import (
     ConflictError,
     EditBatch,
     FileState,
+    HealthIssue,
+    JournalOperation,
     NotFoundError,
+    PathRepairResult,
     ProjectContext,
     RecoveryCandidate,
     RecoveryDataError,
@@ -37,7 +47,12 @@ from app.storage.locks import LockManager
 from app.storage.outline_repository import ChapterCardRepository, card_relative_path
 from app.storage.paths import PathGuard
 from app.storage.recovery import RecoveryStore, request_fingerprint
-from app.storage.repositories import ChapterRepository, ProvenanceRepository, ProjectRepository
+from app.storage.repositories import (
+    ChapterRepository,
+    ProvenanceRepository,
+    ProjectRepository,
+    chapter_relative_path,
+)
 from app.storage.writing_stats import WritingStatsStore
 from app.use_cases.bounded_cache import BoundedIdempotencyCache
 
@@ -92,6 +107,8 @@ class ChapterService:
                 return cached
             self._ensure_volume(context, volume)
             record = self._chapters.create_record(context.root, title, volume)
+            if PathGuard.resolve_relative(context.root, record.relative_path).exists():
+                raise ConflictError("章节目标文件已存在，已阻止覆盖；请先修复书库路径")
             provenance = ChapterProvenance(
                 chapter_id=record.metadata.id,
                 updated_at=datetime.now(timezone.utc),
@@ -260,7 +277,7 @@ class ChapterService:
     def rename_volume(
         self, context: ProjectContext, old_name: str, new_name: str
     ) -> list[VolumeInfo]:
-        """Rename a volume and every chapter metadata reference in one transaction."""
+        """Rename a volume, move its chapter files and update the volume order atomically."""
 
         old_clean = _clean_volume(old_name)
         new_clean = _clean_volume(new_name)
@@ -274,21 +291,23 @@ class ChapterService:
                 return self.list_volumes(context)
             records = self._chapters.list(context.root)
             now = datetime.now(timezone.utc)
-            operations = []
+            updated: dict[str, ChapterRecord] = {}
             for record in records:
                 if record.metadata.volume != old_clean:
                     continue
                 metadata = record.metadata.model_copy(
                     update={"volume": new_clean, "updated_at": now}
                 )
-                updated = record.model_copy(update={"metadata": metadata})
-                operations.append(self._chapters.operation_for(context.root, updated))
-            if operations:
-                JournalStore(context.root, "volume-rename").execute(operations)
-            self._save_volume_order(
-                context, [new_clean if name == old_clean else name for name in names]
-            )
+                updated[record.metadata.id] = record.model_copy(update={"metadata": metadata})
+            renamed_order = [new_clean if name == old_clean else name for name in names]
+            operations = self._relocation_operations(context.root, records, updated)
+            operations.append(self._volume_order_operation(context.root, renamed_order))
+            JournalStore(context.root, "volume-rename").execute(operations)
+            if self._projects is not None:
+                # Refresh the in-memory config from the freshly committed project.json.
+                self._projects.set_volume_order(context.project_id, renamed_order)
             self.invalidate_project_buffers(context.project_id)
+            self._prune_empty_volume_dirs(context.root)
             return self.list_volumes(context)
 
     def delete_volume(self, context: ProjectContext, name: str) -> list[VolumeInfo]:
@@ -303,6 +322,7 @@ class ChapterService:
             if any(record.metadata.volume == cleaned for record in records):
                 raise BusinessRuleError("分卷内还有章节，请先移动或删除章节")
             self._save_volume_order(context, [item for item in names if item != cleaned])
+            self._prune_empty_volume_dirs(context.root)
             return self.list_volumes(context)
 
     def reorder_volumes(
@@ -364,14 +384,148 @@ class ChapterService:
                             update={"metadata": metadata}
                         )
             if changes:
-                operations = [
-                    self._chapters.operation_for(context.root, changes[item.metadata.id])
-                    for item in records
-                    if item.metadata.id in changes
-                ]
+                operations = self._relocation_operations(context.root, records, changes)
                 JournalStore(context.root, "chapter-order").execute(operations)
                 self.invalidate_project_buffers(context.project_id)
+                self._prune_empty_volume_dirs(context.root)
             return self._chapters.get(context.root, chapter_id)
+
+    def _relocation_operations(
+        self,
+        root: Path,
+        records: list[ChapterRecord],
+        updated: dict[str, ChapterRecord],
+    ) -> list[JournalOperation]:
+        """Rewrite changed frontmatter and move chapter files in one journal transaction.
+
+        Chapters listed in ``updated`` land on the canonical ``05-正文/<卷>/第NN章.md``
+        path derived from their new volume/order; every other chapter keeps its
+        current path. Files vacated by the move are removed in the same transaction.
+        """
+
+        placement: dict[str, str] = {}
+        for record in records:
+            chapter = updated.get(record.metadata.id)
+            if chapter is None:
+                placement[record.metadata.id] = record.relative_path
+            else:
+                placement[record.metadata.id] = chapter_relative_path(
+                    chapter.metadata.volume, chapter.metadata.order
+                )
+        occupied: dict[str, str] = {}
+        for chapter_id, relative_path in placement.items():
+            other = occupied.get(relative_path)
+            if other is not None and other != chapter_id:
+                raise ConflictError("章节文件路径冲突，请先修复书库路径后再操作")
+            occupied[relative_path] = chapter_id
+        current_paths = {record.relative_path for record in records}
+        for record in records:
+            chapter = updated.get(record.metadata.id)
+            if chapter is None:
+                continue
+            target_path = placement[record.metadata.id]
+            if (
+                target_path != record.relative_path
+                and target_path not in current_paths
+                and PathGuard.resolve_relative(root, target_path).exists()
+            ):
+                raise ConflictError("章节目标路径已被其他文件占用，已阻止覆盖")
+        operations: list[JournalOperation] = []
+        for record in records:
+            chapter = updated.get(record.metadata.id)
+            if chapter is None:
+                continue
+            target = chapter.model_copy(update={"relative_path": placement[record.metadata.id]})
+            operations.append(self._chapters.operation_for(root, target))
+        live_paths = set(placement.values())
+        for record in records:
+            if record.relative_path in live_paths:
+                continue
+            operations.append(delete_operation(root, record.relative_path))
+        return operations
+
+    def _volume_order_operation(self, root: Path, names: list[str]) -> JournalOperation:
+        """Build a project.json update for the volume display order."""
+
+        config = ProjectRepository().load(root)
+        updated = config.model_copy(update={"volume_order": list(names)})
+        payload = (
+            json.dumps(updated.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2)
+            + "\n"
+        )
+        project_path = PathGuard.resolve_relative(root, "project.json")
+        return JournalOperation(
+            op="update",
+            path="project.json",
+            before_state=FileState.PRESENT,
+            after_state=FileState.PRESENT,
+            before_hash=file_hash(project_path),
+            after_content=payload,
+            after_hash=normalized_file_hash(payload),
+        )
+
+    def _prune_empty_volume_dirs(self, root: Path) -> None:
+        """Remove empty folders left behind under 05-正文 (best effort)."""
+
+        chapter_root = root / "05-正文"
+        if not chapter_root.is_dir():
+            return
+        for directory in chapter_root.iterdir():
+            if not directory.is_dir():
+                continue
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+
+    # --- library path health ---
+
+    def path_issues(self, context: ProjectContext) -> list[HealthIssue]:
+        """Report chapters whose on-disk path disagrees with volume/order metadata."""
+
+        records = self._chapters.list(context.root)
+        counts: dict[str, int] = {}
+        for record in records:
+            canonical = chapter_relative_path(record.metadata.volume, record.metadata.order)
+            counts[canonical] = counts.get(canonical, 0) + 1
+        issues: list[HealthIssue] = []
+        reported_conflicts: set[str] = set()
+        for record in records:
+            canonical = chapter_relative_path(record.metadata.volume, record.metadata.order)
+            if counts[canonical] > 1:
+                if canonical in reported_conflicts:
+                    continue
+                reported_conflicts.add(canonical)
+                issues.append(HealthIssue(
+                    severity="warning",
+                    code="CHAPTER_PATH_CONFLICT",
+                    message=f"分卷《{record.metadata.volume}》中存在重复的章节序号，修复前请先调整章节顺序。",
+                ))
+            elif record.relative_path != canonical:
+                issues.append(HealthIssue(
+                    severity="warning",
+                    code="CHAPTER_PATH_MISMATCH",
+                    message=f"章节《{record.metadata.title}》的文件位置与分卷/序号不一致，可运行路径修复。",
+                    entry_id=record.metadata.id,
+                ))
+        return issues
+
+    def repair_chapter_paths(self, context: ProjectContext) -> PathRepairResult:
+        """Move chapter files back to their canonical volume/order paths in one transaction."""
+
+        with self._lock:
+            records = self._chapters.list(context.root)
+            updated: dict[str, ChapterRecord] = {}
+            for record in records:
+                canonical = chapter_relative_path(record.metadata.volume, record.metadata.order)
+                if record.relative_path != canonical:
+                    updated[record.metadata.id] = record
+            if updated:
+                operations = self._relocation_operations(context.root, records, updated)
+                JournalStore(context.root, "chapter-paths").execute(operations)
+                self.invalidate_project_buffers(context.project_id)
+            self._prune_empty_volume_dirs(context.root)
+            return PathRepairResult(repaired=len(updated), chapter_ids=list(updated))
 
     def _current_volume_names(self, context: ProjectContext) -> list[str]:
         config = ProjectRepository().load(context.root)

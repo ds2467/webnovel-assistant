@@ -337,6 +337,12 @@ def register_routes(app: FastAPI) -> None:
         context = project_context(request, project_id, write=True)
         return success(request.app.state.chapter_service.delete_volume(context, volume))
 
+    @app.post("/api/v1/projects/{project_id}/chapters/path-repairs")
+    def repair_chapter_paths(project_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.chapter_service.repair_chapter_paths(context))
+
     @app.get("/api/v1/projects/{project_id}/chapters")
     def list_chapters(project_id: str, request: Request):
         require_startup_token(request)
@@ -1677,6 +1683,7 @@ def register_routes(app: FastAPI) -> None:
         summaries = request.app.state.summary_service.health_issues(context)
         foreshadows = request.app.state.foreshadow_service.health_issues(context)
         consistency = request.app.state.consistency_service.health_issues(context)
+        chapter_paths = request.app.state.chapter_service.path_issues(context)
         conflicts = request.app.state.chapter_service.conflict_copies(context)
         conflict_warning = [HealthIssue(
             severity="warning",
@@ -1686,7 +1693,7 @@ def register_routes(app: FastAPI) -> None:
         return success(HealthReport(
             issues=[
                 *report.issues, *extra, *search, *summaries, *foreshadows,
-                *consistency, *conflict_warning,
+                *consistency, *chapter_paths, *conflict_warning,
             ]
         ))
 

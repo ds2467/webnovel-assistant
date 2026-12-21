@@ -281,6 +281,13 @@ class ChapterMoveRequest(ContractModel):
     position: int = Field(default=0, ge=0)
 
 
+class PathRepairResult(ContractModel):
+    """Result of moving chapter files back to their canonical volume/order paths."""
+
+    repaired: int = Field(ge=0)
+    chapter_ids: list[str] = Field(default_factory=list)
+
+
 class DailyWritingStat(ContractModel):
     date: str
     words: int = Field(default=0, ge=0)
