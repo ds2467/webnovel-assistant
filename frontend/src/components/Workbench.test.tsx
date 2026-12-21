@@ -210,7 +210,7 @@ describe("Workbench", () => {
     await waitFor(() => expect(createSnapshot).toHaveBeenCalledWith("project-1", "c-1", "定稿"));
     expect(saveChapter).toHaveBeenCalledWith("project-1", "c-1", record.fileHash);
     expect(saveChapter.mock.invocationCallOrder[0]).toBeLessThan(createSnapshot.mock.invocationCallOrder[0]);
-    await waitFor(() => expect(screen.getByText("定稿")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText("定稿").length).toBeGreaterThan(0));
 
     await userEvent.click(screen.getAllByRole("button", { name: "回滚" })[0]);
     await userEvent.click(screen.getByRole("button", { name: "确认回滚" }));
@@ -532,7 +532,7 @@ describe("Workbench", () => {
     let current = { ...record };
     const getChapter = vi.fn().mockImplementation(async () => current);
     const setChapterStatus = vi.fn().mockImplementation(
-      async (_projectId: string, _chapterId: string, status: "草稿" | "定稿") => {
+      async (_projectId: string, _chapterId: string, status: "草稿" | "修改中" | "定稿" | "已发布") => {
         current = { ...current, metadata: { ...current.metadata, status } };
         return current;
       },
@@ -541,13 +541,35 @@ describe("Workbench", () => {
       onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
 
-    await userEvent.click(screen.getByRole("button", { name: "标记定稿 雨夜" }));
+    await userEvent.selectOptions(screen.getByLabelText("设置章节状态 雨夜"), "定稿");
     const toast = (await screen.findAllByRole("status"))
       .find((element) => element.textContent?.includes("标记为定稿"));
     expect(toast).toBeDefined();
     await userEvent.click(within(toast!).getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(setChapterStatus).toHaveBeenLastCalledWith(
       "project-1", "c-1", "草稿", expect.any(String),
+    ));
+  });
+
+  it("test_收工清单_按章节状态给出下一步并可流转到修改中", async () => {
+    let current = { ...record };
+    const getChapter = vi.fn().mockImplementation(async () => current);
+    const setChapterStatus = vi.fn().mockImplementation(
+      async (_projectId: string, _chapterId: string, status: "草稿" | "修改中" | "定稿" | "已发布") => {
+        current = { ...current, metadata: { ...current.metadata, status } };
+        return current;
+      },
+    );
+    render(<Workbench api={fakeApi({ setChapterStatus, getChapter })} project={project}
+      onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: "收工" }));
+    const dialog = await screen.findByRole("dialog", { name: "今日收工" });
+    expect(dialog).toHaveTextContent("当前状态：草稿");
+    await userEvent.click(within(dialog).getByRole("button", { name: "标为修改中" }));
+    await waitFor(() => expect(setChapterStatus).toHaveBeenCalledWith(
+      "project-1", "c-1", "修改中", expect.any(String),
     ));
   });
 

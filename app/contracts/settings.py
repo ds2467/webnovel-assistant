@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from app.contracts.base import ContractModel
+from app.contracts.ai import ContextPreview, PromptTemplateFields, ReviewFinding
 from app.contracts.chapter import TextCandidate
 
 # S1: Bible single-source setting domain contracts (#3, #4, #6)
@@ -695,6 +696,38 @@ class ConsistencyCheckRequest(ContractModel):
     chapter_id: str | None = Field(default=None, pattern=r"^c-[0-9]+$")
 
 
+class ConsistencyAiCheckRequest(PromptTemplateFields):
+    """P2-17: explicit-consent semantic consistency review; advisory only."""
+
+    chapter_id: str | None = Field(default=None, pattern=r"^c-[0-9]+$")
+    focus: str = Field(default="", max_length=300)
+    consent_send_context: bool = False
+
+    @model_validator(mode="after")
+    def validate_focus(self):
+        if self.focus and not self.focus.strip():
+            raise ValueError("Focus must not be blank")
+        return self
+
+
+class ConsistencyAiCheckResult(ContractModel):
+    """Rule report plus optional model suspicious points over saved chapter text."""
+
+    chapter_id: str | None = None
+    checked_chapter_count: int = Field(ge=0)
+    source_hashes: dict[str, str]
+    generated_at: datetime
+    rule_report: ConsistencyReport
+    findings: list[ReviewFinding] = Field(default_factory=list)
+    cited_entries: list[str] = Field(default_factory=list)
+    latency_ms: int = Field(ge=0)
+    model: str
+    total_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    context_preview: ContextPreview
+    note: str = ""
+
+
 # ---------------------------------------------------------------------------
 # S1: Read-only paragraph/sentence/inline version comparison (#12-full)
 # ---------------------------------------------------------------------------
@@ -906,6 +939,8 @@ __all__ = [
     "ConsistencyReadiness",
     "ConsistencyReport",
     "ConsistencyCheckRequest",
+    "ConsistencyAiCheckRequest",
+    "ConsistencyAiCheckResult",
     "DiffOperationKind",
     "InlineDiff",
     "SentenceDiff",

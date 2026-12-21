@@ -44,7 +44,7 @@ it("test_分卷管理_支持新增重命名排序移动章节与空分卷删除"
   await userEvent.click(screen.getByRole("button", { name: "保存分卷" }));
   await waitFor(() => expect(handlers.onRenameVolume).toHaveBeenCalledWith("卷一", "第一卷"));
 
-  await userEvent.click(screen.getByRole("button", { name: "标记定稿 雨夜" }));
+  await userEvent.selectOptions(screen.getByLabelText("设置章节状态 雨夜"), "定稿");
   expect(handlers.onToggleStatus).toHaveBeenCalledWith("c-1", "定稿");
 
   await userEvent.click(screen.getByRole("button", { name: "下移 雨夜" }));

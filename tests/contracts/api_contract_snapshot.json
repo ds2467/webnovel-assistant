@@ -1373,6 +1373,88 @@
       },
       "module": "ai"
     },
+    "ConsistencyAiCheckRequest": {
+      "fields": {
+        "chapterId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "consentSendContext": {
+          "annotation": "bool",
+          "required": false
+        },
+        "focus": {
+          "annotation": "str",
+          "required": false
+        },
+        "templateContent": {
+          "annotation": "str",
+          "required": false
+        },
+        "templateTitle": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "settings"
+    },
+    "ConsistencyAiCheckResult": {
+      "fields": {
+        "chapterId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "checkedChapterCount": {
+          "annotation": "int",
+          "required": true
+        },
+        "citedEntries": {
+          "annotation": "list",
+          "required": false
+        },
+        "contextPreview": {
+          "annotation": "ContextPreview",
+          "required": true
+        },
+        "estimatedCostCny": {
+          "annotation": "float",
+          "required": false
+        },
+        "findings": {
+          "annotation": "list",
+          "required": false
+        },
+        "generatedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "latencyMs": {
+          "annotation": "int",
+          "required": true
+        },
+        "model": {
+          "annotation": "str",
+          "required": true
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "ruleReport": {
+          "annotation": "ConsistencyReport",
+          "required": true
+        },
+        "sourceHashes": {
+          "annotation": "dict",
+          "required": true
+        },
+        "totalTokens": {
+          "annotation": "int",
+          "required": true
+        }
+      },
+      "module": "settings"
+    },
     "ConsistencyCheckRequest": {
       "fields": {
         "chapterId": {
@@ -4612,6 +4694,10 @@
       "fields": {
         "category": {
           "annotation": "str",
+          "required": false
+        },
+        "chapterId": {
+          "annotation": "str | None",
           "required": false
         },
         "excerpt": {

@@ -718,8 +718,13 @@ export function Workbench({
       initialTool={toolsInitialTool} initialLeftSnapshotId={toolsLeftSnapshot ?? undefined} />
     <WrapUpDialog open={wrapupOpen} onClose={() => setWrapupOpen(false)}
       chapterTitle={selected?.title ?? null} chapterWords={editor.wordCount}
+      chapterStatus={selected?.status ?? null}
       lastSavedAt={editor.lastSavedAt}
       recoveryChapters={recoveryChapterCount} snapshots={snapshots}
+      statusBusy={navigationBusy}
+      onChangeStatus={(status) => selected
+        ? toggleChapterStatus(selected.id, status)
+        : Promise.resolve(false)}
       readOnly={editor.readOnly} note={wrapupNote} />
     {selected && rewriteDialog && (
       <SelectionRewriteDialog projectId={project.projectId} chapter={selected} api={api}

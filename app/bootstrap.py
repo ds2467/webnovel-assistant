@@ -27,6 +27,7 @@ from app.use_cases.review import ReviewService
 from app.use_cases.chapters import ChapterService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
+from app.use_cases.consistency_review import ConsistencyReviewService
 from app.storage.local_library import LocalLibraryStore
 from app.storage.book_analysis import BookAnalysisStore
 from app.storage.creative_studio import CreativeStudioStore
@@ -101,6 +102,9 @@ def create_app(
     app.state.summary_service = SummaryService()
     app.state.foreshadow_service = ForeshadowService()
     app.state.consistency_service = ConsistencyService()
+    app.state.consistency_ai_service = ConsistencyReviewService(
+        app.state.model_gateway, app.state.consistency_service
+    )
     app.state.outline_service = OutlineService()
     app.state.version_service = VersionService(app.state.chapter_service)
     app.state.candidate_service = CandidateService(

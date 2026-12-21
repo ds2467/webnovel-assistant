@@ -63,13 +63,17 @@ export interface WritingStats {
   days: DailyWritingStat[];
 }
 
+export type ChapterStatus = "草稿" | "修改中" | "定稿" | "已发布";
+
+export const CHAPTER_STATUSES: readonly ChapterStatus[] = ["草稿", "修改中", "定稿", "已发布"];
+
 export interface ChapterMetadata {
   id: string;
   title: string;
   volume: string;
   order: number;
   wordCount: number;
-  status: "草稿" | "定稿";
+  status: ChapterStatus;
   lastAppliedSeq: number;
   updatedAt: string;
   hasRecoveryCandidate?: boolean;
@@ -575,6 +579,30 @@ export interface ConsistencyReport {
   issues: ConsistencyIssue[];
 }
 
+export interface ConsistencyAiCheckInput {
+  chapterId?: string | null;
+  focus?: string;
+  templateTitle?: string;
+  templateContent?: string;
+  consentSendContext: boolean;
+}
+
+export interface ConsistencyAiCheckResult {
+  chapterId: string | null;
+  checkedChapterCount: number;
+  sourceHashes: Record<string, string>;
+  generatedAt: string;
+  ruleReport: ConsistencyReport;
+  findings: ReviewFinding[];
+  citedEntries: string[];
+  latencyMs: number;
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  contextPreview: ContextPreview;
+  note: string;
+}
+
 // S1: read-only comparisons
 export interface InlineDiff {
   op: "equal" | "insert" | "delete" | "replace";
@@ -916,6 +944,7 @@ export interface ReviewFinding {
   reason: string;
   suggestion: string;
   source: string;
+  chapterId?: string | null;
 }
 
 export interface ReviewResult {

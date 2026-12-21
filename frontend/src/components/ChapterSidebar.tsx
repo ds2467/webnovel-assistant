@@ -3,7 +3,7 @@ import {
   CHAPTER_HEADER_HEIGHT, CHAPTER_ROW_HEIGHT, computeVirtualWindow,
   estimateChapterOffset, VIRTUALIZE_AFTER,
 } from "../lib/virtualList";
-import type { ChapterMetadata, VolumeInfo } from "../types";
+import type { ChapterMetadata, ChapterStatus, VolumeInfo } from "../types";
 import { Icon } from "./Icon";
 
 interface ChapterSidebarProps {
@@ -23,7 +23,7 @@ interface ChapterSidebarProps {
   onDeleteVolume?: (name: string) => Promise<boolean>;
   onReorderVolumes?: (names: string[]) => Promise<boolean>;
   onMoveChapter?: (chapterId: string, volume: string, position: number) => Promise<boolean>;
-  onToggleStatus?: (chapterId: string, status: "草稿" | "定稿") => Promise<boolean>;
+  onToggleStatus?: (chapterId: string, status: ChapterStatus) => Promise<boolean>;
   /** Collapse the whole workbench left sidebar into an icon rail. */
   onCollapse?: () => void;
   /** 核心策划入口（作品设定 / 大纲与章卡），排在项目抬头下方、章节列表上方。 */
@@ -406,13 +406,22 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                       </>
                     )}
                     {props.onToggleStatus && (
-                      <button type="button" className="chapter-action"
-                        aria-label={`${chapter.status === "定稿" ? "设为草稿" : "标记定稿"} ${chapter.title}`}
+                      <select className="chapter-status-select"
+                        aria-label={`设置章节状态 ${chapter.title}`}
+                        title="章节状态"
+                        value={chapter.status}
                         disabled={props.busy || props.readOnly}
-                        onClick={() => void props.onToggleStatus?.(
-                          chapter.id, chapter.status === "定稿" ? "草稿" : "定稿",
-                        )}>
-                        <span>{chapter.status === "定稿" ? "设回草稿" : "标为定稿"}</span></button>
+                        onChange={(event) => {
+                          const next = event.target.value as ChapterStatus;
+                          if (next !== chapter.status) {
+                            void props.onToggleStatus?.(chapter.id, next);
+                          }
+                        }}>
+                        <option value="草稿">草稿</option>
+                        <option value="修改中">修改中</option>
+                        <option value="定稿">定稿</option>
+                        <option value="已发布">已发布</option>
+                      </select>
                     )}
                     <button type="button" className="chapter-action" aria-label={`重命名 ${chapter.title}`}
                       disabled={props.busy || props.readOnly} onClick={() => startRename(chapter)}>

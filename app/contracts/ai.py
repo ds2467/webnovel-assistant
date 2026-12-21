@@ -175,6 +175,7 @@ class ReviewFinding(ContractModel):
     reason: str
     suggestion: str = ""
     source: str = ""
+    chapter_id: str | None = None
 
 
 class ReviewResult(ContractModel):

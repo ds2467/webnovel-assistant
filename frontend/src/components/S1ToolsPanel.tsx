@@ -48,7 +48,8 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
         {active === "style" && <StyleProfileWorkspace project={props.project} api={props.api} readOnly={props.readOnly} />}
         {active === "summaries" && <SummaryWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "foreshadows" && <ForeshadowWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
-        {active === "consistency" && <ConsistencyWorkspace project={props.project} api={props.api} chapter={props.chapter} />}
+        {active === "consistency" && <ConsistencyWorkspace project={props.project} api={props.api}
+          chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "comparison" && <ComparisonWorkspace project={props.project} api={props.api}
           chapter={props.chapter} snapshots={props.snapshots}
           initialLeftSnapshotId={props.initialLeftSnapshotId} />}

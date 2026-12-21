@@ -116,7 +116,9 @@ def build_writing_stats(root: Path) -> WritingStats:
     total_words = sum(record.metadata.word_count for record in records)
     target = config.target_words
     progress = round(min(100.0, total_words / target * 100), 1) if target else 0.0
-    finished = sum(1 for record in records if record.metadata.status == "定稿")
+    finished = sum(
+        1 for record in records if record.metadata.status in {"定稿", "已发布"}
+    )
     return WritingStats(
         total_words=total_words,
         chapter_count=len(records),

@@ -191,6 +191,51 @@ def test_writing_stats_tracks_save_deltas_and_goal(
     assert data["days"][-1]["writes"] == 2
 
 
+def test_chapter_status_flow_and_published_counts_as_finished(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品状态流")
+    pid = project["projectId"]
+    chapter = create_volume_chapter(client, headers, pid, "开篇", "卷一", "status-c1")
+    save_body(client, headers, pid, chapter, "正文已落盘。", "status-save")
+    current = client.get(
+        f"/api/v1/projects/{pid}/chapters/{chapter['id']}", headers=headers
+    ).json()["data"]
+    assert current["metadata"]["status"] == "草稿"
+
+    for index, status in enumerate(["修改中", "定稿", "已发布"]):
+        updated = client.patch(
+            f"/api/v1/projects/{pid}/chapters/{chapter['id']}",
+            headers={
+                **headers,
+                "Idempotency-Key": f"status-{index}",
+                "If-Match": current["fileHash"],
+            },
+            json={"status": status},
+        )
+        assert updated.status_code == 200, updated.text
+        current = updated.json()["data"]
+        assert current["metadata"]["status"] == status
+        assert current["body"] == "正文已落盘。"
+
+    invalid = client.patch(
+        f"/api/v1/projects/{pid}/chapters/{chapter['id']}",
+        headers={
+            **headers,
+            "Idempotency-Key": "status-invalid",
+            "If-Match": current["fileHash"],
+        },
+        json={"status": "完结"},
+    )
+    assert invalid.status_code == 400, invalid.text
+
+    stats = client.get(f"/api/v1/projects/{pid}/stats", headers=headers)
+    assert stats.status_code == 200, stats.text
+    data = stats.json()["data"]
+    assert data["finishedCount"] == 1
+    assert data["draftCount"] == 0
+
+
 def test_export_docx_and_epub_with_appendices(
     client: TestClient, auth_headers: dict[str, str], tmp_path: Path
 ):

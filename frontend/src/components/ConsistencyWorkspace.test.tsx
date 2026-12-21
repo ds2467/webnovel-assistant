@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
-  ChapterMetadata, ConsistencyReadiness, ConsistencyReport, Project,
+  ChapterMetadata, ConsistencyAiCheckResult, ConsistencyReadiness, ConsistencyReport,
+  ContextPreview, Project,
 } from "../types";
 import { ConsistencyWorkspace } from "./ConsistencyWorkspace";
 
@@ -120,4 +121,68 @@ it("test_检查失败_展示接口错误信息", async () => {
 
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("缺少设定圣经，无法检查"));
   expect(screen.queryByText(/检查 \d+ 章/)).not.toBeInTheDocument();
+});
+
+const preview: ContextPreview = {
+  blocks: [
+    { key: "manuscript_body", label: "本章正文（已保存版本，待复核）", text: "林岚握紧旧钥匙。", chars: 9 },
+  ],
+  totalChars: 9, estimatedPromptTokens: 10, containsManuscript: true, styleSourceHash: "",
+};
+const aiResult: ConsistencyAiCheckResult = {
+  chapterId: "c-1",
+  checkedChapterCount: 1,
+  sourceHashes: { "c-1": "a".repeat(64) },
+  generatedAt: "2026-01-01T00:00:00Z",
+  ruleReport: { ...report, chapterId: "c-1", checkedChapterCount: 1 },
+  findings: [{
+    category: "设定冲突", chapterId: "c-1", excerpt: "旧钥匙出现在桌上",
+    reason: "与设定中钥匙丢失不符", suggestion: "核对钥匙来源", source: "林岚",
+  }],
+  citedEntries: ["林岚"],
+  latencyMs: 12,
+  model: "deepseek-chat",
+  totalTokens: 160,
+  estimatedCostCny: 0.0002,
+  contextPreview: preview,
+  note: "",
+};
+
+it("test_AI复核_先过规则门禁再确认上下文并展示可疑点", async () => {
+  const checkConsistencyAi = vi.fn().mockResolvedValue(aiResult);
+  const getConsistencyAiContextPreview = vi.fn().mockResolvedValue(preview);
+  const api = fakeApi({ checkConsistencyAi, getConsistencyAiContextPreview });
+  mount(api);
+
+  await userEvent.click(screen.getByRole("button", { name: "准备 AI 复核本章" }));
+  await waitFor(() => expect(getConsistencyAiContextPreview).toHaveBeenCalledWith("project-1", "c-1"));
+  expect(screen.getByRole("button", { name: "开始 AI 复核" })).toBeDisabled();
+
+  await userEvent.click(screen.getByLabelText("确认发送复核上下文"));
+  await userEvent.click(screen.getByRole("button", { name: "开始 AI 复核" }));
+
+  await waitFor(() => expect(checkConsistencyAi).toHaveBeenCalledWith("project-1", {
+    chapterId: "c-1", focus: "", consentSendContext: true,
+  }));
+  expect(await screen.findByText("AI 一致性复核结果（只报可疑点，未改动正文）")).toBeInTheDocument();
+  expect(screen.getByText("以上只为可疑点，不构成结论；正文未被修改，请以原文为准核对。")).toBeInTheDocument();
+  expect(screen.getByText("设定冲突")).toBeInTheDocument();
+  expect(screen.getByText("引用条目：林岚")).toBeInTheDocument();
+});
+
+it("test_AI复核_规则依据不足时不加载上下文", async () => {
+  const getConsistencyAiContextPreview = vi.fn().mockResolvedValue(preview);
+  const api = fakeApi({
+    checkConsistency: vi.fn().mockResolvedValue({
+      ...report, readiness: blockedReadiness, issues: [],
+    }),
+    getConsistencyAiContextPreview,
+  });
+  mount(api);
+
+  await userEvent.click(screen.getByRole("button", { name: "准备 AI 复核全书" }));
+
+  await waitFor(() => expect(screen.getByText("依据不足，暂不能准备 AI 一致性复核。请先补齐上方缺失的输入。"))
+    .toBeInTheDocument());
+  expect(getConsistencyAiContextPreview).not.toHaveBeenCalled();
 });

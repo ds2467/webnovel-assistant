@@ -135,7 +135,7 @@ class ChapterService:
         idempotency_key: str = "",
         status: str | None = None,
     ) -> ChapterRecord:
-        """Update a chapter title and/or draft/final status without touching its body."""
+        """Update a chapter title and/or lifecycle status without touching its body."""
 
         if title is None and status is None:
             raise BusinessRuleError("没有需要更新的章节属性")
@@ -143,7 +143,7 @@ class ChapterService:
             title = title.strip()
             if not title:
                 raise BusinessRuleError("Chapter title cannot be blank")
-        if status is not None and status not in {"草稿", "定稿"}:
+        if status is not None and status not in {"草稿", "修改中", "定稿", "已发布"}:
             raise BusinessRuleError("未知的章节状态")
         fingerprint = _fingerprint(
             "rename", context.project_id, chapter_id, title, status, expected_file_hash

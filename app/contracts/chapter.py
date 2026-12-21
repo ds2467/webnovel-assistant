@@ -140,13 +140,16 @@ class ChapterProvenance(ContractModel):
     updated_at: datetime
 
 
+ChapterStatus = Literal["草稿", "修改中", "定稿", "已发布"]
+
+
 class ChapterMetadata(ContractModel):
     id: str = Field(pattern=r"^c-[0-9]+$")
     title: str = Field(min_length=1, max_length=300)
     volume: str = Field(min_length=1, max_length=100)
     order: int = Field(ge=1)
     word_count: int = Field(default=0, ge=0)
-    status: Literal["草稿", "定稿"] = "草稿"
+    status: ChapterStatus = "草稿"
     characters: list[str] = Field(default_factory=list)
     pov: str = ""
     location: list[str] = Field(default_factory=list)
@@ -247,7 +250,7 @@ class ChapterCreateRequest(ContractModel):
 
 class ChapterUpdateRequest(ContractModel):
     title: str | None = Field(default=None, min_length=1, max_length=300)
-    status: Literal["草稿", "定稿"] | None = None
+    status: ChapterStatus | None = None
 
     @model_validator(mode="after")
     def require_change(self):
@@ -475,6 +478,7 @@ __all__ = [
     "TransactionResult",
     "ProvenanceSpan",
     "ChapterProvenance",
+    "ChapterStatus",
     "ChapterMetadata",
     "ChapterRecord",
     "RecoveryCandidate",

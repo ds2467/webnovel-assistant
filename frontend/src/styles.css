@@ -93,9 +93,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .chapter-item.is-active { @apply bg-paper text-ink shadow-sm; }
   .chapter-item.is-active::before { content: ""; @apply absolute bottom-2.5 left-0 top-2.5 w-0.5 rounded-full bg-accent; }
   .chapter-number { @apply shrink-0 font-mono text-[10px] text-muted/70; }
-  /* 状态只用一个色点：三态文本会把长标题挤断（真实数据只有 草稿/定稿 两态） */
+  /* 状态只用一个色点：四态共用一个紧凑点位，文字状态仍在悬停/操作条与无障碍标签里 */
   .chapter-status-dot { @apply h-1.5 w-1.5 shrink-0 rounded-full bg-muted/35; }
+  .chapter-status-dot[data-status="修改中"] { @apply bg-[#b98342]; }
   .chapter-status-dot[data-status="定稿"] { @apply bg-[#6e8973]; }
+  .chapter-status-dot[data-status="已发布"] { @apply bg-[#4a6f8a]; }
+  .chapter-status-select { height: 24px; max-width: 72px; border: 1px solid rgba(0,0,0,.1);
+    border-radius: 4px; background: rgba(255,255,255,.55); padding: 0 4px; font-size: 10px;
+    color: #6f6a63; outline: none; }
+  .chapter-status-select:focus-visible { border-color: #56705b; box-shadow: 0 0 0 2px rgba(86,112,91,.18); }
+  .chapter-status-select:disabled { opacity: .45; }
   .chapter-meta { @apply shrink-0 font-mono text-[10px] font-normal text-muted/80; }
   .chapter-recovery { @apply shrink-0 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[9px] text-accent; }
   .chapter-row { @apply relative; content-visibility: auto; contain-intrinsic-size: auto 46px; }
@@ -320,6 +327,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .wrapup-tag.is-fs { @apply bg-[#6e8973]/[0.12] text-[#56705b]; }
   .wrapup-empty { @apply mt-4 rounded-md border border-dashed border-line px-4 py-6 text-center text-[11px] leading-6 text-muted; }
   .wrapup-note { @apply mt-3 text-[10px] leading-5 text-muted/80; }
+  .wrapup-status { @apply mt-3 rounded-md border border-line/70 bg-white/40 px-3 py-2; }
+  .wrapup-status-flow { @apply flex flex-wrap items-center gap-1; }
+  .wrapup-status-step { @apply rounded-sm px-1.5 py-0.5 text-[10px] text-muted/70; }
+  .wrapup-status-step.is-done { @apply text-muted/50 line-through; }
+  .wrapup-status-step.is-current { @apply bg-ink text-paper; }
+  .wrapup-status-actions { @apply mt-2; }
+  .wrapup-item button.wrapup-status-action { @apply inline-flex h-7 w-auto items-center rounded-md border border-line bg-paper px-2.5 text-[11px] text-ink no-underline transition hover:border-accent/50 hover:text-accent disabled:opacity-40; }
 
   .bible-panel { @apply max-w-lg; }
   .cold-start { @apply mt-3 rounded-md border border-line bg-paper/40 px-3 py-2; }
@@ -480,6 +494,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-issue-list header span { @apply text-[10px] text-muted; }
   .s1-issue-list p { @apply mt-2 text-xs leading-5; }
   .s1-issue-list blockquote { @apply mt-2 border-l border-line pl-3 font-manuscript text-xs leading-6 text-muted; }
+  .s1-ai-review { @apply mt-5 border-t border-line/70 pt-4; }
+  .s1-ai-review h5 { @apply text-xs font-medium text-ink; }
+  .s1-ai-preview { @apply mt-3 space-y-3; }
+  .s1-ai-preview label { @apply block text-[11px] text-muted; }
+  .s1-ai-preview input[type="text"], .s1-ai-preview input:not([type]) { @apply mt-1 h-8 w-full rounded border border-line bg-white/70 px-2 text-xs text-ink outline-none focus:border-accent; }
   .s1-readiness { @apply space-y-3 rounded border border-dashed border-line bg-white/40 p-4; }
   .s1-readiness-title { @apply text-sm font-semibold text-ink; }
   .s1-readiness-hint { @apply text-[11px] leading-5 text-muted; }

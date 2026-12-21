@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import { useChapterEditor } from "../editor/useChapterEditor";
-import type { TrashEntry, VolumeInfo } from "../types";
+import type { ChapterStatus, TrashEntry, VolumeInfo } from "../types";
 
 interface UseChapterCatalogOptions {
   api: WorkbenchApi;
@@ -16,7 +16,7 @@ type CatalogUndoAction =
   | { kind: "rename"; chapterId: string; label: string; previousTitle: string; nextTitle: string }
   | {
     kind: "status"; chapterId: string; label: string;
-    previousStatus: "草稿" | "定稿"; nextStatus: "草稿" | "定稿";
+    previousStatus: ChapterStatus; nextStatus: ChapterStatus;
   };
 
 export interface CatalogUndoNotice {
@@ -197,7 +197,7 @@ export function useChapterCatalog({
     applyRename(chapterId, title, true);
 
   const applyStatus = async (
-    chapterId: string, status: "草稿" | "定稿", offerUndo: boolean,
+    chapterId: string, status: ChapterStatus, offerUndo: boolean,
   ): Promise<boolean> => {
     if (navigationBusy || readOnly) return false;
     setNavigationBusy(true);
@@ -227,7 +227,7 @@ export function useChapterCatalog({
     }
   };
 
-  const toggleChapterStatus = (chapterId: string, status: "草稿" | "定稿"): Promise<boolean> =>
+  const toggleChapterStatus = (chapterId: string, status: ChapterStatus): Promise<boolean> =>
     applyStatus(chapterId, status, true);
 
   const deleteChapter = async (chapterId: string): Promise<boolean> => {

@@ -12,7 +12,10 @@ import type {
   SummaryWriteResult,
   ForeshadowInput,
   ForeshadowView,
+  ConsistencyAiCheckInput,
+  ConsistencyAiCheckResult,
   ConsistencyReport,
+  ContextPreview,
   VersionComparison,
 } from "../types";
 import type { ApiRuntime } from "./core";
@@ -139,6 +142,18 @@ export const materialsMethods = {
     return this.request(`/api/v1/projects/${projectId}/consistency-checks`, {
       method: "POST", body: JSON.stringify({ chapterId: chapterId ?? null }),
     });
+  },
+
+  getConsistencyAiContextPreview(this: ApiRuntime, projectId: string, chapterId?: string): Promise<ContextPreview> {
+    const query = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
+    return this.request(`/api/v1/projects/${projectId}/consistency-checks/ai/context-preview${query}`);
+  },
+
+  checkConsistencyAi(this: ApiRuntime, projectId: string, payload: ConsistencyAiCheckInput): Promise<ConsistencyAiCheckResult> {
+    return this.request(`/api/v1/projects/${projectId}/consistency-checks/ai`, {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
   },
 
   compareVersions(this: ApiRuntime, projectId: string, chapterId: string, leftSnapshotId: string, rightSnapshotId?: string): Promise<VersionComparison> {

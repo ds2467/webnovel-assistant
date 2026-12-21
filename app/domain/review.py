@@ -200,12 +200,15 @@ def parse_review_findings(raw: str, limit: int = MAX_FINDINGS) -> list[ReviewFin
         reason = _clip(str(item.get("reason") or ""), MAX_FIELD_CHARS)
         if not excerpt and not reason:
             continue
+        raw_chapter_id = str(item.get("chapterId") or item.get("chapter_id") or "").strip()
+        chapter_id = raw_chapter_id if re.fullmatch(r"c-[0-9]+", raw_chapter_id) else None
         findings.append(ReviewFinding(
             category=_clip(str(item.get("category") or "其他"), 20) or "其他",
             excerpt=excerpt,
             reason=reason or "模型标记为可疑点",
             suggestion=_clip(str(item.get("suggestion") or ""), MAX_FIELD_CHARS),
             source=_clip(str(item.get("source") or ""), 120),
+            chapter_id=chapter_id,
         ))
         if len(findings) >= limit:
             break

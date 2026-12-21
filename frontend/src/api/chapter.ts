@@ -6,6 +6,7 @@ import type {
   CandidateView,
   ChapterMetadata,
   ChapterRecord,
+  ChapterStatus,
   EditBatch,
   ConflictCopy,
   ConflictCopyContent,
@@ -47,7 +48,7 @@ export const chapterMethods = {
     }, true);
   },
 
-  setChapterStatus(this: ApiRuntime, projectId: string, chapterId: string, status: "草稿" | "定稿", fileHash: string): Promise<ChapterRecord> {
+  setChapterStatus(this: ApiRuntime, projectId: string, chapterId: string, status: ChapterStatus, fileHash: string): Promise<ChapterRecord> {
     return this.request(`/api/v1/projects/${projectId}/chapters/${chapterId}`, {
       method: "PATCH",
       headers: { "Idempotency-Key": crypto.randomUUID(), "If-Match": fileHash },

@@ -530,6 +530,38 @@ def register_settings_routes(app: FastAPI) -> None:
         result = request.app.state.consistency_service.check(context, payload.chapter_id)
         return success(result)
 
+    # --- P2-17: server-assisted semantic consistency review (rules + AI) ---
+
+    @app.get("/api/v1/projects/{project_id}/consistency-checks/ai/context-preview")
+    def consistency_ai_context_preview(
+        project_id: str, request: Request,
+        chapter_id: str | None = Query(default=None, alias="chapterId", pattern=r"^c-[0-9]+$"),
+    ):
+        """Show exactly what an AI consistency review would send."""
+
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.consistency_ai_service.preview(context, chapter_id))
+
+    @app.post("/api/v1/projects/{project_id}/consistency-checks/ai")
+    def check_consistency_with_ai(
+        project_id: str, payload: ConsistencyAiCheckRequest, request: Request
+    ):
+        """Return rule findings plus advisory model suspicious points; persists nothing."""
+
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.consistency_ai_service.check(
+            context, payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=consistency_ai_check project_id=%s chapter_id=%s model=%s "
+            "tokens=%d findings=%d rules=%d",
+            context.project_id, payload.chapter_id or "book", result.model,
+            result.total_tokens, len(result.findings), len(result.rule_report.issues),
+        )
+        return success(result)
+
     @app.get("/api/v1/projects/{project_id}/health")
     def get_health(project_id: str, request: Request):
         require_startup_token(request)
