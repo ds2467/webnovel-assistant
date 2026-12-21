@@ -10,6 +10,25 @@ STARTUP_TOKEN = "test-startup-token"
 CSRF_TOKEN = "test-csrf-token"
 
 
+@pytest.fixture(autouse=True)
+def _isolate_idempotency_store(tmp_path: Path):
+    """Keep durable idempotency results out of the real app data directory.
+
+    Importing ``app.bootstrap`` builds the module-level ``app`` against the
+    default LOCALAPPDATA path; every test gets a throwaway store instead unless
+    ``client`` explicitly mounts one under ``tmp_path / "app-data"``.
+    """
+
+    from app.storage.idempotency import IdempotencyStore
+    from app.use_cases.execution import configure_default_idempotency_store
+
+    configure_default_idempotency_store(IdempotencyStore(tmp_path / "isolated-idempotency"))
+    try:
+        yield
+    finally:
+        configure_default_idempotency_store(None)
+
+
 @pytest.fixture()
 def client(tmp_path: Path):
     app = create_app(

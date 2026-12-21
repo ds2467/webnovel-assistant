@@ -167,3 +167,60 @@ def test_deflavor_retry_with_same_key_charges_once(
     assert len(candidates) == 1
     ledger = client.get(f"/api/v1/projects/{pid}/cost-ledger", headers=headers).json()["data"]
     assert ledger["totals"]["calls"] == 1
+
+
+def test_retry_after_restart_returns_persisted_result_without_new_charge(
+    client: TestClient, auth_headers, tmp_path: Path
+):
+    from app.bootstrap import create_app
+    from tests.conftest import CSRF_TOKEN, STARTUP_TOKEN
+
+    calls = configure(client, tmp_path, ["第一次生成的草稿。", "重启后不该再次调用的草稿。"])
+    root = tmp_path / "作品幂等重启"
+    project, headers = open_project(client, auth_headers, root)
+    pid = project["projectId"]
+    chapter = create_chapter(client, headers, pid, "ch-idem-restart")
+    payload = {"chapterId": chapter["id"], "instruction": "冷静克制", "consentSendContext": True}
+
+    first = client.post(
+        f"/api/v1/projects/{pid}/draft/generate",
+        headers={**headers, "Idempotency-Key": "idem-restart-1"},
+        json=payload,
+    )
+    assert first.status_code == 200, first.text
+    assert calls["n"] == 1
+    assert (tmp_path / "app-data" / "library" / "idempotency.json").is_file()
+
+    # Brand-new app instance sharing the app data dir and project root = restart.
+    restarted = create_app(
+        startup_token=STARTUP_TOKEN,
+        csrf_token=CSRF_TOKEN,
+        project_registry_path=tmp_path / "restarted-registry.json",
+        app_data_dir=tmp_path / "app-data",
+    )
+    with TestClient(restarted, base_url="http://127.0.0.1") as second:
+        reopened, headers2 = open_project(second, auth_headers, root)
+        assert reopened["projectId"] == pid
+        calls2 = configure(second, tmp_path, ["重启后不该再次调用的草稿。"])
+
+        replay = second.post(
+            f"/api/v1/projects/{pid}/draft/generate",
+            headers={**headers2, "Idempotency-Key": "idem-restart-1"},
+            json=payload,
+        )
+        assert replay.status_code == 200, replay.text
+        assert calls2["n"] == 0  # no paid model call after restart
+        assert replay.json() == first.json()
+
+        conflict = second.post(
+            f"/api/v1/projects/{pid}/draft/generate",
+            headers={**headers2, "Idempotency-Key": "idem-restart-1"},
+            json={**payload, "instruction": "热一点"},
+        )
+        assert conflict.status_code == 409, conflict.text
+        assert calls2["n"] == 0
+
+        candidates = second.get(
+            f"/api/v1/projects/{pid}/chapters/{chapter['id']}/candidates", headers=headers2
+        ).json()["data"]
+        assert len(candidates) == 1

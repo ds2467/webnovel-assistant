@@ -29,7 +29,9 @@ from app.use_cases.consistency import ConsistencyService
 from app.storage.local_library import LocalLibraryStore
 from app.storage.book_analysis import BookAnalysisStore
 from app.storage.creative_studio import CreativeStudioStore
+from app.storage.idempotency import IdempotencyStore
 from app.storage.trash import TrashStore
+from app.use_cases.execution import configure_default_idempotency_store
 from app.use_cases.foreshadows import ForeshadowService
 from app.use_cases.local_library import LocalLibraryService
 from app.use_cases.memo import MemoService
@@ -73,6 +75,10 @@ def create_app(
     app.state.csrf_token = csrf_token or secrets.token_urlsafe(32)
     # 2.0 model path: credentials live in LOCALAPPDATA, never in a project root.
     app.state.credential_store = CredentialStore()
+    # Durable idempotency results for billable AI calls: mounted before any
+    # service is built so every IdempotentExecutor() shares this app data store.
+    app.state.idempotency_store = IdempotencyStore(app_data_dir)
+    configure_default_idempotency_store(app.state.idempotency_store)
     app.state.cost_ledger_service = CostLedgerService()
     app.state.model_gateway = ModelGateway(
         app.state.credential_store, ledger=app.state.cost_ledger_service
