@@ -6,7 +6,7 @@ export type IconName =
   | "alert" | "retry" | "close" | "shield" | "edit" | "trash"
   | "minimize" | "maximize" | "restore"
   | "bulb" | "spark" | "cards" | "upload" | "more" | "analysis"
-  | "undo" | "redo" | "copy" | "paste" | "selectAll" | "search" | "format" | "user";
+  | "undo" | "redo" | "copy" | "paste" | "selectAll" | "search" | "format" | "user" | "speaker";
 
 const paths: Record<IconName, ReactNode> = {
   book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5z"/></>,
@@ -43,6 +43,7 @@ const paths: Record<IconName, ReactNode> = {
   search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></>,
   format: <><path d="M4 6h16M4 12h10M4 18h12"/><path d="m18 13 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9z"/></>,
   user: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></>,
+  speaker: <><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></>,
 };
 
 /** Render one consistent manuscript-line icon without an external UI library. */

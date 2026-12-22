@@ -26,7 +26,9 @@ from app.use_cases.rewrite import RewriteService
 from app.use_cases.draft import DraftService
 from app.use_cases.emergence import EmergenceService
 from app.use_cases.review import ReviewService
+from app.use_cases.review_notes import ReviewNoteService
 from app.use_cases.chapters import ChapterService
+from app.use_cases.cloud_sync import CloudSyncService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
 from app.use_cases.consistency_review import ConsistencyReviewService
@@ -124,6 +126,7 @@ def create_app(
         app.state.style_profile_service,
     )
     app.state.review_service = ReviewService(app.state.model_gateway)
+    app.state.review_note_service = ReviewNoteService()
     app.state.outline_ai_service = OutlineAiService(
         app.state.model_gateway, app.state.local_library_service
     )
@@ -171,6 +174,7 @@ def create_app(
     )
     app.state.compliance_service = ComplianceService()
     app.state.transfer_service = TransferService(app.state.project_service)
+    app.state.cloud_sync_service = CloudSyncService(app.state.project_service)
     app.state.txt_import_service = TxtImportService()
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,

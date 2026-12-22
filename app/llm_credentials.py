@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import stat
 import subprocess
 from dataclasses import dataclass
@@ -125,6 +126,17 @@ class CredentialStore:
             "apiKey": api_key,
             "schemaVersion": 1,
         })
+        profiles = raw.get("profiles") if isinstance(raw.get("profiles"), dict) else {}
+        active = str(raw.get("activeProfileId") or "default")
+        profiles[active] = {
+            "name": str((profiles.get(active) or {}).get("name") or "默认配置"),
+            "provider": config.provider,
+            "baseUrl": config.base_url,
+            "model": config.model,
+            "apiKey": api_key,
+        }
+        raw["profiles"] = profiles
+        raw["activeProfileId"] = active
         self._write_raw(raw)
 
     def save_config(self, config: ModelConfig) -> None:
@@ -132,7 +144,144 @@ class CredentialStore:
 
         raw = self._read_raw()
         raw.update({"provider": config.provider, "baseUrl": config.base_url, "model": config.model})
+        profiles = raw.get("profiles") if isinstance(raw.get("profiles"), dict) else {}
+        active = str(raw.get("activeProfileId") or "default")
+        entry = dict(profiles.get(active) or {})
+        entry.update({
+            "provider": config.provider,
+            "baseUrl": config.base_url,
+            "model": config.model,
+        })
+        profiles[active] = entry
+        raw["profiles"] = profiles
+        raw["activeProfileId"] = active
         self._write_raw(raw)
+
+    @staticmethod
+    def _valid_profile_id(profile_id: str) -> str:
+        value = (profile_id or "").strip().lower()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", value):
+            raise BusinessRuleError("配置标识格式无效")
+        return value
+
+    def profile_views(self) -> dict:
+        """Return masked profiles plus active id (never includes keys)."""
+
+        raw = self._read_raw()
+        profiles = raw.get("profiles") if isinstance(raw.get("profiles"), dict) else {}
+        active = str(raw.get("activeProfileId") or "")
+        if not profiles:
+            config = ModelConfig.normalize(
+                raw.get("provider", "deepseek"),
+                raw.get("baseUrl", "https://api.deepseek.com/v1"),
+                raw.get("model", "deepseek-chat"),
+            )
+            key = str(raw.get("apiKey", ""))
+            profiles = {
+                "default": {
+                    "name": "默认配置",
+                    "provider": config.provider,
+                    "baseUrl": config.base_url,
+                    "model": config.model,
+                    "apiKey": key,
+                }
+            }
+            active = "default"
+        views = []
+        for profile_id, entry in profiles.items():
+            if not isinstance(entry, dict):
+                continue
+            key = str(entry.get("apiKey", ""))
+            views.append({
+                "id": profile_id,
+                "name": str(entry.get("name") or profile_id),
+                "provider": str(entry.get("provider") or "deepseek"),
+                "baseUrl": str(entry.get("baseUrl") or ""),
+                "model": str(entry.get("model") or ""),
+                "keyConfigured": bool(key),
+                "keyLabel": self._mask_key(key),
+                "active": profile_id == active,
+            })
+        if not active and views:
+            active = views[0]["id"]
+        return {"profiles": views, "activeProfileId": active}
+
+    @staticmethod
+    def _mask_key(key: str) -> str:
+        if not key:
+            return ""
+        return f"已配置（末尾 {key[-4:]}）" if len(key) >= 4 else "已配置"
+
+    def save_profile(
+        self, profile_id: str, name: str, config: ModelConfig, api_key: str = ""
+    ) -> None:
+        profile_id = self._valid_profile_id(profile_id)
+        name = (name or "").strip()
+        if not name:
+            raise BusinessRuleError("配置名称不能为空")
+        if len(name) > 60:
+            raise BusinessRuleError("配置名称过长")
+        raw = self._read_raw()
+        profiles = raw.get("profiles") if isinstance(raw.get("profiles"), dict) else {}
+        existing = profiles.get(profile_id) if isinstance(profiles.get(profile_id), dict) else {}
+        key = (api_key or "").strip() or str(existing.get("apiKey") or "")
+        if not key:
+            raise BusinessRuleError("新建模型配置需要填写 API Key（本机模型可填 ollama）")
+        if len(key) > 512:
+            raise BusinessRuleError("API Key 过长")
+        profiles[profile_id] = {
+            "name": name,
+            "provider": config.provider,
+            "baseUrl": config.base_url,
+            "model": config.model,
+            "apiKey": key,
+        }
+        active = str(raw.get("activeProfileId") or "")
+        if not active or active not in profiles:
+            active = profile_id
+        raw["profiles"] = profiles
+        raw["activeProfileId"] = active
+        self._sync_active_fields(raw, profiles, active)
+        self._write_raw(raw)
+
+    def activate_profile(self, profile_id: str) -> None:
+        profile_id = self._valid_profile_id(profile_id)
+        raw = self._read_raw()
+        profiles = raw.get("profiles") if isinstance(raw.get("profiles"), dict) else {}
+        entry = profiles.get(profile_id)
+        if not isinstance(entry, dict):
+            raise BusinessRuleError("模型配置不存在")
+        if not entry.get("apiKey"):
+            raise BusinessRuleError("该配置尚未填写 API Key")
+        raw["activeProfileId"] = profile_id
+        raw["profiles"] = profiles
+        self._sync_active_fields(raw, profiles, profile_id)
+        self._write_raw(raw)
+
+    def delete_profile(self, profile_id: str) -> None:
+        profile_id = self._valid_profile_id(profile_id)
+        raw = self._read_raw()
+        profiles = raw.get("profiles") if isinstance(raw.get("profiles"), dict) else {}
+        active = str(raw.get("activeProfileId") or "default")
+        if profile_id not in profiles:
+            raise BusinessRuleError("模型配置不存在")
+        if profile_id == active:
+            raise BusinessRuleError("不能删除当前使用中的模型配置")
+        profiles.pop(profile_id, None)
+        raw["profiles"] = profiles
+        self._write_raw(raw)
+
+    @staticmethod
+    def _sync_active_fields(raw: dict, profiles: dict, active: str) -> None:
+        entry = profiles.get(active) if isinstance(profiles.get(active), dict) else None
+        if not entry:
+            return
+        raw.update({
+            "provider": entry.get("provider", "deepseek"),
+            "baseUrl": entry.get("baseUrl", ""),
+            "model": entry.get("model", ""),
+            "apiKey": entry.get("apiKey", ""),
+        })
 
     def clear(self) -> None:
         if self._path.exists():

@@ -6,6 +6,7 @@ import { ComparisonWorkspace } from "./ComparisonWorkspace";
 import { ConsistencyWorkspace } from "./ConsistencyWorkspace";
 import { ForeshadowWorkspace } from "./ForeshadowWorkspace";
 import { ModalWindow } from "./ModalWindow";
+import { ReviewNotesWorkspace } from "./ReviewNotesWorkspace";
 import { StyleProfileWorkspace } from "./StyleProfileWorkspace";
 import { SummaryWorkspace } from "./SummaryWorkspace";
 
@@ -53,6 +54,8 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
         {active === "comparison" && <ComparisonWorkspace project={props.project} api={props.api}
           chapter={props.chapter} snapshots={props.snapshots}
           initialLeftSnapshotId={props.initialLeftSnapshotId} />}
+        {active === "reviewnotes" && <ReviewNotesWorkspace project={props.project} api={props.api}
+          chapter={props.chapter} readOnly={props.readOnly} />}
       </div>
   </ModalWindow>;
 }

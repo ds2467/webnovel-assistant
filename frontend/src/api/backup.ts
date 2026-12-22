@@ -3,6 +3,7 @@ import type {
   AutoBackupSettingsInput,
   BackupResult,
   BackupStatus,
+  CloudSyncStatus,
   ExportFormat,
   ExportResult,
   GrantToken,
@@ -95,6 +96,40 @@ export const backupMethods = {
         method: "POST",
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ backupTarget, backupId, destination, oneTimeGrant }),
+      },
+      true,
+    );
+  },
+
+  getCloudSyncStatus(this: ApiRuntime, projectId: string): Promise<CloudSyncStatus> {
+    return this.request(`/api/v1/projects/${projectId}/cloud-sync`);
+  },
+
+  configureCloudSync(
+    this: ApiRuntime, projectId: string, directory: string, oneTimeGrant?: string,
+  ): Promise<CloudSyncStatus> {
+    return this.request(`/api/v1/projects/${projectId}/cloud-sync/config`, {
+      method: "PUT",
+      body: JSON.stringify({ directory, ...(oneTimeGrant ? { oneTimeGrant } : {}) }),
+    }, true);
+  },
+
+  pushCloudSync(this: ApiRuntime, projectId: string): Promise<BackupResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/cloud-sync/push`,
+      { method: "POST" },
+      true,
+    );
+  },
+
+  pullCloudSync(
+    this: ApiRuntime, projectId: string, destination: string, backupId?: string,
+  ): Promise<RestoreResult> {
+    return this.request(
+      `/api/v1/projects/${projectId}/cloud-sync/pull`,
+      {
+        method: "POST",
+        body: JSON.stringify({ destination, ...(backupId ? { backupId } : {}) }),
       },
       true,
     );

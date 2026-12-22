@@ -585,6 +585,19 @@ class ProjectService:
             last_auto_error=backup.last_auto_error,
         )
 
+    def save_cloud_sync(
+        self, context: ProjectContext, settings
+    ) -> ProjectConfig:
+        """Persist cloud-sync settings and refresh the in-process config cache."""
+
+        with LockManager(context.root).transaction([context.root / "project.json"]):
+            updated = self._repository.save_cloud_sync_settings(
+                context.root, context.grant, settings
+            )
+        with self._lock:
+            self._configs[updated.project_id] = updated
+        return updated
+
     def _purge_inactive_grants(self) -> None:
         """Drop consumed, revoked, and expired grants at operation boundaries."""
 

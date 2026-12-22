@@ -262,6 +262,16 @@ export interface BackupStatus {
   lastAutoError?: string;
 }
 
+export interface CloudSyncStatus {
+  directory: string | null;
+  configured: boolean;
+  lastSyncAt: string | null;
+  lastBackupId: string | null;
+  lastAction: "push" | "pull" | null;
+  remoteBackups: BackupResult[];
+  latestRemoteAt: string | null;
+}
+
 export interface AutoBackupResult {
   ran: boolean;
   backup: BackupResult | null;
@@ -838,12 +848,25 @@ export interface FilterPreviewResult {
 }
 
 // 2.0 A13/A14/A15: model config, context preview and candidate drafts.
+export interface ModelProfileView {
+  id: string;
+  name: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+  keyConfigured: boolean;
+  keyLabel: string;
+  active: boolean;
+}
+
 export interface ModelConfigView {
   provider: string;
   baseUrl: string;
   model: string;
   keyConfigured: boolean;
   keyLabel: string;
+  profiles?: ModelProfileView[];
+  activeProfileId?: string;
   stats: {
     calls: number;
     failedCalls: number;
@@ -858,6 +881,43 @@ export interface ModelConfigInput {
   baseUrl: string;
   model: string;
   apiKey?: string;
+}
+
+export interface ReviewNote {
+  id: string;
+  chapterId: string;
+  author: string;
+  quote: string;
+  body: string;
+  status: "open" | "resolved";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewNoteDocument {
+  schemaVersion: number;
+  notes: ReviewNote[];
+  updatedAt: string | null;
+}
+
+export interface ReviewPackage {
+  schemaVersion: number;
+  projectName: string;
+  exportedAt: string;
+  notes: ReviewNote[];
+}
+
+export interface ReviewNoteInput {
+  chapterId: string;
+  author?: string;
+  quote?: string;
+  body: string;
+}
+
+export interface ReviewImportResult {
+  imported: number;
+  skipped: number;
+  document: ReviewNoteDocument;
 }
 
 export interface ConnectionCheckResult {

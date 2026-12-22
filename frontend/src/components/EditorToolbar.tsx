@@ -5,6 +5,7 @@ import type {
 } from "./BiblePanel";
 import { Icon, type IconName } from "./Icon";
 import type { SelectionTarget } from "./SelectionRewriteDialog";
+import { useSpeechReader } from "../editor/useSpeechReader";
 
 interface EditorToolbarProps {
   body: string;
@@ -107,6 +108,8 @@ export function EditorToolbar({
   onOpenBible, onOpenMemo, onOpenFormat, onOpenCheck, onOpenExport,
 }: EditorToolbarProps) {
   const [findOpen, setFindOpen] = useState(false);
+  const [ttsOpen, setTtsOpen] = useState(false);
+  const speech = useSpeechReader({ text: body });
   const [query, setQuery] = useState("");
   const [replaceText, setReplaceText] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -258,6 +261,23 @@ export function EditorToolbar({
     setActiveIndex(-1);
   };
 
+  const toggleTts = () => {
+    if (ttsOpen) {
+      speech.stop();
+      setTtsOpen(false);
+    } else {
+      setTtsOpen(true);
+    }
+  };
+
+  const startReading = () => {
+    const ta = textareaRef.current;
+    const selected = ta && ta.selectionEnd > ta.selectionStart
+      ? body.slice(ta.selectionStart, ta.selectionEnd).trim()
+      : "";
+    speech.start(selected || body);
+  };
+
   const shownIndex = matches.length === 0 ? 0 : Math.max(0, Math.min(activeIndex, matches.length - 1)) + 1;
 
   return (
@@ -290,10 +310,56 @@ export function EditorToolbar({
         </>}
         <ToolButton icon="edit" label="备忘录" title="打开写作备忘录与伏笔提醒"
           onClick={onOpenMemo} />
+        <ToolButton icon="speaker" label="朗读听校" title="用系统语音朗读选区或全文，边听边校对"
+          active={ttsOpen || speech.status !== "idle"} disabled={!body} onClick={toggleTts} />
         <ToolButton icon="export" label="导出" title="导出当前作品"
           onClick={onOpenExport} />
         {notice && <span className="editor-toolbar-notice" role="status">{notice}</span>}
       </div>
+      {ttsOpen && (
+        <div className="editor-tts-bar" role="region" aria-label="朗读听校">
+          {!speech.supported ? (
+            <span className="editor-tts-hint">当前环境不支持系统朗读，可换用支持语音合成的桌面浏览器。</span>
+          ) : (
+            <>
+              {speech.status === "idle" && (
+                <button type="button" className="editor-find-action" disabled={!body}
+                  onClick={startReading}>开始朗读</button>
+              )}
+              {speech.status === "speaking" && (
+                <button type="button" className="editor-find-action" onClick={speech.pause}>暂停</button>
+              )}
+              {speech.status === "paused" && (
+                <button type="button" className="editor-find-action" onClick={speech.resume}>继续</button>
+              )}
+              <button type="button" className="editor-find-action" disabled={speech.status === "idle"}
+                onClick={speech.stop}>停止</button>
+              <label>语速
+                <select aria-label="朗读语速" value={speech.rate}
+                  onChange={(event) => speech.setRate(Number(event.target.value))}>
+                  {[0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => (
+                    <option key={value} value={value}>{value}x</option>
+                  ))}
+                </select>
+              </label>
+              <label>音色
+                <select aria-label="朗读音色" value={speech.voiceURI}
+                  onChange={(event) => speech.setVoiceURI(event.target.value)}>
+                  {speech.voices.length === 0 && <option value="">系统默认</option>}
+                  {speech.voices.map((voice) => (
+                    <option key={voice.voiceURI} value={voice.voiceURI}>{voice.name}</option>
+                  ))}
+                </select>
+              </label>
+              <span className="editor-tts-hint" role="status">
+                {speech.status === "speaking" ? "正在朗读（优先朗读选区）"
+                  : speech.status === "paused" ? "已暂停" : "选择文字可只读选区，否则朗读全文"}
+              </span>
+              {speech.error && <span className="s1-error" role="alert">{speech.error}</span>}
+            </>
+          )}
+        </div>
+      )}
       {findOpen && (
         <div className="editor-find-bar" role="search" aria-label="查找替换">
           <div className="editor-find-row">

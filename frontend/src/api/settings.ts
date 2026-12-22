@@ -14,6 +14,10 @@ import type {
   EmergenceGenerateInput,
   EmergenceStateInput,
   EmergenceView,
+  ReviewNoteDocument,
+  ReviewNoteInput,
+  ReviewPackage,
+  ReviewImportResult,
 } from "../types";
 import type { ApiRuntime } from "./core";
 
@@ -160,6 +164,46 @@ export const settingsMethods = {
       { method: "POST" },
       true,
     );
+  },
+
+  // P3-26: collaborative review notes and review packages
+  listReviewNotes(this: ApiRuntime, projectId: string): Promise<ReviewNoteDocument> {
+    return this.request(`/api/v1/projects/${projectId}/review-notes`);
+  },
+
+  createReviewNote(this: ApiRuntime, projectId: string, payload: ReviewNoteInput): Promise<ReviewNoteDocument> {
+    return this.request(`/api/v1/projects/${projectId}/review-notes`, {
+      method: "POST", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  updateReviewNote(
+    this: ApiRuntime,
+    projectId: string,
+    noteId: string,
+    payload: { author?: string; quote?: string; body?: string; status?: "open" | "resolved" },
+  ): Promise<ReviewNoteDocument> {
+    return this.request(`/api/v1/projects/${projectId}/review-notes/${noteId}`, {
+      method: "PATCH", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  deleteReviewNote(this: ApiRuntime, projectId: string, noteId: string): Promise<ReviewNoteDocument> {
+    return this.request(`/api/v1/projects/${projectId}/review-notes/${noteId}`, {
+      method: "DELETE",
+    }, true);
+  },
+
+  exportReviewNotes(this: ApiRuntime, projectId: string): Promise<ReviewPackage> {
+    return this.request(`/api/v1/projects/${projectId}/review-notes/package`);
+  },
+
+  importReviewNotes(
+    this: ApiRuntime, projectId: string, notes: ReviewNoteInput[],
+  ): Promise<ReviewImportResult> {
+    return this.request(`/api/v1/projects/${projectId}/review-notes/import`, {
+      method: "POST", body: JSON.stringify({ notes }),
+    }, true);
   },
 
   // S1: outline & chapter-card domain

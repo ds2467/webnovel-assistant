@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
 from app.contracts.base import BackupFaultDomain, CURRENT_SCHEMA_VERSION, ContractModel, Platform, WriteGrant
+from app.contracts.chapter import BackupResult
 
 class BackupSettings(ContractModel):
     targets: list[str] = Field(default_factory=list)
@@ -57,6 +58,35 @@ class BackupSettingsUpdateRequest(ContractModel):
     one_time_grant: str | None = None
 
 
+class CloudSyncSettings(ContractModel):
+    """User-selected cloud-drive sync folder and last sync marker."""
+
+    directory: str | None = None
+    last_sync_at: datetime | None = None
+    last_backup_id: str | None = None
+    last_action: Literal["push", "pull"] | None = None
+
+
+class CloudSyncStatus(ContractModel):
+    directory: str | None = None
+    configured: bool = False
+    last_sync_at: datetime | None = None
+    last_backup_id: str | None = None
+    last_action: Literal["push", "pull"] | None = None
+    remote_backups: list[BackupResult] = Field(default_factory=list)
+    latest_remote_at: datetime | None = None
+
+
+class CloudSyncConfigRequest(ContractModel):
+    directory: str = Field(min_length=1, max_length=1000)
+    one_time_grant: str | None = None
+
+
+class CloudSyncPullRequest(ContractModel):
+    destination: str = Field(min_length=1, max_length=1000)
+    backup_id: str | None = None
+
+
 class ProjectConfig(ContractModel):
     project_id: UUID
     name: str = Field(min_length=1, max_length=200)
@@ -64,6 +94,7 @@ class ProjectConfig(ContractModel):
     paths: dict[str, str] = Field(default_factory=dict)
     model_profiles: dict[str, dict] = Field(default_factory=dict)
     backup: BackupSettings = Field(default_factory=BackupSettings)
+    cloud_sync: CloudSyncSettings = Field(default_factory=CloudSyncSettings)
     platform: Platform = Platform.TOMATO
     description: str = Field(default="", max_length=2000)
     tags: list[str] = Field(default_factory=list, max_length=12)
@@ -290,10 +321,69 @@ class SeriesSyncResult(ContractModel):
     note: str = ""
 
 
+# ---------------------------------------------------------------------------
+# P3-26: lightweight local-first collaborative review annotations
+# ---------------------------------------------------------------------------
+
+ReviewNoteStatus = Literal["open", "resolved"]
+
+
+class ReviewNote(ContractModel):
+    id: str = Field(pattern=r"^rn-[0-9a-f]{12}$")
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    author: str = Field(default="", max_length=80)
+    quote: str = Field(default="", max_length=1000)
+    body: str = Field(min_length=1, max_length=4000)
+    status: ReviewNoteStatus = "open"
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReviewNoteCreateRequest(ContractModel):
+    chapter_id: str = Field(pattern=r"^c-[0-9]+$")
+    author: str = Field(default="", max_length=80)
+    quote: str = Field(default="", max_length=1000)
+    body: str = Field(min_length=1, max_length=4000)
+
+
+class ReviewNoteUpdateRequest(ContractModel):
+    author: str | None = Field(default=None, max_length=80)
+    quote: str | None = Field(default=None, max_length=1000)
+    body: str | None = Field(default=None, min_length=1, max_length=4000)
+    status: ReviewNoteStatus | None = None
+
+
+class ReviewNoteDocument(ContractModel):
+    schema_version: int = 1
+    notes: list[ReviewNote] = Field(default_factory=list)
+    updated_at: datetime | None = None
+
+
+class ReviewPackage(ContractModel):
+    schema_version: int = 1
+    project_name: str = ""
+    exported_at: datetime
+    notes: list[ReviewNote] = Field(default_factory=list)
+
+
+class ReviewNotesImportRequest(ContractModel):
+    notes: list[ReviewNoteCreateRequest] = Field(default_factory=list, max_length=500)
+
+
+class ReviewImportResult(ContractModel):
+    imported: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+    document: ReviewNoteDocument
+
+
 __all__ = [
     "BackupSettings",
     "BackupStatus",
     "BackupSettingsUpdateRequest",
+    "CloudSyncSettings",
+    "CloudSyncStatus",
+    "CloudSyncConfigRequest",
+    "CloudSyncPullRequest",
     "ProjectConfig",
     "ProjectContext",
     "SessionInfo",
@@ -313,6 +403,14 @@ __all__ = [
     "SeriesMember",
     "SeriesView",
     "SeriesSyncResult",
+    "ReviewNoteStatus",
+    "ReviewNote",
+    "ReviewNoteCreateRequest",
+    "ReviewNoteUpdateRequest",
+    "ReviewNoteDocument",
+    "ReviewPackage",
+    "ReviewNotesImportRequest",
+    "ReviewImportResult",
     "VolumeInfo",
     "VolumeCreateRequest",
     "VolumeRenameRequest",

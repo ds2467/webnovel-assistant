@@ -1265,6 +1265,86 @@
       },
       "module": "chapter"
     },
+    "CloudSyncConfigRequest": {
+      "fields": {
+        "directory": {
+          "annotation": "str",
+          "required": true
+        },
+        "oneTimeGrant": {
+          "annotation": "str | None",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "CloudSyncPullRequest": {
+      "fields": {
+        "backupId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "destination": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "project"
+    },
+    "CloudSyncSettings": {
+      "fields": {
+        "directory": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "lastAction": {
+          "annotation": "Optional",
+          "required": false
+        },
+        "lastBackupId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "lastSyncAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "CloudSyncStatus": {
+      "fields": {
+        "configured": {
+          "annotation": "bool",
+          "required": false
+        },
+        "directory": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "lastAction": {
+          "annotation": "Optional",
+          "required": false
+        },
+        "lastBackupId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "lastSyncAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "latestRemoteAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "remoteBackups": {
+          "annotation": "list",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
     "ColdStartApplyRequest": {
       "fields": {
         "adopt": {
@@ -3988,6 +4068,10 @@
     },
     "ModelConfigView": {
       "fields": {
+        "activeProfileId": {
+          "annotation": "str",
+          "required": false
+        },
         "baseUrl": {
           "annotation": "str",
           "required": true
@@ -4004,6 +4088,10 @@
           "annotation": "str",
           "required": true
         },
+        "profiles": {
+          "annotation": "list",
+          "required": false
+        },
         "provider": {
           "annotation": "str",
           "required": true
@@ -4011,6 +4099,68 @@
         "stats": {
           "annotation": "dict",
           "required": false
+        }
+      },
+      "module": "ai"
+    },
+    "ModelProfileSaveRequest": {
+      "fields": {
+        "apiKey": {
+          "annotation": "str",
+          "required": false
+        },
+        "baseUrl": {
+          "annotation": "str",
+          "required": true
+        },
+        "model": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "provider": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "ai"
+    },
+    "ModelProfileView": {
+      "fields": {
+        "active": {
+          "annotation": "bool",
+          "required": false
+        },
+        "baseUrl": {
+          "annotation": "str",
+          "required": true
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "keyConfigured": {
+          "annotation": "bool",
+          "required": true
+        },
+        "keyLabel": {
+          "annotation": "str",
+          "required": true
+        },
+        "model": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "provider": {
+          "annotation": "str",
+          "required": true
         }
       },
       "module": "ai"
@@ -4315,6 +4465,10 @@
       "fields": {
         "backup": {
           "annotation": "BackupSettings",
+          "required": false
+        },
+        "cloudSync": {
+          "annotation": "CloudSyncSettings",
           "required": false
         },
         "createdAt": {
@@ -4925,6 +5079,149 @@
         }
       },
       "module": "ai"
+    },
+    "ReviewImportResult": {
+      "fields": {
+        "document": {
+          "annotation": "ReviewNoteDocument",
+          "required": true
+        },
+        "imported": {
+          "annotation": "int",
+          "required": true
+        },
+        "skipped": {
+          "annotation": "int",
+          "required": true
+        }
+      },
+      "module": "project"
+    },
+    "ReviewNote": {
+      "fields": {
+        "author": {
+          "annotation": "str",
+          "required": false
+        },
+        "body": {
+          "annotation": "str",
+          "required": true
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "quote": {
+          "annotation": "str",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        }
+      },
+      "module": "project"
+    },
+    "ReviewNoteCreateRequest": {
+      "fields": {
+        "author": {
+          "annotation": "str",
+          "required": false
+        },
+        "body": {
+          "annotation": "str",
+          "required": true
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "quote": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "ReviewNoteDocument": {
+      "fields": {
+        "notes": {
+          "annotation": "list",
+          "required": false
+        },
+        "schemaVersion": {
+          "annotation": "int",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "ReviewNoteUpdateRequest": {
+      "fields": {
+        "author": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "body": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "quote": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "status": {
+          "annotation": "Optional",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "ReviewNotesImportRequest": {
+      "fields": {
+        "notes": {
+          "annotation": "list",
+          "required": false
+        }
+      },
+      "module": "project"
+    },
+    "ReviewPackage": {
+      "fields": {
+        "exportedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "notes": {
+          "annotation": "list",
+          "required": false
+        },
+        "projectName": {
+          "annotation": "str",
+          "required": false
+        },
+        "schemaVersion": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "project"
     },
     "ReviewResult": {
       "fields": {

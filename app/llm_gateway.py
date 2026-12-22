@@ -162,12 +162,15 @@ class ModelGateway:
         """Return non-secret settings plus a masked key fingerprint."""
 
         config, _ = self._credentials.load()
+        profiles = self._credentials.profile_views()
         return {
             "provider": config.provider,
             "baseUrl": config.base_url,
             "model": config.model,
             "keyConfigured": self._credentials.has_key(),
             "keyLabel": self._credentials.masked_fingerprint(),
+            "profiles": profiles["profiles"],
+            "activeProfileId": profiles["activeProfileId"],
             "stats": {
                 "calls": self.stats.calls,
                 "failedCalls": self.stats.failed_calls,

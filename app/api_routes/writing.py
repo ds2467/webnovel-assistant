@@ -179,6 +179,31 @@ def register_writing_routes(app: FastAPI) -> None:
             raise WorkbenchError("MODEL_KEY_REQUIRED", "首次配置需要填写 API Key", 400)
         return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
 
+    @app.put("/api/v1/model/profiles/{profile_id}")
+    def save_model_profile(
+        profile_id: str, payload: ModelProfileSaveRequest, request: Request
+    ):
+        require_write(request)
+        from app.llm_credentials import ModelConfig
+
+        config = ModelConfig.normalize(payload.provider, payload.baseUrl, payload.model)
+        request.app.state.credential_store.save_profile(
+            profile_id, payload.name, config, payload.apiKey
+        )
+        return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
+
+    @app.post("/api/v1/model/profiles/{profile_id}/activate")
+    def activate_model_profile(profile_id: str, request: Request):
+        require_write(request)
+        request.app.state.credential_store.activate_profile(profile_id)
+        return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
+
+    @app.delete("/api/v1/model/profiles/{profile_id}")
+    def delete_model_profile(profile_id: str, request: Request):
+        require_write(request)
+        request.app.state.credential_store.delete_profile(profile_id)
+        return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
+
     @app.post("/api/v1/model/check")
     def check_model(request: Request):
         """Bounded connectivity probe; no key or prompt text in the response."""

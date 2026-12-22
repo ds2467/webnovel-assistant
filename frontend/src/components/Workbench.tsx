@@ -12,6 +12,7 @@ import { useWorkbenchDialogs } from "../workbench/useWorkbenchDialogs";
 import { ArchivePanel } from "./ArchivePanel";
 import { AssistantActionBar } from "./AssistantActionBar";
 import { BackupDialog } from "./BackupDialog";
+import { CloudSyncDialog } from "./CloudSyncDialog";
 import { BiblePanel } from "./BiblePanel";
 import { EmergencePanel } from "./EmergencePanel";
 import { MemoPanel } from "./MemoPanel";
@@ -75,6 +76,7 @@ export function Workbench({
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
+  const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [railDragging, setRailDragging] = useState(false);
   const railDragStart = useRef<{ x: number; width: number } | null>(null);
 
@@ -587,7 +589,8 @@ export function Workbench({
             onOpenTools={openTools}
             onOpenArchive={() => setArchiveOpen(true)}
             onOpenExport={() => setExportOpen(true)}
-            onOpenBackup={() => setBackupOpen(true)} />} />
+            onOpenBackup={() => setBackupOpen(true)}
+            onOpenCloudSync={() => setCloudSyncOpen(true)} />} />
         {undoNotice && (
           <div className="undo-toast" role="status">
             <span>{undoNotice.message}</span>
@@ -698,6 +701,10 @@ export function Workbench({
     <BackupDialog open={backupOpen} onClose={() => setBackupOpen(false)} project={project} api={api}
       selectDirectory={onSelectDirectory} prepareBackup={saveBeforeExternalAction}
       onBackupCreated={() => void refreshBackupStatus()}
+      onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
+    <CloudSyncDialog open={cloudSyncOpen} onClose={() => setCloudSyncOpen(false)}
+      project={project} api={api} selectDirectory={onSelectDirectory}
+      prepareBackup={saveBeforeExternalAction}
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
     <ArchivePanel open={archiveOpen} onClose={() => setArchiveOpen(false)} project={project} api={api}
       focusChapterId={selectedId} />

@@ -50,6 +50,28 @@ export const aiMethods = {
     return this.request("/api/v1/model/check", { method: "POST" }, true);
   },
 
+  saveModelProfile(
+    this: ApiRuntime, profileId: string, payload: ModelConfigInput & { name: string },
+  ): Promise<ModelConfigView> {
+    return this.request(`/api/v1/model/profiles/${encodeURIComponent(profileId)}`, {
+      method: "PUT", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  activateModelProfile(this: ApiRuntime, profileId: string): Promise<ModelConfigView> {
+    return this.request(
+      `/api/v1/model/profiles/${encodeURIComponent(profileId)}/activate`,
+      { method: "POST" }, true,
+    );
+  },
+
+  deleteModelProfile(this: ApiRuntime, profileId: string): Promise<ModelConfigView> {
+    return this.request(
+      `/api/v1/model/profiles/${encodeURIComponent(profileId)}`,
+      { method: "DELETE" }, true,
+    );
+  },
+
   getDraftContextPreview(this: ApiRuntime, projectId: string, chapterId: string): Promise<ContextPreview> {
     return this.request(`/api/v1/projects/${projectId}/draft/context-preview?chapterId=${encodeURIComponent(chapterId)}`);
   },

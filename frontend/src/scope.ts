@@ -27,6 +27,7 @@ export const TOOL_TABS = [
   ["foreshadows", "伏笔", "埋点与回收台账", "dialog"],
   ["consistency", "检查", "只报不判的一致性", "dialog"],
   ["comparison", "对比", "两版差异比较", "dialog"],
+  ["reviewnotes", "审稿", "协作审稿批注与审稿包", "dialog"],
 ] as const;
 
 export type ToolKey = typeof TOOL_TABS[number][0];
@@ -54,6 +55,7 @@ export const RELEASE_SCOPE = {
     // 一致性检查已补数据就绪度门禁：四类输入不全时只提示“依据不足”，不出报告。
     consistency: true,
     comparison: true,
+    reviewnotes: true,
   },
   snapshots: true,
   backups: true,

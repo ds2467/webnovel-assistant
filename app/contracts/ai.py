@@ -25,6 +25,25 @@ class ModelConfigSaveRequest(ContractModel):
     apiKey: str = Field(default="", max_length=512)
 
 
+class ModelProfileSaveRequest(ContractModel):
+    name: str = Field(min_length=1, max_length=60)
+    provider: str = Field(min_length=1, max_length=40)
+    baseUrl: str = Field(min_length=1, max_length=500)
+    model: str = Field(min_length=1, max_length=120)
+    apiKey: str = Field(default="", max_length=512)
+
+
+class ModelProfileView(ContractModel):
+    id: str
+    name: str
+    provider: str
+    baseUrl: str
+    model: str
+    keyConfigured: bool
+    keyLabel: str
+    active: bool = False
+
+
 class ModelConfigView(ContractModel):
     provider: str
     baseUrl: str
@@ -32,6 +51,8 @@ class ModelConfigView(ContractModel):
     keyConfigured: bool
     keyLabel: str
     stats: dict = Field(default_factory=dict)
+    profiles: list[ModelProfileView] = Field(default_factory=list)
+    active_profile_id: str = ""
 
 
 class ConnectionCheckResult(ContractModel):
@@ -411,6 +432,8 @@ class DeflavorGenerateResult(ContractModel):
 
 __all__ = [
     "ModelConfigSaveRequest",
+    "ModelProfileSaveRequest",
+    "ModelProfileView",
     "ModelConfigView",
     "ConnectionCheckResult",
     "ContextBlock",

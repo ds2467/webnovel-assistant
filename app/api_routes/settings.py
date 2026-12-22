@@ -562,6 +562,101 @@ def register_settings_routes(app: FastAPI) -> None:
         )
         return success(result)
 
+    # --- P3-23: cloud sync through a user-authorized sync folder ---
+
+    @app.get("/api/v1/projects/{project_id}/cloud-sync")
+    def get_cloud_sync_status(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.cloud_sync_service.status(context))
+
+    @app.put("/api/v1/projects/{project_id}/cloud-sync/config")
+    def configure_cloud_sync(
+        project_id: str, payload: CloudSyncConfigRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.cloud_sync_service.configure(context, payload))
+
+    @app.post("/api/v1/projects/{project_id}/cloud-sync/push", status_code=201)
+    def push_cloud_sync(project_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.cloud_sync_service.push(context)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=cloud_sync_push project_id=%s backup_id=%s",
+            context.project_id, result.backup_id,
+        )
+        return success(result, 201)
+
+    @app.post("/api/v1/projects/{project_id}/cloud-sync/pull", status_code=201)
+    def pull_cloud_sync(
+        project_id: str, payload: CloudSyncPullRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.cloud_sync_service.pull(context, payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=cloud_sync_pull project_id=%s backup_id=%s destination=%s",
+            context.project_id, result.backup_id, payload.destination,
+        )
+        return success(result, 201)
+
+    # --- P3-26: collaborative review notes and shareable review packages ---
+
+    @app.get("/api/v1/projects/{project_id}/review-notes")
+    def list_review_notes(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.review_note_service.get(context))
+
+    @app.post("/api/v1/projects/{project_id}/review-notes", status_code=201)
+    def create_review_note(
+        project_id: str, payload: ReviewNoteCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.review_note_service.add(context, payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=review_note_add project_id=%s chapter_id=%s",
+            context.project_id, payload.chapter_id,
+        )
+        return success(result, 201)
+
+    @app.get("/api/v1/projects/{project_id}/review-notes/package")
+    def export_review_notes_package(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        name = request.app.state.project_service.config_for(context.project_id).name
+        return success(request.app.state.review_note_service.export_package(context, name))
+
+    @app.post("/api/v1/projects/{project_id}/review-notes/import")
+    def import_review_notes(
+        project_id: str, payload: ReviewNotesImportRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.review_note_service.import_notes(context, payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=review_note_import project_id=%s imported=%d skipped=%d",
+            context.project_id, result.imported, result.skipped,
+        )
+        return success(result)
+
+    @app.patch("/api/v1/projects/{project_id}/review-notes/{note_id}")
+    def update_review_note(
+        project_id: str, note_id: str, payload: ReviewNoteUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.review_note_service.update(context, note_id, payload))
+
+    @app.delete("/api/v1/projects/{project_id}/review-notes/{note_id}")
+    def delete_review_note(project_id: str, note_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.review_note_service.delete(context, note_id))
+
     @app.get("/api/v1/projects/{project_id}/health")
     def get_health(project_id: str, request: Request):
         require_startup_token(request)

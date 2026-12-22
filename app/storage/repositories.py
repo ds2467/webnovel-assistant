@@ -201,6 +201,22 @@ class ProjectRepository:
         )
         return updated
 
+    def save_cloud_sync_settings(self, root: Path, grant, settings) -> ProjectConfig:
+        """Persist cloud-sync folder and last-sync marker inside project.json."""
+
+        root = root.expanduser().resolve(strict=False)
+        config = self.load(root)
+        updated = config.model_copy(update={"cloud_sync": settings})
+        path = PathGuard.resolve(root, "project.json", grant)
+        payload = (
+            json.dumps(updated.model_dump(mode="json", by_alias=True), ensure_ascii=False, indent=2)
+            + "\n"
+        )
+        AtomicFileWriter().write_text(
+            path, payload, FileState.PRESENT, file_hash(path)
+        )
+        return updated
+
     def save_fields(self, root: Path, fields: dict) -> ProjectConfig:
         """Persist validated metadata fields inside project.json atomically."""
 

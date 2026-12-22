@@ -76,3 +76,37 @@ def test_save_config_without_key_requires_existing_key(tmp_path: Path):
     store = CredentialStore(tmp_path / "c.json")
     with pytest.raises(BusinessRuleError):
         store.save("", ModelConfig.normalize("deepseek", "https://x", "m"))
+
+
+def test_model_profiles_save_activate_delete_and_keep_keys_local(tmp_path: Path):
+    store = CredentialStore(tmp_path / "llm-config.json")
+    store.save_profile(
+        "ollama", "本机 Ollama",
+        ModelConfig.normalize("compatible", "http://127.0.0.1:11434/v1", "qwen2.5:7b"),
+        "ollama",
+    )
+    store.save_profile(
+        "deepseek", "DeepSeek",
+        ModelConfig.normalize("deepseek", "https://api.deepseek.com/v1", "deepseek-chat"),
+        "sk-abcdef123456",
+    )
+    views = store.profile_views()
+    assert {item["id"] for item in views["profiles"]} == {"ollama", "deepseek"}
+    assert views["activeProfileId"] == "ollama"
+    assert all("apiKey" not in item for item in views["profiles"])
+    # The saved key rotates without resending when updating a profile.
+    store.save_profile(
+        "deepseek", "DeepSeek 主力",
+        ModelConfig.normalize("deepseek", "https://api.deepseek.com/v1", "deepseek-reasoner"),
+    )
+    config, key = store.load()
+    assert key == "ollama"
+    store.activate_profile("deepseek")
+    config, key = store.load()
+    assert config.model == "deepseek-reasoner"
+    assert config.provider == "deepseek"
+    assert key == "sk-abcdef123456"
+    with pytest.raises(BusinessRuleError):
+        store.delete_profile("deepseek")
+    store.delete_profile("ollama")
+    assert [item["id"] for item in store.profile_views()["profiles"]] == ["deepseek"]
