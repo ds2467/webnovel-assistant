@@ -22,6 +22,7 @@ from app.models import (
     BookTemplateLibraryDocument,
     ConflictError,
     KnowledgeLibraryDocument,
+    MarketplaceDocument,
     PromptLibraryDocument,
     SeriesLibraryDocument,
     ShelfDocument,
@@ -36,6 +37,7 @@ PREFERENCES_FILE_NAME = "preferences.json"
 SHELF_FILE_NAME = "shelf.json"
 BOOK_TEMPLATES_FILE_NAME = "book-templates.json"
 SERIES_FILE_NAME = "series.json"
+MARKETPLACE_FILE_NAME = "marketplace.json"
 
 
 def default_app_data_dir() -> Path:
@@ -79,6 +81,10 @@ class LocalLibraryStore:
     def series_path(self) -> Path:
         return self._root / LIBRARY_DIR_NAME / SERIES_FILE_NAME
 
+    @property
+    def marketplace_path(self) -> Path:
+        return self._root / LIBRARY_DIR_NAME / MARKETPLACE_FILE_NAME
+
     def load_prompts(self) -> PromptLibraryDocument:
         return self._read(self.prompts_path, PromptLibraryDocument, "提示词")
 
@@ -114,6 +120,12 @@ class LocalLibraryStore:
 
     def save_series(self, document: SeriesLibraryDocument) -> None:
         self._write(self.series_path, document)
+
+    def load_marketplace(self) -> MarketplaceDocument:
+        return self._read(self.marketplace_path, MarketplaceDocument, "模板与插件市场")
+
+    def save_marketplace(self, document: MarketplaceDocument) -> None:
+        self._write(self.marketplace_path, document)
 
     def _read(self, path: Path, model, label: str):
         if not path.exists():

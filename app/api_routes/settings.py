@@ -731,3 +731,38 @@ def register_settings_routes(app: FastAPI) -> None:
             context, chapter_id, payload.confirmation, required_header(request, "Idempotency-Key")
         )
         return success(result)
+
+    # --- P3-27: per-project submission ledger ---
+
+    @app.get("/api/v1/projects/{project_id}/submissions")
+    def list_submissions(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.submission_service.get(context))
+
+    @app.post("/api/v1/projects/{project_id}/submissions", status_code=201)
+    def create_submission(
+        project_id: str, payload: SubmissionCreateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        result = request.app.state.submission_service.create(context, payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=submission_create project_id=%s platform=%s status=%s",
+            context.project_id, payload.platform.strip(), payload.status,
+        )
+        return success(result, 201)
+
+    @app.patch("/api/v1/projects/{project_id}/submissions/{submission_id}")
+    def update_submission(
+        project_id: str, submission_id: str, payload: SubmissionUpdateRequest, request: Request
+    ):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.submission_service.update(context, submission_id, payload))
+
+    @app.delete("/api/v1/projects/{project_id}/submissions/{submission_id}")
+    def delete_submission(project_id: str, submission_id: str, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.submission_service.delete(context, submission_id))

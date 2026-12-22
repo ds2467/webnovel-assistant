@@ -39,6 +39,7 @@ interface WorkbenchMoreMenuProps {
   onOpenExport: () => void;
   onOpenBackup?: () => void;
   onOpenCloudSync?: () => void;
+  onOpenSubmissions?: () => void;
 }
 
 type MenuView = "menu" | "candidates" | "snapshots";
@@ -130,6 +131,10 @@ export function WorkbenchMoreMenu(props: WorkbenchMoreMenuProps) {
                     : "全量备份"}
                   onClick={() => runDialog(props.onOpenBackup!)} />
               )}
+              {props.onOpenSubmissions && (
+                <MenuAction icon="book" label="投稿管理" detail="平台 · 状态 · 材料"
+                  onClick={() => runDialog(props.onOpenSubmissions!)} />
+              )}
               {props.onOpenCloudSync && (
                 <MenuAction icon="backup" label="云端同步" detail="同步盘文件夹 · 推送 / 拉取"
                   onClick={() => runDialog(props.onOpenCloudSync!)} />
@@ -164,7 +169,7 @@ export function WorkbenchMoreMenu(props: WorkbenchMoreMenuProps) {
 }
 
 function MenuAction({ icon, label, detail, actionText, onClick }: {
-  icon: "backup" | "edit" | "snapshot" | "shield" | "export";
+  icon: "backup" | "edit" | "snapshot" | "shield" | "export" | "book";
   label: string; detail: string; actionText?: string; onClick: () => void;
 }) {
   return (

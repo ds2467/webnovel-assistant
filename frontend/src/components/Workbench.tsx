@@ -30,6 +30,7 @@ import { OutlinePanel } from "./OutlinePanel";
 import { S1ToolsPanel } from "./S1ToolsPanel";
 import { SelectionRewriteDialog, type SelectionTarget } from "./SelectionRewriteDialog";
 import { StatusSidebar } from "./StatusSidebar";
+import { SubmissionDialog } from "./SubmissionDialog";
 import { WorkbenchMoreMenu } from "./WorkbenchMoreMenu";
 import { WorkbenchLeftRail, WorkbenchToolsPanel } from "./WorkbenchToolsPanel";
 import { WritingStatsDialog } from "./WritingStatsDialog";
@@ -77,6 +78,7 @@ export function Workbench({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
+  const [submissionOpen, setSubmissionOpen] = useState(false);
   const [railDragging, setRailDragging] = useState(false);
   const railDragStart = useRef<{ x: number; width: number } | null>(null);
 
@@ -484,6 +486,7 @@ export function Workbench({
         run: () => openCompliance("format"),
       },
       { id: "stats", label: "写作统计", detail: "查看字数与写作节奏", run: () => setStatsOpen(true) },
+      { id: "submissions", label: "投稿管理", detail: "登记投稿平台、材料与回复进度", run: () => setSubmissionOpen(true) },
       { id: "export", label: "导出作品", detail: "TXT / DOCX / EPUB / Markdown", run: () => setExportOpen(true) },
       { id: "tools", label: "数据与回看", detail: "风格、摘要、伏笔、检查与版本对比", run: () => setToolsOpen(true) },
       {
@@ -590,7 +593,8 @@ export function Workbench({
             onOpenArchive={() => setArchiveOpen(true)}
             onOpenExport={() => setExportOpen(true)}
             onOpenBackup={() => setBackupOpen(true)}
-            onOpenCloudSync={() => setCloudSyncOpen(true)} />} />
+            onOpenCloudSync={() => setCloudSyncOpen(true)}
+            onOpenSubmissions={() => setSubmissionOpen(true)} />} />
         {undoNotice && (
           <div className="undo-toast" role="status">
             <span>{undoNotice.message}</span>
@@ -706,6 +710,8 @@ export function Workbench({
       project={project} api={api} selectDirectory={onSelectDirectory}
       prepareBackup={saveBeforeExternalAction}
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
+    <SubmissionDialog open={submissionOpen} onClose={() => setSubmissionOpen(false)}
+      project={project} api={api} readOnly={readOnly} />
     <ArchivePanel open={archiveOpen} onClose={() => setArchiveOpen(false)} project={project} api={api}
       focusChapterId={selectedId} />
     <BiblePanel open={bibleOpen} onClose={() => setBibleOpen(false)} project={project} api={api}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { Project, PromptCard } from "../types";
 import { Icon } from "./Icon";
+import { MarketDialog } from "./MarketDialog";
 import { ModuleHeader } from "./ModuleHeader";
 
 interface PromptModuleProps {
@@ -43,6 +44,7 @@ export function PromptModule({ api, project, onContinue }: PromptModuleProps) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [restoring, setRestoring] = useState(false);
+  const [marketOpen, setMarketOpen] = useState(false);
 
   const applySelection = useCallback((list: PromptCard[], preferredId: string | null) => {
     const sorted = sortByUpdated(list);
@@ -189,6 +191,9 @@ export function PromptModule({ api, project, onContinue }: PromptModuleProps) {
               <p>整理和复用提示词模板（大纲、开头、润色等）。首次使用已内置一批通用模板，可自由修改；保存在本机应用数据目录，不写入书库，也不随备份带出。</p>
             </div>
             <div className="module-actions">
+              <button type="button" className="secondary-button" onClick={() => setMarketOpen(true)}>
+                <Icon name="spark" />模板与插件市场
+              </button>
               <button type="button" className="secondary-button" onClick={() => void restoreBuiltins()}
                 disabled={restoring || loading}>
                 <Icon name="spark" />{restoring ? "恢复中…" : "恢复内置模板"}
@@ -280,6 +285,8 @@ export function PromptModule({ api, project, onContinue }: PromptModuleProps) {
           )}
         </div>
       </div>
+      <MarketDialog open={marketOpen} onClose={() => setMarketOpen(false)} api={api}
+        onLibraryChanged={() => { void load(); setNotice("模板库已更新，列表已刷新。"); }} />
     </div>
   );
 }

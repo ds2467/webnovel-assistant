@@ -12,6 +12,10 @@ import type {
   ContextPreview,
   KnowledgeCard,
   KnowledgeCardInput,
+  MarketplaceView,
+  PluginInstallResult,
+  PluginPackage,
+  PluginUninstallResult,
   PromptCard,
   PromptCardInput,
   SeriesInput,
@@ -212,6 +216,35 @@ export const libraryMethods = {
 
   deleteKnowledgeCard(this: ApiRuntime, cardId: string): Promise<void> {
     return this.request(`/api/v1/library/knowledge-cards/${encodeURIComponent(cardId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  },
+
+  // P3-28: local template / plugin marketplace (declarative packs only)
+  getMarketplace(this: ApiRuntime): Promise<MarketplaceView> {
+    return this.request("/api/v1/marketplace");
+  },
+
+  importMarketplacePlugin(this: ApiRuntime, payload: PluginPackage): Promise<MarketplaceView> {
+    return this.request("/api/v1/marketplace/plugins", {
+      method: "POST", body: JSON.stringify(payload),
+    }, true);
+  },
+
+  installMarketplacePack(this: ApiRuntime, packId: string): Promise<PluginInstallResult> {
+    return this.request(`/api/v1/marketplace/packs/${encodeURIComponent(packId)}/install`, {
+      method: "POST", body: "{}",
+    }, true);
+  },
+
+  uninstallMarketplacePack(this: ApiRuntime, packId: string): Promise<PluginUninstallResult> {
+    return this.request(`/api/v1/marketplace/packs/${encodeURIComponent(packId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
+    }, true);
+  },
+
+  deleteMarketplacePlugin(this: ApiRuntime, packId: string): Promise<MarketplaceView> {
+    return this.request(`/api/v1/marketplace/plugins/${encodeURIComponent(packId)}`, {
       method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
     }, true);
   },

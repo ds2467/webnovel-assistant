@@ -3780,6 +3780,35 @@
       },
       "module": "settings"
     },
+    "InstalledPackRecord": {
+      "fields": {
+        "cardIds": {
+          "annotation": "list",
+          "required": false
+        },
+        "installedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "packId": {
+          "annotation": "str",
+          "required": true
+        },
+        "promptIds": {
+          "annotation": "list",
+          "required": false
+        },
+        "version": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
     "JournalOperation": {
       "fields": {
         "afterContent": {
@@ -3892,6 +3921,105 @@
         }
       },
       "module": "studio"
+    },
+    "MarketPackView": {
+      "fields": {
+        "author": {
+          "annotation": "str",
+          "required": false
+        },
+        "builtin": {
+          "annotation": "bool",
+          "required": false
+        },
+        "cardCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "cardTitles": {
+          "annotation": "list",
+          "required": false
+        },
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "installed": {
+          "annotation": "bool",
+          "required": false
+        },
+        "installedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "kind": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "promptCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "promptTitles": {
+          "annotation": "list",
+          "required": false
+        },
+        "tags": {
+          "annotation": "list",
+          "required": false
+        },
+        "version": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "MarketplaceDocument": {
+      "fields": {
+        "installed": {
+          "annotation": "list",
+          "required": false
+        },
+        "packages": {
+          "annotation": "list",
+          "required": false
+        },
+        "schemaVersion": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "marketplace"
+    },
+    "MarketplaceView": {
+      "fields": {
+        "cardCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "installedCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "packs": {
+          "annotation": "list",
+          "required": false
+        },
+        "promptCount": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "marketplace"
     },
     "MaterialCreateRequest": {
       "fields": {
@@ -4460,6 +4588,123 @@
         }
       },
       "module": "project"
+    },
+    "PluginInstallResult": {
+      "fields": {
+        "cardsAdded": {
+          "annotation": "int",
+          "required": true
+        },
+        "installedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "packId": {
+          "annotation": "str",
+          "required": true
+        },
+        "promptsAdded": {
+          "annotation": "int",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "PluginKnowledgeItem": {
+      "fields": {
+        "content": {
+          "annotation": "str",
+          "required": true
+        },
+        "tag": {
+          "annotation": "str",
+          "required": false
+        },
+        "title": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "PluginPackage": {
+      "fields": {
+        "author": {
+          "annotation": "str",
+          "required": false
+        },
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "kind": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "knowledgeCards": {
+          "annotation": "list",
+          "required": false
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "prompts": {
+          "annotation": "list",
+          "required": false
+        },
+        "schemaVersion": {
+          "annotation": "int",
+          "required": false
+        },
+        "tags": {
+          "annotation": "list",
+          "required": false
+        },
+        "version": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "marketplace"
+    },
+    "PluginPromptItem": {
+      "fields": {
+        "category": {
+          "annotation": "str",
+          "required": false
+        },
+        "content": {
+          "annotation": "str",
+          "required": true
+        },
+        "title": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "PluginUninstallResult": {
+      "fields": {
+        "cardsRemoved": {
+          "annotation": "int",
+          "required": true
+        },
+        "packId": {
+          "annotation": "str",
+          "required": true
+        },
+        "promptsRemoved": {
+          "annotation": "int",
+          "required": true
+        }
+      },
+      "module": "marketplace"
     },
     "ProjectConfig": {
       "fields": {
@@ -6296,6 +6541,158 @@
         }
       },
       "module": "style"
+    },
+    "SubmissionCreateRequest": {
+      "fields": {
+        "channel": {
+          "annotation": "str",
+          "required": false
+        },
+        "materials": {
+          "annotation": "list",
+          "required": false
+        },
+        "notes": {
+          "annotation": "str",
+          "required": false
+        },
+        "platform": {
+          "annotation": "str",
+          "required": true
+        },
+        "responseAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "submittedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "target": {
+          "annotation": "str",
+          "required": false
+        },
+        "wordCount": {
+          "annotation": "int | None",
+          "required": false
+        }
+      },
+      "module": "submission"
+    },
+    "SubmissionDocument": {
+      "fields": {
+        "items": {
+          "annotation": "list",
+          "required": false
+        },
+        "schemaVersion": {
+          "annotation": "int",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "submission"
+    },
+    "SubmissionRecord": {
+      "fields": {
+        "channel": {
+          "annotation": "str",
+          "required": false
+        },
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "materials": {
+          "annotation": "list",
+          "required": false
+        },
+        "notes": {
+          "annotation": "str",
+          "required": false
+        },
+        "platform": {
+          "annotation": "str",
+          "required": true
+        },
+        "responseAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "submittedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "target": {
+          "annotation": "str",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "wordCount": {
+          "annotation": "int | None",
+          "required": false
+        }
+      },
+      "module": "submission"
+    },
+    "SubmissionUpdateRequest": {
+      "fields": {
+        "channel": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "materials": {
+          "annotation": "list[str] | None",
+          "required": false
+        },
+        "notes": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "platform": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "responseAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "status": {
+          "annotation": "Optional",
+          "required": false
+        },
+        "submittedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "target": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "wordCount": {
+          "annotation": "int | None",
+          "required": false
+        }
+      },
+      "module": "submission"
     },
     "SummaryCandidate": {
       "fields": {

@@ -40,6 +40,8 @@ from app.storage.trash import TrashStore
 from app.use_cases.execution import configure_default_idempotency_store
 from app.use_cases.foreshadows import ForeshadowService
 from app.use_cases.local_library import LocalLibraryService
+from app.use_cases.marketplace import MarketplaceService
+from app.use_cases.submissions import SubmissionService
 from app.use_cases.memo import MemoService
 from app.use_cases.outline_ai import OutlineAiService
 from app.use_cases.outlines import OutlineService
@@ -96,6 +98,8 @@ def create_app(
     )
     app.state.trash_service.bind_project_service(app.state.project_service)
     app.state.local_library_service = LocalLibraryService(LocalLibraryStore(app_data_dir))
+    app.state.marketplace_service = MarketplaceService(LocalLibraryStore(app_data_dir))
+    app.state.submission_service = SubmissionService()
     app.state.chapter_service = ChapterService(
         trash=app.state.trash_service, project_service=app.state.project_service
     )

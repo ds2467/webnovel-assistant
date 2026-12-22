@@ -303,3 +303,44 @@ def register_library_routes(app: FastAPI) -> None:
             context.project_id, result.series_id, len(result.entries_created),
         )
         return success(result)
+
+    # --- P3-28: local template / plugin marketplace ---
+
+    @app.get("/api/v1/marketplace")
+    def get_marketplace(request: Request):
+        require_startup_token(request)
+        return success(request.app.state.marketplace_service.list_view())
+
+    @app.post("/api/v1/marketplace/plugins", status_code=201)
+    def import_marketplace_plugin(payload: PluginPackage, request: Request):
+        require_write(request)
+        view = request.app.state.marketplace_service.import_package(payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=marketplace_import pack_id=%s version=%s",
+            payload.id, payload.version,
+        )
+        return success(view, 201)
+
+    @app.post("/api/v1/marketplace/packs/{pack_id}/install")
+    def install_marketplace_pack(pack_id: str, request: Request):
+        require_write(request)
+        result = request.app.state.marketplace_service.install(pack_id)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=marketplace_install pack_id=%s prompts=%d cards=%d",
+            pack_id, result.prompts_added, result.cards_added,
+        )
+        return success(result)
+
+    @app.delete("/api/v1/marketplace/packs/{pack_id}")
+    def uninstall_marketplace_pack(
+        pack_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        return success(request.app.state.marketplace_service.uninstall(pack_id, payload.confirmation))
+
+    @app.delete("/api/v1/marketplace/plugins/{pack_id}")
+    def delete_marketplace_plugin(
+        pack_id: str, payload: ConfirmationRequest, request: Request
+    ):
+        require_write(request)
+        return success(request.app.state.marketplace_service.delete_package(pack_id, payload.confirmation))
