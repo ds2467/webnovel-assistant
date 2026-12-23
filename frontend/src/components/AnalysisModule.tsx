@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
   BookAnalysisConvertTarget, BookAnalysisRecord, BookTemplate, ContextPreview, ModelConfigView, Project,
@@ -12,6 +12,8 @@ interface AnalysisModuleProps {
   project: Project | null;
   projectReadOnly?: boolean;
   onContinue?: () => void;
+  /** 账号菜单：显示在顶栏「拆书」标题右侧；单机模式不传。 */
+  accountMenu?: ReactNode;
 }
 
 const MAX_ANALYSIS_CHARS = 1_500_000;
@@ -60,7 +62,7 @@ export function reportToText(record: BookAnalysisRecord): string {
 }
 
 /** P1-4：AI 拆书。导入参考 TXT 作为 app 级只读分析对象，不登记进作品书架。 */
-export function AnalysisModule({ api, project, projectReadOnly = false, onContinue }: AnalysisModuleProps) {
+export function AnalysisModule({ api, project, projectReadOnly = false, onContinue, accountMenu }: AnalysisModuleProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [items, setItems] = useState<BookAnalysisRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -349,7 +351,7 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
 
   return (
     <div className="module-page">
-      <ModuleHeader title="拆书" project={project} onContinue={onContinue} />
+      <ModuleHeader title="拆书" project={project} onContinue={onContinue} accountMenu={accountMenu} />
       <div className="module-scroll">
         <div className="module-body">
           <div className="module-lead">

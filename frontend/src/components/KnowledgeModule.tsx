@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { KnowledgeCard, Project } from "../types";
 import { Icon } from "./Icon";
@@ -9,6 +9,8 @@ interface KnowledgeModuleProps {
   api: WorkbenchApi;
   project: Project | null;
   onContinue?: () => void;
+  /** 账号菜单：显示在顶栏「知识卡」标题右侧；单机模式不传。 */
+  accountMenu?: ReactNode;
 }
 
 interface CardDraft {
@@ -34,7 +36,7 @@ function formatCardDate(iso: string): string {
  * 网格卡片 + 弹窗编辑；数据由本地后端落盘到
  * %LOCALAPPDATA%/ShimoWritingWorkbench/library/knowledge-cards.json（重启后仍在）。
  */
-export function KnowledgeModule({ api, project, onContinue }: KnowledgeModuleProps) {
+export function KnowledgeModule({ api, project, onContinue, accountMenu }: KnowledgeModuleProps) {
   const [items, setItems] = useState<KnowledgeCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
@@ -121,7 +123,7 @@ export function KnowledgeModule({ api, project, onContinue }: KnowledgeModulePro
 
   return (
     <div className="module-page">
-      <ModuleHeader title="知识卡" project={project} onContinue={onContinue} />
+      <ModuleHeader title="知识卡" project={project} onContinue={onContinue} accountMenu={accountMenu} />
       <div className="module-scroll">
         <div className="module-body">
           <div className="module-lead">

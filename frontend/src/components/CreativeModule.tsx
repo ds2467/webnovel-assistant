@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type {
   ChapterMetadata, CreativeKind, CreativeStudioDraft, CreativeStudioDocument, Project, ProjectSummary,
@@ -28,6 +28,8 @@ interface CreativeModuleProps {
   onGoWorks?: () => void;
   /** 书名/简介被采用写入作品信息后通知 App 刷新书架与标题。 */
   onProjectUpdated?: (summary: ProjectSummary) => void;
+  /** 账号菜单：显示在顶栏模块标题右侧；单机模式不传。 */
+  accountMenu?: ReactNode;
 }
 
 type CreativeToolKey =
@@ -81,7 +83,7 @@ function studioMessageOf(caught: unknown, fallback: string): string {
  * 也可在未打开作品 / 独立灵感模式下仅依赖本地灵感草稿使用。
  */
 export function CreativeModule({
-  api, project, readOnly, onContinue, onProjectUpdated,
+  api, project, readOnly, onContinue, onProjectUpdated, accountMenu,
 }: CreativeModuleProps) {
   const [activeTool, setActiveTool] = useState<CreativeToolKey | null>(null);
   const [contextMode, setContextMode] = useState<"project" | "standalone">(
@@ -172,7 +174,7 @@ export function CreativeModule({
   if (activeTool === "outline-ai" && standalone) {
     return (
       <div className="module-page">
-        <ModuleHeader title="创意 · 细纲" project={project} onContinue={onContinue} />
+        <ModuleHeader title="创意 · 细纲" project={project} onContinue={onContinue} accountMenu={accountMenu} />
         <div className="module-scroll">
           <div className="module-body">
             <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -199,7 +201,7 @@ export function CreativeModule({
     const selectedChapter = chapters.find((item) => item.id === chapterId) ?? null;
     return (
       <div className="module-page">
-        <ModuleHeader title="创意 · 细纲" project={project} onContinue={onContinue} />
+        <ModuleHeader title="创意 · 细纲" project={project} onContinue={onContinue} accountMenu={accountMenu} />
         <div className="module-scroll">
           <div className="module-body">
             <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -239,7 +241,7 @@ export function CreativeModule({
   if (activeTool === "outline" && standalone) {
     return (
       <div className="module-page">
-        <ModuleHeader title="创意 · 大纲" project={project} onContinue={onContinue} />
+        <ModuleHeader title="创意 · 大纲" project={project} onContinue={onContinue} accountMenu={accountMenu} />
         <div className="module-scroll">
           <div className="module-body">
             <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -264,7 +266,7 @@ export function CreativeModule({
   if (activeTool === "bible" && standalone) {
     return (
       <div className="module-page">
-        <ModuleHeader title="创意 · 圣经" project={project} onContinue={onContinue} />
+        <ModuleHeader title="创意 · 圣经" project={project} onContinue={onContinue} accountMenu={accountMenu} />
         <div className="module-scroll">
           <div className="module-body">
             <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -291,7 +293,7 @@ export function CreativeModule({
     if (standalone) {
       return (
         <div className="module-page">
-          <ModuleHeader title={`创意 · ${isTitle ? "书名" : "简介"}`} project={project} onContinue={onContinue} />
+          <ModuleHeader title={`创意 · ${isTitle ? "书名" : "简介"}`} project={project} onContinue={onContinue} accountMenu={accountMenu} />
           <div className="module-scroll">
             <div className="module-body">
               <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -320,7 +322,7 @@ export function CreativeModule({
     if (project) {
       return (
         <div className="module-page">
-          <ModuleHeader title={`创意 · ${isTitle ? "书名" : "简介"}`} project={project} onContinue={onContinue} />
+          <ModuleHeader title={`创意 · ${isTitle ? "书名" : "简介"}`} project={project} onContinue={onContinue} accountMenu={accountMenu} />
           <div className="module-scroll">
             <div className="module-body">
               <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -352,7 +354,7 @@ export function CreativeModule({
   if (ideaPage && standalone) {
     return (
       <div className="module-page">
-        <ModuleHeader title={`创意 · ${ideaPage.title}`} project={project} onContinue={onContinue} />
+        <ModuleHeader title={`创意 · ${ideaPage.title}`} project={project} onContinue={onContinue} accountMenu={accountMenu} />
         <div className="module-scroll">
           <div className="module-body">
             <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -378,7 +380,7 @@ export function CreativeModule({
   if (project && !standalone && ideaPage) {
     return (
       <div className="module-page">
-        <ModuleHeader title={`创意 · ${ideaPage.title}`} project={project} onContinue={onContinue} />
+        <ModuleHeader title={`创意 · ${ideaPage.title}`} project={project} onContinue={onContinue} accountMenu={accountMenu} />
         <div className="module-scroll">
           <div className="module-body">
             <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
@@ -403,7 +405,7 @@ export function CreativeModule({
 
   return (
     <div className="module-page">
-      <ModuleHeader title="创意" project={project} onContinue={onContinue} />
+      <ModuleHeader title="创意" project={project} onContinue={onContinue} accountMenu={accountMenu} />
       <div className="module-scroll">
         <div className="module-body">
           <div className="module-lead">

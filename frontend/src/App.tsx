@@ -397,7 +397,7 @@ export default function App() {
   const inWorkbench = module === "works" && editing && !!project;
   return (
     <div className={`studio-layout ${inWorkbench ? "is-workbench" : ""}`}>
-      {!inWorkbench && <ModuleNav active={module} onChange={selectModule} accountMenu={accountMenu} />}
+      {!inWorkbench && <ModuleNav active={module} onChange={selectModule} />}
       <div className="studio-stage">
         {project && (
           <div className="studio-view" hidden={!(module === "works" && editing)}>
@@ -419,22 +419,25 @@ export default function App() {
             onProjectUpdated={applyProjectSummary}
             onTrashRestored={async (result) => {
               if (result.kind === "project") await refreshProjects(api);
-            }} />
+            }}
+            accountMenu={accountMenu} />
         )}
         {module === "ideas" && (
           <CreativeModule api={api} project={project} readOnly={session?.readOnly ?? false}
             onContinue={project ? continueEditing : undefined} onGoWorks={() => selectModule("works")}
-            onProjectUpdated={applyProjectSummary} />
+            onProjectUpdated={applyProjectSummary} accountMenu={accountMenu} />
         )}
         {module === "analysis" && (
           <AnalysisModule api={api} project={project} projectReadOnly={session?.readOnly ?? false}
-            onContinue={project ? continueEditing : undefined} />
+            onContinue={project ? continueEditing : undefined} accountMenu={accountMenu} />
         )}
         {module === "prompts" && (
-          <PromptModule api={api} project={project} onContinue={project ? continueEditing : undefined} />
+          <PromptModule api={api} project={project} onContinue={project ? continueEditing : undefined}
+            accountMenu={accountMenu} />
         )}
         {module === "cards" && (
-          <KnowledgeModule api={api} project={project} onContinue={project ? continueEditing : undefined} />
+          <KnowledgeModule api={api} project={project} onContinue={project ? continueEditing : undefined}
+            accountMenu={accountMenu} />
         )}
       </div>
     </div>

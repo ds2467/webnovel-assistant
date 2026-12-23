@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { ShellBridge } from "../shell";
 import type {
@@ -49,6 +49,8 @@ interface WorksModuleProps {
   onRefreshProjects?: () => void | Promise<void>;
   /** 单部作品元数据更新后同步书架（P2-19 加入/移出系列）。 */
   onProjectUpdated?: (summary: ProjectSummary) => void;
+  /** 账号菜单：显示在顶栏「作品」标题右侧；单机模式不传。 */
+  accountMenu?: ReactNode;
 }
 
 type ShelfDialog = { kind: "info" | "rename" | "meta" | "delete"; item: ProjectSummary };
@@ -62,7 +64,7 @@ export function WorksModule({
   shell, projects, project, busy, error,
   onOpenWork, onCreateWork, onImportTxt,
   onRenameWork, onUpdateMeta, onUpdateShelf, onDeleteWork, onFetchOverview,
-  onContinue, api, onTrashRestored, onRefreshProjects, onProjectUpdated,
+  onContinue, api, onTrashRestored, onRefreshProjects, onProjectUpdated, accountMenu,
 }: WorksModuleProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -237,7 +239,8 @@ export function WorksModule({
 
   return (
     <div className="module-page">
-      <ModuleHeader title="作品" project={project} onContinue={project ? onContinue : undefined} />
+      <ModuleHeader title="作品" project={project} onContinue={project ? onContinue : undefined}
+        accountMenu={accountMenu} />
       <div className="module-scroll">
         <div className="module-body">
           <div className="module-lead">

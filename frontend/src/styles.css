@@ -847,12 +847,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .auth-switch { @apply mt-5 flex items-center justify-center gap-1.5 text-xs text-muted; }
   .auth-link { @apply cursor-pointer bg-transparent p-0 text-xs text-accent underline-offset-4 hover:underline disabled:opacity-50; }
   .auth-footnote { @apply mt-5 text-center text-[11px] text-muted; }
-  .account-menu { @apply relative; }
-  .account-chip { @apply flex items-center gap-2 rounded-full border border-line bg-white/60 py-1 pl-1 pr-2.5 text-xs text-ink transition hover:border-accent; }
-  .account-avatar { @apply flex h-6 w-6 items-center justify-center rounded-full bg-ink text-[11px] text-paper; }
+  .account-menu { @apply relative shrink-0; }
+  .account-chip { @apply flex items-center gap-2 whitespace-nowrap rounded-full border border-line bg-white/60 py-1 pl-1 pr-2.5 text-xs text-ink transition hover:border-accent; }
+  .account-avatar { @apply flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink text-[11px] text-paper; }
   .account-name { @apply max-w-[112px] truncate; }
-  .account-role { @apply rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent; }
+  .account-role { @apply shrink-0 whitespace-nowrap rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent; }
   .account-popover { @apply absolute right-0 top-[calc(100%+6px)] z-50 w-44 rounded-lg border border-line bg-paper p-1.5 shadow-xl; }
+  /* 模块顶栏：账号菜单紧跟模块标题，下拉层向标题右侧展开，避免像左侧窄导航那样被裁切 */
+  .header-account { @apply ml-1 flex min-w-0 items-center; }
+  .header-account .account-popover { @apply left-0 right-auto; }
   .account-meta { @apply truncate px-2.5 py-1.5 text-[11px] text-muted; }
   .account-action { @apply block w-full rounded-md px-2.5 py-2 text-left text-xs text-ink no-underline transition hover:bg-ink/[0.05]; }
   .modal-backdrop { @apply fixed inset-0 z-[60] flex items-center justify-center bg-ink/45 p-6; }

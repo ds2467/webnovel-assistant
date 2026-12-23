@@ -56,6 +56,15 @@ async function openWorkMenu(user: ReturnType<typeof userEvent.setup>, name: stri
   return screen.getByRole("menu", { name: `${name} 作品管理` });
 }
 
+it("test_作品库_账号菜单显示在顶栏作品标题右侧", () => {
+  setup({ accountMenu: <button type="button">账号入口</button> });
+
+  const header = document.querySelector(".app-header") as HTMLElement;
+  const account = within(header).getByRole("button", { name: "账号入口" });
+  expect(account.closest(".header-account")).not.toBeNull();
+  expect(header).toHaveTextContent("作品");
+});
+
 it("test_作品库_空态提示并可新建作品进入写作台", async () => {
   const props = setup({ projects: [] });
   expect(screen.getByRole("heading", { name: "还没有作品" })).toBeInTheDocument();

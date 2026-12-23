@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { Project, PromptCard } from "../types";
 import { Icon } from "./Icon";
@@ -9,6 +9,8 @@ interface PromptModuleProps {
   api: WorkbenchApi;
   project: Project | null;
   onContinue?: () => void;
+  /** 账号菜单：显示在顶栏「提示词」标题右侧；单机模式不传。 */
+  accountMenu?: ReactNode;
 }
 
 interface PromptDraft {
@@ -33,7 +35,7 @@ function draftOf(item: PromptCard): PromptDraft {
  * %LOCALAPPDATA%/ShimoWritingWorkbench/library/prompts.json（重启后仍在，
  * 不依赖桌面 WebView 的浏览器存储）。
  */
-export function PromptModule({ api, project, onContinue }: PromptModuleProps) {
+export function PromptModule({ api, project, onContinue, accountMenu }: PromptModuleProps) {
   const [items, setItems] = useState<PromptCard[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState<PromptDraft>(EMPTY_DRAFT);
@@ -181,7 +183,7 @@ export function PromptModule({ api, project, onContinue }: PromptModuleProps) {
 
   return (
     <div className="module-page">
-      <ModuleHeader title="提示词" project={project} onContinue={onContinue} />
+      <ModuleHeader title="提示词" project={project} onContinue={onContinue} accountMenu={accountMenu} />
       <div className="module-scroll">
         <div className="module-body">
           <div className="module-lead">
