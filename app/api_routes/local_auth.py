@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
@@ -82,11 +84,15 @@ def _notify_stats(request: Request, record: dict | None) -> None:
 def _central_status(service) -> tuple[bool, bool, str, bool, str, str]:
     """Return (available, initialized, mode, supported, min_version, upgrade_msg)."""
 
-    try:
-        config = service.central_config()
-    except WorkbenchError:
-        return False, True, "invite", True, "", ""
-    supported, min_version, message = service.compatibility()
+    # Probe config and health/compatibility in parallel: one timeout instead of two.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        config_future = pool.submit(service.central_config)
+        compat_future = pool.submit(service.compatibility)
+        try:
+            config = config_future.result()
+        except WorkbenchError:
+            return False, True, "invite", True, "", ""
+        supported, min_version, message = compat_future.result()
     return (
         True,
         bool(config.get("initialized", True)),
@@ -191,6 +197,13 @@ def register_local_auth_routes(app: FastAPI) -> None:
         response = success({"loggedOut": True})
         response.delete_cookie(LOCAL_SESSION_COOKIE, path="/")
         return response
+
+    @app.post("/api/auth/admin-ticket")
+    def auth_admin_ticket(request: Request):
+        """Obtain a one-time ticket to open the central admin UI without re-login."""
+
+        require_write(request)
+        return success(_service(request).admin_ticket())
 
     @app.post("/api/auth/password")
     def auth_change_password(payload: ChangePasswordRequest, request: Request):

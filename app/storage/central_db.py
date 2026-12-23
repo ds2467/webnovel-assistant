@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+
+from app.storage.atomic import harden_private_file
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -123,6 +126,16 @@ CREATE TABLE IF NOT EXISTS model_usage (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS ai_generate_idempotency (
+  user_id TEXT NOT NULL REFERENCES users(id),
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  result_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, idempotency_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_idempotency_created ON ai_generate_idempotency(created_at);
 CREATE INDEX IF NOT EXISTS idx_login_audit_created ON login_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_model_usage_user_created ON model_usage(user_id, created_at);
@@ -137,6 +150,13 @@ class CentralDB:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            # The central DB carries password hashes and upstream API keys, so
+            # keep its dedicated data directory off-limits to other accounts.
+            try:
+                os.chmod(self.path.parent, 0o700)
+            except OSError:
+                pass
         self._lock = threading.RLock()
         self._initialize()
 
@@ -154,6 +174,7 @@ class CentralDB:
                 connection.execute("PRAGMA user_version = 3")
             finally:
                 connection.close()
+            harden_private_file(self.path)
 
     @contextmanager
     def read(self):

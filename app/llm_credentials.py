@@ -20,13 +20,13 @@ import json
 import logging
 import os
 import re
-import stat
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from app.models import BusinessRuleError, ConflictError
+from app.storage.atomic import harden_private_file
+from app.upstream_guard import validate_upstream_url
+from app.user_context import get_current_user_id
 
 logger = logging.getLogger("writing_workbench")
 
@@ -58,37 +58,51 @@ class ModelConfig:
         provider = (provider or "deepseek").strip().lower()
         if provider not in ALLOWED_PROVIDERS:
             raise BusinessRuleError("不支持的模型 provider")
-        base_url = (base_url or "").strip().rstrip("/")
+        base_url = validate_upstream_url(base_url)
         model = (model or "").strip()
-        if not base_url or not base_url.startswith(("https://", "http://127.0.0.1", "http://localhost")):
-            raise BusinessRuleError("接口地址必须为 HTTPS 或本机地址")
         if not model:
             raise BusinessRuleError("模型名不能为空")
         if len(model) > 120:
             raise BusinessRuleError("模型名过长")
-        parsed = urlsplit(base_url)
-        hostname = (parsed.hostname or "").lower()
-        if (
-            parsed.scheme not in ("https", "http")
-            or not hostname
-            or parsed.username is not None
-            or parsed.password is not None
-        ):
-            raise BusinessRuleError("接口地址必须为 HTTPS 或本机地址")
-        if parsed.scheme == "http" and hostname not in ("127.0.0.1", "localhost", "::1"):
-            raise BusinessRuleError("接口地址必须为 HTTPS 或本机地址")
         return ModelConfig(provider=provider, base_url=base_url, model=model)
 
 
 class CredentialStore:
     """Read/write the single LOCALAPPDATA credential file with no secret leakage."""
 
-    def __init__(self, path: Path | None = None):
-        self._path = path or default_credential_path()
+    def __init__(
+        self,
+        path: Path | None = None,
+        *,
+        base_dir: Path | None = None,
+        per_user: bool = False,
+    ):
+        self._explicit_path = Path(path) if path is not None else None
+        self._base_dir = (
+            Path(base_dir)
+            if base_dir is not None
+            else default_credential_path().parent
+        )
+        self._per_user = per_user
 
     @property
     def path(self) -> Path:
-        return self._path
+        return self._effective_path()
+
+    def _effective_path(self) -> Path:
+        """Resolve the credential file for the current request's account scope."""
+
+        if self._explicit_path is not None:
+            return self._explicit_path
+        if self._per_user:
+            user_id = (get_current_user_id() or "").strip()
+            safe_id = (
+                user_id
+                if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", user_id)
+                else "_none"
+            )
+            return self._base_dir / "users" / safe_id / CREDENTIAL_FILE_NAME
+        return self._base_dir / CREDENTIAL_FILE_NAME
 
     def has_key(self) -> bool:
         return bool(self._read_raw().get("apiKey"))
@@ -284,43 +298,34 @@ class CredentialStore:
         })
 
     def clear(self) -> None:
-        if self._path.exists():
-            self._path.unlink()
+        path = self._effective_path()
+        if path.exists():
+            path.unlink()
 
     def _read_raw(self) -> dict:
-        if not self._path.exists():
+        path = self._effective_path()
+        if not path.exists():
             return {}
         try:
-            data = json.loads(self._path.read_text("utf-8"))
+            data = json.loads(path.read_text("utf-8"))
         except (OSError, UnicodeError, ValueError) as exc:
             raise ConflictError("模型配置损坏，请在设置中重新保存") from exc
         return data if isinstance(data, dict) else {}
 
     def _write_raw(self, raw: dict) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
+        path = self._effective_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
         content = json.dumps(raw, ensure_ascii=False, indent=2) + "\n"
         # Write to a sibling temp file then replace, so a crash never leaves a
         # half-written credential that could be read as valid JSON.
-        tmp = self._path.with_suffix(self._path.suffix + ".tmp")
+        tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(content, "utf-8")
-        os.replace(tmp, self._path)
-        self._harden(self._path)
+        self._harden(tmp)
+        os.replace(tmp, path)
+        self._harden(path)
 
     @staticmethod
     def _harden(path: Path) -> None:
         """Best-effort restrict the file to the current user."""
 
-        try:
-            os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-        except OSError:
-            pass
-        if os.name == "nt":
-            try:
-                subprocess.run(
-                    ["icacls", str(path), "/inheritance:r", "/grant:r", f"{os.environ.get('USERNAME', '*SID')}:(F)"],
-                    check=False, capture_output=True, timeout=10,
-                )
-            except (OSError, subprocess.SubprocessError):
-                # Non-admin or policy-blocked: the file is still outside the
-                # library and excluded from git/backup/export.
-                pass
+        harden_private_file(path)

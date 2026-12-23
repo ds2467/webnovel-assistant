@@ -148,8 +148,8 @@ def test_central_admin_user_lifecycle_and_permissions(tmp_path: Path) -> None:
             "/api/central/auth/login",
             json={"username": "writer", "password": "new-pass-123"},
         )
-        assert disabled_login.status_code == 403
-        assert disabled_login.json()["code"] == "AUTH_ACCOUNT_DISABLED"
+        assert disabled_login.status_code == 401
+        assert disabled_login.json()["code"] == "AUTH_INVALID_CREDENTIALS"
 
         # 管理员重置密码：生成临时密码、强制改密并清空会话
         reset = client.post(

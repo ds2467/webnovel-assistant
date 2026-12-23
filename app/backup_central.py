@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+
+from app.storage.atomic import harden_private_file
 
 DB_FILE_NAME = "central.db"
 BACKUP_PREFIX = "central-"
@@ -29,6 +32,12 @@ def backup_central_db(
         raise FileNotFoundError(f"未找到中心数据库：{source}")
     target_dir = Path(out_dir) if out_dir is not None else Path(data_dir) / "backups"
     target_dir.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        # Backups contain upstream API keys; keep the folder private as well.
+        try:
+            os.chmod(target_dir, 0o700)
+        except OSError:
+            pass
     target = target_dir / f"{BACKUP_PREFIX}{_timestamp()}{BACKUP_SUFFIX}"
     counter = 1
     while target.exists():
@@ -42,9 +51,18 @@ def backup_central_db(
         check = dst.execute("PRAGMA integrity_check").fetchone()
         if not check or str(check[0]).lower() != "ok":
             raise RuntimeError("备份文件完整性检查失败")
-    finally:
+    except Exception:
         dst.close()
         src.close()
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    else:
+        dst.close()
+        src.close()
+        harden_private_file(target)
 
     if keep > 0:
         backups = sorted(
@@ -87,10 +105,30 @@ def restore_central_db(
     kept: Path | None = None
     if source.exists():
         kept = source.with_name(f"{DB_FILE_NAME}.before-restore-{_timestamp()}")
+        # Let SQLite recover any hot journal first so the kept copy is sane.
+        try:
+            recovery = sqlite3.connect(str(source), timeout=10)
+            try:
+                recovery.execute("SELECT 1").fetchone()
+            finally:
+                recovery.close()
+        except sqlite3.Error:
+            pass
         shutil.copy2(source, kept)
+        harden_private_file(kept)
+    # A stale rollback journal / WAL from the old database must never be
+    # replayed against the restored file.
+    for suffix in ("-journal", "-wal", "-shm"):
+        sidecar = source.with_name(source.name + suffix)
+        try:
+            sidecar.unlink(missing_ok=True)
+        except OSError:
+            pass
     tmp = source.with_name(f"{DB_FILE_NAME}.restoring")
     shutil.copy2(backup, tmp)
+    harden_private_file(tmp)
     tmp.replace(source)
+    harden_private_file(source)
     return kept or source
 
 

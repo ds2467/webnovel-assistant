@@ -2,6 +2,8 @@
 
 import os
 from pathlib import Path
+import stat
+import subprocess
 import tempfile
 from typing import Callable
 from uuid import uuid4
@@ -118,11 +120,34 @@ def _fsync_directory(directory: Path) -> None:
             raise
 
 
-def atomic_write_text(path: Path, content: str, error_message: str) -> None:
+def harden_private_file(path: Path) -> None:
+    """Best-effort restrict a secret-bearing file to the current OS user."""
+
+    try:
+        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    except OSError:
+        pass
+    if os.name == "nt":
+        try:
+            subprocess.run(
+                [
+                    "icacls", str(path), "/inheritance:r", "/grant:r",
+                    f"{os.environ.get('USERNAME', '*SID')}:(F)",
+                ],
+                check=False, capture_output=True, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def atomic_write_text(
+    path: Path, content: str, error_message: str, *, private: bool = False
+) -> None:
     """Write UTF-8 text via a unique sibling temp file and atomic replace.
 
     Unique temp names keep two concurrent writers from clobbering each other's
-    staging file; failed attempts clean up after themselves.
+    staging file; failed attempts clean up after themselves. ``private=True``
+    restricts permissions on both the staged temp file and the final file.
     """
 
     temp: Path | None = None
@@ -130,8 +155,12 @@ def atomic_write_text(path: Path, content: str, error_message: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
         temp.write_text(content, "utf-8")
+        if private:
+            harden_private_file(temp)
         os.replace(temp, path)
         temp = None
+        if private:
+            harden_private_file(path)
     except OSError as exc:
         raise ConflictError(error_message) from exc
     finally:

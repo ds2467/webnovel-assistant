@@ -94,8 +94,8 @@ def test_main_applies_client_launch_args_before_building_the_app(monkeypatch):
     assert captured["app_mode"] == "client"
     assert captured["env_url"] == "http://127.0.0.1:8000"
     assert events == [
-        "ensure-central",
         "acquire",
+        "ensure-central",
         "server.start",
         "bridge.attach",
         "webview.start",

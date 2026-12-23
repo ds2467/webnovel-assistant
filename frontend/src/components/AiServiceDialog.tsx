@@ -54,13 +54,19 @@ export function AiServiceDialog({ api, onClose }: AiServiceDialogProps) {
   const [data, setData] = useState<ModelMineView | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
+  const [selectedChannelId, setSelectedChannelId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await api.getAiService());
+      const [mine, selection] = await Promise.all([
+        api.getAiService(),
+        api.getAiServiceChannel?.() ?? Promise.resolve({ channelId: "" }),
+      ]);
+      setData(mine);
+      setSelectedChannelId(selection?.channelId || "");
       setError("");
     } catch (caught) {
       setError(messageOf(caught, "读取 AI 服务信息失败。"));
@@ -72,6 +78,25 @@ export function AiServiceDialog({ api, onClose }: AiServiceDialogProps) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const selectChannel = async (channelId: string, name: string) => {
+    setBusyId(channelId);
+    setError("");
+    setNotice("");
+    try {
+      const next = await api.setAiServiceChannel(channelId);
+      setSelectedChannelId(next?.channelId || "");
+      setNotice(
+        channelId
+          ? `已将「${name}」设为默认 AI 通道。`
+          : "已恢复自动选择默认 AI 通道（最早开通的可用通道）。",
+      );
+    } catch (caught) {
+      setError(messageOf(caught, "设置默认通道失败。"));
+    } finally {
+      setBusyId("");
+    }
+  };
 
   const requestChannel = async (channel: UserModelChannelView) => {
     setBusyId(channel.channelId);
@@ -181,6 +206,22 @@ export function AiServiceDialog({ api, onClose }: AiServiceDialogProps) {
                           && channel.remainingQuota <= 0 && (
                           <p className="form-error" role="status">本月额度不足，请联系管理员调整额度。</p>
                         )}
+                        <div className="s1-actions">
+                          <button type="button"
+                            className={selectedChannelId === channel.channelId
+                              ? "primary-button" : "secondary-button"}
+                            disabled={busyId === channel.channelId}
+                            onClick={() => void selectChannel(
+                              selectedChannelId === channel.channelId ? "" : channel.channelId,
+                              channel.channelName,
+                            )}>
+                            {busyId === channel.channelId
+                              ? "保存中…"
+                              : selectedChannelId === channel.channelId
+                                ? "当前默认 · 点击恢复自动"
+                                : "设为默认通道"}
+                          </button>
+                        </div>
                       </>
                     )}
 
@@ -214,6 +255,7 @@ export function AiServiceDialog({ api, onClose }: AiServiceDialogProps) {
             </div>
 
             <p className="s1-hint">
+              可指定默认通道；未指定时按最早开通的可用通道执行，管理员修改其他通道不会改变默认扣费通道。
               额度不足或未开通时，AI 生成会被拦截并提示联系管理员；已有授权在管理员停用通道或账号后立即失效。
             </p>
           </>

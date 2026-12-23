@@ -5,15 +5,20 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+import uuid
 from typing import Any
 
 from app.models import WorkbenchError
+
+DEFAULT_TIMEOUT = 3.0
+STATUS_TIMEOUT = 1.5
+REVALIDATE_TIMEOUT = 1.5
 
 
 class CentralClient:
     """Call the central service using the shared JSON API envelope."""
 
-    def __init__(self, base_url: str, timeout: float = 10.0):
+    def __init__(self, base_url: str, timeout: float = DEFAULT_TIMEOUT):
         self.base_url = (base_url or "").strip().rstrip("/")
         self.timeout = timeout
 
@@ -25,6 +30,7 @@ class CentralClient:
         token: str | None = None,
         csrf: str | None = None,
         timeout: float | None = None,
+        extra_headers: dict | None = None,
     ) -> Any:
         if not self.base_url:
             raise WorkbenchError(
@@ -40,9 +46,12 @@ class CentralClient:
             headers["Authorization"] = f"Bearer {token}"
         if csrf:
             headers["X-CSRF-Token"] = csrf
+        if extra_headers:
+            headers.update(extra_headers)
         try:
             request = urllib.request.Request(url, data=data, headers=headers, method=method)
-            with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
+            effective_timeout = self.timeout if timeout is None else timeout
+            with urllib.request.urlopen(request, timeout=effective_timeout) as response:
                 raw = response.read().decode("utf-8")
         except urllib.error.HTTPError as error:
             raw = error.read().decode("utf-8", errors="replace")
@@ -73,11 +82,15 @@ class CentralClient:
             )
         return body.get("data")
 
-    def health(self) -> dict:
-        return self._request("GET", "/api/central/health") or {}
+    def health(self, timeout: float | None = None) -> dict:
+        return self._request(
+            "GET", "/api/central/health", timeout=timeout or STATUS_TIMEOUT
+        ) or {}
 
-    def config(self) -> dict:
-        return self._request("GET", "/api/central/auth/config") or {}
+    def config(self, timeout: float | None = None) -> dict:
+        return self._request(
+            "GET", "/api/central/auth/config", timeout=timeout or STATUS_TIMEOUT
+        ) or {}
 
     def setup(self, payload: dict) -> dict:
         return self._request("POST", "/api/central/auth/setup", payload) or {}
@@ -91,8 +104,18 @@ class CentralClient:
     def logout(self, token: str, csrf: str) -> None:
         self._request("POST", "/api/central/auth/logout", {}, token=token, csrf=csrf)
 
-    def me(self, token: str) -> dict:
-        return self._request("GET", "/api/central/auth/me", token=token) or {}
+    def me(self, token: str, timeout: float | None = None) -> dict:
+        return self._request(
+            "GET", "/api/central/auth/me", token=token, timeout=timeout or REVALIDATE_TIMEOUT
+        ) or {}
+
+    def admin_ticket(self, token: str, csrf: str) -> dict:
+        return (
+            self._request(
+                "POST", "/api/central/auth/admin-ticket", {}, token=token, csrf=csrf
+            )
+            or {}
+        )
 
     def change_password(
         self, token: str, csrf: str, payload: dict
@@ -128,8 +151,14 @@ class CentralClient:
         )
 
     def ai_generate(
-        self, token: str, csrf: str, payload: dict, timeout: float = 90.0
+        self,
+        token: str,
+        csrf: str,
+        payload: dict,
+        timeout: float = 90.0,
+        idempotency_key: str | None = None,
     ) -> dict:
+        key = (idempotency_key or "").strip() or uuid.uuid4().hex
         return (
             self._request(
                 "POST",
@@ -138,6 +167,7 @@ class CentralClient:
                 token=token,
                 csrf=csrf,
                 timeout=timeout,
+                extra_headers={"Idempotency-Key": key},
             )
             or {}
         )

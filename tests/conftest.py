@@ -14,9 +14,9 @@ CSRF_TOKEN = "test-csrf-token"
 def _isolate_idempotency_store(tmp_path: Path):
     """Keep durable idempotency results out of the real app data directory.
 
-    Importing ``app.bootstrap`` builds the module-level ``app`` against the
-    default LOCALAPPDATA path; every test gets a throwaway store instead unless
-    ``client`` explicitly mounts one under ``tmp_path / "app-data"``.
+    Keeps durable idempotency results out of the real app data directory;
+    every test gets a throwaway store unless ``client`` explicitly mounts one
+    under ``tmp_path / "app-data"``.
     """
 
     from app.storage.idempotency import IdempotencyStore

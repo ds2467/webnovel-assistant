@@ -6,9 +6,10 @@ import type { CentralUserView } from "../types/auth";
 vi.mock("../api/auth", () => ({
   changeAccountPassword: vi.fn(),
   logoutAccount: vi.fn(),
+  getAdminTicket: vi.fn(),
 }));
 
-import { changeAccountPassword } from "../api/auth";
+import { changeAccountPassword, getAdminTicket } from "../api/auth";
 import { AccountMenu, ForcedPasswordScreen } from "./AccountMenu";
 
 const bootstrap = { startupToken: "startup", csrfToken: "csrf" };
@@ -56,6 +57,34 @@ it("test_账号菜单_打开改密弹窗并提交新密码", async () => {
     newPassword: "new-pass-1",
   });
   expect(onUpdated).toHaveBeenCalledWith(updated);
+});
+
+it("test_账号菜单_管理员进入后台使用一次性票据免二次登录", async () => {
+  const opened = { href: "" };
+  const fakeTab = { opener: {} as unknown, location: { href: "" } };
+  Object.defineProperty(fakeTab.location, "href", {
+    set(value: string) { opened.href = value; },
+    get() { return opened.href; },
+  });
+  const openSpy = vi.spyOn(window, "open").mockReturnValue(fakeTab as unknown as Window);
+  vi.mocked(getAdminTicket).mockResolvedValue({ ticket: "one-time-ticket", expiresIn: 120 });
+
+  render(
+    <AccountMenu
+      bootstrap={bootstrap}
+      user={user}
+      centralUrl="http://127.0.0.1:8000/"
+      onUpdated={() => {}}
+      onLogout={() => {}}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: /石三/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "管理后台" }));
+
+  expect(getAdminTicket).toHaveBeenCalledWith(bootstrap);
+  expect(opened.href).toBe("http://127.0.0.1:8000/admin?ticket=one-time-ticket");
+  expect(fakeTab.opener).toBeNull();
+  openSpy.mockRestore();
 });
 
 it("test_强制改密页_提交后回调更新用户并可退出", async () => {

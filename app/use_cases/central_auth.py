@@ -48,6 +48,7 @@ from app.storage.central_db import CentralDB
 from app.timeutil import month_start_utc, parse_filter_time_utc, today_start_utc
 
 SESSION_TTL = timedelta(days=7)
+ADMIN_TICKET_TTL_SECONDS = 120
 LOGIN_FAILURE_LIMIT = 5
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
 CLIENT_STATS_STALE_SECONDS = 24 * 3600
@@ -146,7 +147,15 @@ class CentralAuthService:
     def __init__(self, db: CentralDB):
         self._db = db
         self._failure_lock = threading.Lock()
+        # Keyed by (username.lower(), ip) and ip alone so either dimension can
+        # independently lock out repeated failures (see design §10).
         self._failures: dict[tuple[str, str], list[float]] = {}
+        self._ip_failures: dict[str, list[float]] = {}
+        self._registration_failures: dict[str, list[float]] = {}
+        self._setup_failures: dict[str, list[float]] = {}
+        self._ticket_lock = threading.Lock()
+        # One-time admin SSO tickets issued to an already-authenticated client.
+        self._admin_tickets: dict[str, tuple[str, float]] = {}
 
     # --- configuration / setup -------------------------------------------
 
@@ -171,7 +180,12 @@ class CentralAuthService:
             registration_mode=self.get_registration_mode(),
         )
 
-    def setup(self, payload: CentralSetupRequest, user_agent: str = "") -> CentralSessionView:
+    def setup(
+        self,
+        payload: CentralSetupRequest,
+        user_agent: str = "",
+        ip: str = "",
+    ) -> CentralSessionView:
         username = _validate_username(payload.username)
         display_name = _validate_display_name(payload.display_name)
         password = _validate_password(payload.password)
@@ -188,7 +202,7 @@ class CentralAuthService:
                 (user_id, username, display_name, hash_password(password), _iso(now)),
             )
             token, csrf, expires = self._insert_session(conn, user_id, user_agent)
-            self._audit(conn, username, user_id, True, "setup", "")
+            self._audit(conn, username, user_id, True, "setup", ip)
             return self._session_view(conn, user_id, token, csrf, expires)
 
     # --- login / register ------------------------------------------------
@@ -201,7 +215,7 @@ class CentralAuthService:
     ) -> CentralSessionView:
         username = payload.username.strip()
         key = (username.lower(), ip or "")
-        self._check_rate_limit(key)
+        self._check_rate_limit(key, ip)
         with self._db.read() as conn:
             row = conn.execute(
                 "SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username,)
@@ -209,13 +223,15 @@ class CentralAuthService:
         if row is None or not verify_password(payload.password, row["password_hash"]):
             with self._db.write() as conn:
                 self._audit(conn, username, row["id"] if row else None, False, "bad_credentials", ip)
-            self._record_failure(key)
+            self._record_failure(key, ip)
             raise WorkbenchError("AUTH_INVALID_CREDENTIALS", "用户名或密码错误", 401)
         if row["status"] != "active":
+            # Record the real reason for admin audit, but return the same
+            # external error as bad credentials to prevent account enumeration.
             with self._db.write() as conn:
                 self._audit(conn, username, row["id"], False, "disabled", ip)
-            self._record_failure(key)
-            raise WorkbenchError("AUTH_ACCOUNT_DISABLED", "账号已被停用，请联系管理员", 403)
+            self._record_failure(key, ip)
+            raise WorkbenchError("AUTH_INVALID_CREDENTIALS", "用户名或密码错误", 401)
         now = _utc_now()
         with self._db.write() as conn:
             conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_iso(now),))
@@ -229,6 +245,21 @@ class CentralAuthService:
         return session
 
     def register(
+        self,
+        payload: CentralRegisterRequest,
+        ip: str = "",
+        user_agent: str = "",
+    ) -> CentralSessionView:
+        self.check_registration_rate_limit(ip)
+        try:
+            session = self._register(payload, ip=ip, user_agent=user_agent)
+        except WorkbenchError:
+            self._record_registration_failure(ip)
+            raise
+        self._clear_registration_failures(ip)
+        return session
+
+    def _register(
         self,
         payload: CentralRegisterRequest,
         ip: str = "",
@@ -312,6 +343,51 @@ class CentralAuthService:
             "expires_at": _parse(row["expires_at"]),
         }
         return user, session
+
+    def create_admin_ticket(self, token: str) -> str:
+        """Issue a short-lived, single-use ticket for an authenticated admin.
+
+        The client desktop holds a central session for API calls but does not
+        share it with the browser. Exchanging this ticket creates a dedicated
+        admin session so opening "管理后台" does not require a second login.
+        """
+
+        user, _ = self.authenticate(token)
+        self.verify_admin(user)
+        ticket = secrets.token_urlsafe(32)
+        now = time.monotonic()
+        with self._ticket_lock:
+            self._admin_tickets = {
+                key: value
+                for key, value in self._admin_tickets.items()
+                if value[1] > now
+            }
+            self._admin_tickets[ticket] = (user.id, now + ADMIN_TICKET_TTL_SECONDS)
+        return ticket
+
+    def exchange_admin_ticket(
+        self, ticket: str, ip: str = "", user_agent: str = ""
+    ) -> CentralSessionView:
+        now = time.monotonic()
+        with self._ticket_lock:
+            entry = self._admin_tickets.pop((ticket or "").strip(), None)
+        if entry is None or entry[1] <= now:
+            raise AuthenticationError("后台快捷登录票据无效或已过期，请重新登录")
+        user_id, _ = entry
+        with self._db.write() as conn:
+            row = conn.execute(
+                "SELECT status, role FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            if row is None or row["status"] != "active" or row["role"] != "admin":
+                raise AuthenticationError("管理员账号不可用，请重新登录")
+            token, csrf, expires = self._insert_session(conn, user_id, user_agent)
+            self._audit(conn, self._username_of(conn, user_id), user_id, True, "admin_ticket", ip)
+            return self._session_view(conn, user_id, token, csrf, expires)
+
+    @staticmethod
+    def _username_of(conn, user_id: str) -> str:
+        row = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+        return str(row["username"]) if row else ""
 
     def logout(self, token_hash: str) -> None:
         with self._db.write() as conn:
@@ -860,27 +936,90 @@ class CentralAuthService:
             (username, user_id, 1 if ok else 0, reason, ip, _iso(_utc_now())),
         )
 
-    def _check_rate_limit(self, key: tuple[str, str]) -> None:
-        cutoff = time.monotonic() - LOGIN_FAILURE_WINDOW_SECONDS
-        with self._failure_lock:
-            attempts = [item for item in self._failures.get(key, []) if item > cutoff]
-            if attempts:
-                self._failures[key] = attempts
-            else:
-                self._failures.pop(key, None)
-            if len(attempts) >= LOGIN_FAILURE_LIMIT:
-                raise WorkbenchError("AUTH_RATE_LIMITED", "登录尝试过于频繁，请稍后再试", 429)
+    @staticmethod
+    def _prune(
+        store: dict, key, cutoff: float
+    ) -> list[float]:
+        attempts = [item for item in store.get(key, []) if item > cutoff]
+        if attempts:
+            store[key] = attempts
+        else:
+            store.pop(key, None)
+        return attempts
 
-    def _record_failure(self, key: tuple[str, str]) -> None:
+    def _check_window(
+        self,
+        store: dict,
+        key,
+        limit: int,
+        message: str,
+        code: str = "AUTH_RATE_LIMITED",
+    ) -> None:
         cutoff = time.monotonic() - LOGIN_FAILURE_WINDOW_SECONDS
         with self._failure_lock:
-            attempts = [item for item in self._failures.get(key, []) if item > cutoff]
+            attempts = self._prune(store, key, cutoff)
+            if len(attempts) >= limit:
+                raise WorkbenchError(code, message, 429)
+
+    def _record_window(self, store: dict, key) -> None:
+        cutoff = time.monotonic() - LOGIN_FAILURE_WINDOW_SECONDS
+        with self._failure_lock:
+            attempts = self._prune(store, key, cutoff)
             attempts.append(time.monotonic())
-            self._failures[key] = attempts
+            store[key] = attempts
+
+    def _check_rate_limit(self, key: tuple[str, str], ip: str = "") -> None:
+        self._check_window(
+            self._failures, key, LOGIN_FAILURE_LIMIT, "登录尝试过于频繁，请稍后再试"
+        )
+        if ip:
+            self._check_window(
+                self._ip_failures, ip, LOGIN_FAILURE_LIMIT, "登录尝试过于频繁，请稍后再试"
+            )
+
+    def _record_failure(self, key: tuple[str, str], ip: str = "") -> None:
+        self._record_window(self._failures, key)
+        if ip:
+            self._record_window(self._ip_failures, ip)
 
     def _clear_failures(self, key: tuple[str, str]) -> None:
         with self._failure_lock:
             self._failures.pop(key, None)
+
+    # Registration / invitation-code verification is rate limited per IP as well.
+    def check_registration_rate_limit(self, ip: str) -> None:
+        if ip:
+            self._check_window(
+                self._registration_failures,
+                ip,
+                LOGIN_FAILURE_LIMIT,
+                "注册或邀请码校验过于频繁，请稍后再试",
+                code="AUTH_REGISTRATION_RATE_LIMITED",
+            )
+
+    def _record_registration_failure(self, ip: str) -> None:
+        if ip:
+            self._record_window(self._registration_failures, ip)
+
+    def _clear_registration_failures(self, ip: str) -> None:
+        if ip:
+            with self._failure_lock:
+                self._registration_failures.pop(ip, None)
+
+    # Initial admin setup is a one-time public endpoint: cap probing per IP.
+    def check_setup_rate_limit(self, ip: str) -> None:
+        if ip:
+            self._check_window(
+                self._setup_failures,
+                ip,
+                LOGIN_FAILURE_LIMIT,
+                "初始化尝试过于频繁，请稍后再试",
+                code="AUTH_SETUP_RATE_LIMITED",
+            )
+
+    def record_setup_failure(self, ip: str) -> None:
+        if ip:
+            self._record_window(self._setup_failures, ip)
 
     def verify_admin(self, user: CentralUserView) -> None:
         if user.role != "admin":

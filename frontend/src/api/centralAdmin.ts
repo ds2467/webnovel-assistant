@@ -101,6 +101,18 @@ export function loginCentralAdmin(
   );
 }
 
+export function exchangeAdminTicket(
+  ticket: string,
+  fetcher?: Fetcher,
+): Promise<AdminSessionView> {
+  return request<AdminSessionView>(
+    "/api/central/auth/admin-ticket/exchange",
+    { method: "POST", body: JSON.stringify({ ticket }) },
+    "",
+    fetcher,
+  );
+}
+
 export function logoutCentralAdmin(csrfToken: string, fetcher?: Fetcher): Promise<{ loggedOut: boolean }> {
   return request<{ loggedOut: boolean }>(
     "/api/central/auth/logout",

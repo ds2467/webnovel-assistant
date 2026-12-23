@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 from app.llm_credentials import CredentialStore, ModelConfig
+from app.upstream_guard import validate_upstream_url
 from app.models import (
     AIBudgetExceededError,
     BusinessRuleError,
@@ -132,10 +133,19 @@ def estimate_cost_cny(prompt_tokens: int, completion_tokens: int) -> float:
     )
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never forward Authorization headers to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _default_transport(url: str, headers: dict, body: bytes, timeout: int) -> tuple[int, str]:
+    validate_upstream_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode("utf-8", "replace")
@@ -280,7 +290,7 @@ class ModelGateway:
 
     def _generate(self, request: LLMRequest, config: ModelConfig, api_key: str) -> LLMResponse:
         self._enforce_budget(request)
-        url = f"{config.base_url}/chat/completions"
+        url = f"{validate_upstream_url(config.base_url)}/chat/completions"
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",

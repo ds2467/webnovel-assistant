@@ -50,6 +50,17 @@ export const aiMethods = {
     }, true);
   },
 
+  getAiServiceChannel(this: ApiRuntime): Promise<{ channelId: string }> {
+    return this.request("/api/v1/ai/service/channel");
+  },
+
+  setAiServiceChannel(this: ApiRuntime, channelId: string): Promise<{ channelId: string }> {
+    return this.request("/api/v1/ai/service/channel", {
+      method: "PUT", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ channelId }),
+    }, true);
+  },
+
   saveModelConfig(this: ApiRuntime, payload: ModelConfigInput): Promise<ModelConfigView> {
     return this.request("/api/v1/model/config", {
       method: "PUT", headers: { "Idempotency-Key": crypto.randomUUID() },

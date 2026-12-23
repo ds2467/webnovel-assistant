@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 
 from app.llm_gateway import (
@@ -32,7 +34,7 @@ class CentralGatewayClient:
                 "keyConfigured": True,
                 "keyLabel": "中心共享通道（暂不可用）",
                 "profiles": [],
-                "activeProfileId": "",
+                "activeProfileId": self._sessions.preferred_channel_id(),
                 "central": None,
             }
         channels = mine.get("channels")
@@ -72,9 +74,18 @@ class CentralGatewayClient:
             "keyConfigured": True,
             "keyLabel": label,
             "profiles": [],
-            "activeProfileId": "",
+            "activeProfileId": self._sessions.preferred_channel_id(),
             "central": central,
         }
+
+    @staticmethod
+    def _idempotency_key(payload: dict) -> str:
+        """Stable per-request key so network-timeout retries never bill twice."""
+
+        fingerprint = json.dumps(
+            payload, sort_keys=True, ensure_ascii=False
+        ).encode("utf-8")
+        return "client-" + hashlib.sha256(fingerprint).hexdigest()[:32]
 
     def generate(self, request: LLMRequest) -> LLMResponse:
         payload = {
@@ -86,8 +97,13 @@ class CentralGatewayClient:
             "maxTokens": request.max_tokens,
             "operation": str(request.call.operation) if request.call is not None else "",
         }
+        preferred = self._sessions.preferred_channel_id()
+        if preferred:
+            payload["channelId"] = preferred
         try:
-            data = self._sessions.ai_generate(payload)
+            data = self._sessions.ai_generate(
+                payload, idempotency_key=self._idempotency_key(payload)
+            )
         except WorkbenchError as exc:
             if exc.code.startswith("E_LLM_"):
                 raise LLMUnavailableError(exc.code, str(exc)) from exc

@@ -23,3 +23,16 @@ frontend/.tmp-vitest/
 .tmp-bench/
 frontend/.accept-auth.json
 _fe.txt
+
+# 敏感数据：密钥、中心数据库、会话与统计队列，绝不随公开仓库提交
+*.db
+*.db.before-restore-*
+*.db-shm
+*.db-wal
+*.db-journal
+*.db.restoring
+llm-config.json
+client_sessions.json
+client_stats_queue.json
+client_profile.json
+central.log

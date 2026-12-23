@@ -153,6 +153,14 @@ class AiGenerateRequest(ContractModel):
     operation: str = Field(default="", max_length=50)
 
 
+class AiChannelSelectRequest(ContractModel):
+    channel_id: str = Field(default="", max_length=64)
+
+
+class AiChannelSelectView(ContractModel):
+    channel_id: str
+
+
 class AiGenerateResult(ContractModel):
     text: str
     model: str
@@ -240,6 +248,8 @@ __all__ = [
     "AiChatMessage",
     "AiGenerateRequest",
     "AiGenerateResult",
+    "AiChannelSelectRequest",
+    "AiChannelSelectView",
     "AdminUsageSummary",
     "AdminUsageBucket",
     "AdminUsageRecordView",

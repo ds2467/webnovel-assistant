@@ -154,6 +154,12 @@ def register_writing_routes(app: FastAPI) -> None:
 
     # --- 2.0 A13/A14/A15: model gateway, context preview, candidate drafts ---
 
+    def _reject_client_model_config(request: Request) -> None:
+        if getattr(request.app.state, "app_mode", "personal") == "client":
+            raise BusinessRuleError(
+                "客户端模式由中心统一管理 AI 模型，请在账号菜单的「AI 服务」中申请开通"
+            )
+
     @app.get("/api/v1/model/config")
     def get_model_config(request: Request):
         """Non-secret settings + masked key label + in-process cost stats."""
@@ -170,10 +176,7 @@ def register_writing_routes(app: FastAPI) -> None:
         """
 
         require_write(request)
-        if getattr(request.app.state, "app_mode", "personal") == "client":
-            raise BusinessRuleError(
-                "客户端模式由中心统一管理 AI 模型，请在账号菜单的「AI 服务」中申请开通"
-            )
+        _reject_client_model_config(request)
         from app.llm_credentials import ModelConfig
         config = ModelConfig.normalize(payload.provider, payload.baseUrl, payload.model)
         store = request.app.state.credential_store
@@ -190,10 +193,7 @@ def register_writing_routes(app: FastAPI) -> None:
         profile_id: str, payload: ModelProfileSaveRequest, request: Request
     ):
         require_write(request)
-        if getattr(request.app.state, "app_mode", "personal") == "client":
-            raise BusinessRuleError(
-                "客户端模式由中心统一管理 AI 模型，请在账号菜单的「AI 服务」中申请开通"
-            )
+        _reject_client_model_config(request)
         from app.llm_credentials import ModelConfig
 
         config = ModelConfig.normalize(payload.provider, payload.baseUrl, payload.model)
@@ -205,12 +205,14 @@ def register_writing_routes(app: FastAPI) -> None:
     @app.post("/api/v1/model/profiles/{profile_id}/activate")
     def activate_model_profile(profile_id: str, request: Request):
         require_write(request)
+        _reject_client_model_config(request)
         request.app.state.credential_store.activate_profile(profile_id)
         return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
 
     @app.delete("/api/v1/model/profiles/{profile_id}")
     def delete_model_profile(profile_id: str, request: Request):
         require_write(request)
+        _reject_client_model_config(request)
         request.app.state.credential_store.delete_profile(profile_id)
         return success(ModelConfigView(**request.app.state.model_gateway.config_view()))
 

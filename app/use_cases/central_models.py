@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -11,7 +12,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from app.contracts.central_models import (
@@ -40,6 +41,7 @@ from app.llm_gateway import (
 )
 from app.models import BusinessRuleError, NotFoundError, WorkbenchError
 from app.storage.central_db import CentralDB
+from app.upstream_guard import validate_upstream_url
 from app.timeutil import (
     QUOTA_TIMEZONE_NAME,
     month_start_utc,
@@ -55,6 +57,7 @@ GRANT_STATUSES = ("pending", "active", "rejected", "disabled")
 DEFAULT_UPSTREAM_TIMEOUT = 60
 DEFAULT_MAX_ATTEMPTS = 3
 DEFAULT_BACKOFF = 0.4
+IDEMPOTENCY_TTL_SECONDS = 24 * 3600
 
 
 def _utc_now() -> datetime:
@@ -84,10 +87,19 @@ def _elapsed_ms(started: float) -> int:
     return max(0, int((time.monotonic() - started) * 1000))
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never forward Authorization headers to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _default_transport(url: str, headers: dict, body: bytes, timeout: int) -> tuple[int, str]:
+    validate_upstream_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    opener = urllib.request.build_opener(_NoRedirectHandler())
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode("utf-8", "replace")
@@ -104,6 +116,25 @@ def _parse_filter_time(value: str | None, *, end: bool = False) -> str | None:
     """Accept YYYY-MM-DD (Beijing day) or ISO datetime and return a UTC ISO bound."""
 
     return parse_filter_time_utc(value, end=end)
+
+
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value):
+    """Neutralize spreadsheet formula injection for user-controlled CSV cells.
+
+    Excel/LibreOffice treat leading ``= + - @`` (and control whitespace) as a
+    formula even when the field is quoted. Prefixing ``'`` forces text while
+    leaving numeric cells untouched.
+    """
+
+    if not isinstance(value, str):
+        return value
+    stripped = value.lstrip(" \t\r\n")
+    if stripped.startswith(CSV_FORMULA_PREFIXES):
+        return "'" + value
+    return value
 
 
 class CentralModelService:
@@ -567,17 +598,51 @@ class CentralModelService:
 
     # --- metered AI gateway ---------------------------------------------
 
-    def generate(self, user_id: str, payload: AiGenerateRequest) -> AiGenerateResult:
+    def generate(
+        self,
+        user_id: str,
+        payload: AiGenerateRequest,
+        idempotency_key: str = "",
+    ) -> AiGenerateResult:
+        key = (idempotency_key or "").strip()[:128]
+        request_hash = hashlib.sha256(
+            json.dumps(
+                payload.model_dump(by_alias=True), sort_keys=True, ensure_ascii=False
+            ).encode("utf-8")
+        ).hexdigest()
+        if key:
+            cached = self._cached_idempotent(user_id, key, request_hash)
+            if cached is not None:
+                return cached
         lock = self._user_lock(user_id)
         with lock:
+            if key:
+                cached = self._cached_idempotent(user_id, key, request_hash)
+                if cached is not None:
+                    return cached
             with self._db.read() as conn:
                 channel, grant = self._resolve_grant(conn, user_id, payload.channel_id)
                 spent = self._month_cost(conn, user_id, channel["id"])
+                total_spent = self._month_cost(conn, user_id, None)
+                user_quota = self._user_month_quota(conn, user_id)
             quota = float(grant["monthly_quota"]) if grant["monthly_quota"] is not None else None
             if quota is not None and spent >= quota - 1e-9:
                 raise WorkbenchError(
                     "MODEL_QUOTA_EXCEEDED",
                     "本月 AI 额度不足，请联系管理员调整额度",
+                    429,
+                )
+            if user_quota is not None and total_spent >= user_quota - 1e-9:
+                raise WorkbenchError(
+                    "MODEL_QUOTA_EXCEEDED",
+                    "本月 AI 总额度不足，请联系管理员调整额度",
+                    429,
+                )
+            balance = float(grant["balance"]) if grant["balance"] is not None else None
+            if balance is not None and balance <= 1e-9:
+                raise WorkbenchError(
+                    "MODEL_BALANCE_EXCEEDED",
+                    "该模型通道的预付余额已用尽，请联系管理员充值",
                     429,
                 )
             messages = [{"role": m.role, "content": m.content} for m in payload.messages]
@@ -619,11 +684,12 @@ class CentralModelService:
                 operation=payload.operation.strip()[:50],
                 latency_ms=outcome["latency_ms"],
                 usage_reported=outcome["usage_reported"],
+                deduct_balance=balance is not None,
             )
             remaining = (
                 None if quota is None else round(max(0.0, quota - spent - cost), 6)
             )
-            return AiGenerateResult(
+            result = AiGenerateResult(
                 text=outcome["text"],
                 model=channel["model"],
                 channel_id=channel["id"],
@@ -639,6 +705,45 @@ class CentralModelService:
                 finish_reason=outcome["finish_reason"],
                 monthly_quota=quota,
                 remaining_quota=remaining,
+            )
+            if key:
+                self._save_idempotent(user_id, key, request_hash, result)
+            return result
+
+    def _cached_idempotent(
+        self, user_id: str, key: str, request_hash: str
+    ) -> AiGenerateResult | None:
+        with self._db.read() as conn:
+            row = conn.execute(
+                """SELECT request_hash, result_json FROM ai_generate_idempotency
+                   WHERE user_id = ? AND idempotency_key = ?""",
+                (user_id, key),
+            ).fetchone()
+        if row is None:
+            return None
+        if row["request_hash"] != request_hash:
+            raise WorkbenchError("IDEMPOTENCY_KEY_CONFLICT", "幂等键已用于不同的请求", 409)
+        return AiGenerateResult.model_validate_json(row["result_json"])
+
+    def _save_idempotent(
+        self, user_id: str, key: str, request_hash: str, result: AiGenerateResult
+    ) -> None:
+        cutoff = _iso(_utc_now() - timedelta(seconds=IDEMPOTENCY_TTL_SECONDS))
+        with self._db.write() as conn:
+            conn.execute(
+                "DELETE FROM ai_generate_idempotency WHERE created_at < ?", (cutoff,)
+            )
+            conn.execute(
+                """INSERT OR REPLACE INTO ai_generate_idempotency
+                   (user_id, idempotency_key, request_hash, result_json, created_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (
+                    user_id,
+                    key,
+                    request_hash,
+                    result.model_dump_json(by_alias=True),
+                    _iso(_utc_now()),
+                ),
             )
 
     def _user_lock(self, user_id: str) -> threading.Lock:
@@ -667,6 +772,8 @@ class CentralModelService:
                     403,
                 )
         else:
+            # Stable default: earliest active grant wins, so editing an
+            # unrelated channel does not silently switch everyone's billing.
             row = conn.execute(
                 """SELECT g.status AS grant_status, g.monthly_quota AS monthly_quota,
                           g.balance AS balance, g.updated_at AS grant_updated_at,
@@ -674,7 +781,7 @@ class CentralModelService:
                    FROM model_grants g
                    JOIN model_channels c ON c.id = g.channel_id
                    WHERE g.user_id = ? AND g.status = 'active'
-                   ORDER BY c.active DESC, c.updated_at DESC, c.id ASC
+                   ORDER BY g.updated_at ASC, g.rowid ASC
                    LIMIT 1""",
                 (user_id,),
             ).fetchone()
@@ -700,14 +807,73 @@ class CentralModelService:
             raise WorkbenchError("MODEL_CHANNEL_DISABLED", "该 AI 模型通道已停用，请联系管理员", 403)
         return row, row
 
-    def _month_cost(self, conn, user_id: str, channel_id: str, now: datetime | None = None) -> float:
+    def _month_cost(
+        self, conn, user_id: str, channel_id: str | None, now: datetime | None = None
+    ) -> float:
         month_iso = _iso(_month_start(now or _utc_now()))
-        row = conn.execute(
-            """SELECT COALESCE(SUM(cost), 0.0) AS cost FROM model_usage
-               WHERE user_id = ? AND channel_id = ? AND created_at >= ?""",
-            (user_id, channel_id, month_iso),
-        ).fetchone()
+        sql = """SELECT COALESCE(SUM(cost), 0.0) AS cost FROM model_usage
+                 WHERE user_id = ? AND created_at >= ?"""
+        params: list = [user_id, month_iso]
+        if channel_id is not None:
+            sql += " AND channel_id = ?"
+            params.append(channel_id)
+        row = conn.execute(sql, params).fetchone()
         return round(float(row["cost"] or 0.0), 6)
+
+    def set_user_monthly_quota(
+        self, quota: float | None, actor_id: str = ""
+    ) -> float | None:
+        """Configure an explicit per-user monthly cap (None removes the override)."""
+
+        with self._db.write() as conn:
+            if quota is None:
+                conn.execute(
+                    "DELETE FROM app_settings WHERE key = 'user_monthly_quota'"
+                )
+            else:
+                cleaned = round(max(0.0, float(quota)), 6)
+                conn.execute(
+                    """INSERT INTO app_settings (key, value, updated_by, updated_at)
+                       VALUES ('user_monthly_quota', ?, ?, ?)
+                       ON CONFLICT(key) DO UPDATE SET
+                           value = excluded.value,
+                           updated_by = excluded.updated_by,
+                           updated_at = excluded.updated_at""",
+                    (str(cleaned), actor_id, _iso(_utc_now())),
+                )
+                return cleaned
+        return None
+
+    def _user_month_quota(self, conn, user_id: str) -> float | None:
+        """Explicit user cap if configured, else the sum of active channel quotas.
+
+        Any unlimited active channel makes the fallback cap unlimited.
+        """
+
+        setting = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'user_monthly_quota'"
+        ).fetchone()
+        if setting is not None:
+            try:
+                return round(max(0.0, float(setting["value"])), 6)
+            except (TypeError, ValueError):
+                pass
+        rows = conn.execute(
+            """SELECT g.monthly_quota FROM model_grants g
+               JOIN model_channels c ON c.id = g.channel_id
+               WHERE g.user_id = ? AND g.status = 'active' AND c.active = 1""",
+            (user_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        quotas = [
+            float(row["monthly_quota"])
+            for row in rows
+            if row["monthly_quota"] is not None
+        ]
+        if len(quotas) < len(rows):
+            return None
+        return round(sum(quotas), 6)
 
     def _call_upstream(
         self,
@@ -718,7 +884,7 @@ class CentralModelService:
         max_tokens: int,
         max_attempts: int,
     ) -> dict:
-        url = f"{str(channel['base_url']).rstrip('/')}/chat/completions"
+        url = f"{validate_upstream_url(str(channel['base_url']))}/chat/completions"
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {channel['api_key']}",
@@ -829,9 +995,17 @@ class CentralModelService:
         operation: str,
         latency_ms: int,
         usage_reported: bool,
+        deduct_balance: bool = False,
     ) -> None:
         total_tokens = prompt_tokens + completion_tokens
         with self._db.write() as conn:
+            if deduct_balance and cost > 0:
+                conn.execute(
+                    """UPDATE model_grants
+                       SET balance = MAX(0.0, COALESCE(balance, 0.0) - ?)
+                       WHERE user_id = ? AND channel_id = ? AND balance IS NOT NULL""",
+                    (cost, user_id, channel["id"]),
+                )
             conn.execute(
                 """INSERT INTO model_usage
                    (user_id, channel_id, model, prompt_tokens, completion_tokens, total_tokens,
@@ -1014,11 +1188,12 @@ class CentralModelService:
         ])
         for record in report.records:
             writer.writerow([
-                record.created_at.isoformat() if record.created_at else "",
-                record.display_name, record.username, record.channel_name, record.model,
-                record.operation, record.prompt_tokens, record.completion_tokens,
-                record.total_tokens, f"{record.cost:.6f}", "是" if record.ok else "否",
-                record.error_code, record.latency_ms,
+                _csv_safe(record.created_at.isoformat() if record.created_at else ""),
+                _csv_safe(record.display_name), _csv_safe(record.username),
+                _csv_safe(record.channel_name), _csv_safe(record.model),
+                _csv_safe(record.operation), record.prompt_tokens, record.completion_tokens,
+                record.total_tokens, _csv_safe(f"{record.cost:.6f}"), "是" if record.ok else "否",
+                _csv_safe(record.error_code), record.latency_ms,
             ])
         return "\ufeff" + buffer.getvalue()
 

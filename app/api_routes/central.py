@@ -9,6 +9,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from app.api_common import success
+from app.central_proxy import (
+    client_ip as _resolve_client_ip,
+    has_forwarding_headers,
+    is_https as _resolve_is_https,
+    is_loopback_ip,
+)
 from app.contracts.central_models import (
     AiGenerateRequest,
     ModelChannelCreateRequest,
@@ -20,6 +26,8 @@ from app.contracts.central_models import (
 )
 from app.contracts.auth import (
     AdminResetPasswordRequest,
+    AdminTicketExchangeRequest,
+    AdminTicketView,
     AdminUserCreateRequest,
     AdminUserUpdateRequest,
     CentralHealthView,
@@ -31,7 +39,8 @@ from app.contracts.auth import (
     InvitationCreateRequest,
     RegistrationSettingsUpdateRequest,
 )
-from app.models import AuthenticationError
+from app.models import AuthenticationError, WorkbenchError
+from app.use_cases.central_auth import ADMIN_TICKET_TTL_SECONDS
 from app.versioning import APP_VERSION, QUOTA_TIMEZONE, get_min_client_version
 
 SESSION_COOKIE = "shimo_session"
@@ -39,7 +48,11 @@ SESSION_MAX_AGE_SECONDS = 7 * 24 * 3600
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else ""
+    return _resolve_client_ip(request)
+
+
+def _is_https(request: Request) -> bool:
+    return _resolve_is_https(request)
 
 
 def _user_agent(request: Request) -> str:
@@ -76,15 +89,18 @@ def _session_response(
     request: Request, data, status_code: int = 200
 ) -> JSONResponse:
     response = success(data, status_code)
+    secure = _is_https(request)
     response.set_cookie(
         key=SESSION_COOKIE,
         value=data.token,
         max_age=SESSION_MAX_AGE_SECONDS,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=secure,
         path="/",
     )
+    if secure:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 
@@ -107,9 +123,26 @@ def register_central_routes(app: FastAPI) -> None:
 
     @app.post("/api/central/auth/setup", status_code=201)
     def auth_setup(payload: CentralSetupRequest, request: Request):
-        session = request.app.state.central_auth_service.setup(
-            payload, user_agent=_user_agent(request)
-        )
+        service = request.app.state.central_auth_service
+        ip = _client_ip(request)
+        service.check_setup_rate_limit(ip)
+        setup_token = getattr(request.app.state, "setup_token", "")
+        if setup_token:
+            supplied = request.headers.get("X-Setup-Token", "")
+            if not supplied or not hmac.compare_digest(supplied, setup_token):
+                service.record_setup_failure(ip)
+                raise WorkbenchError("AUTH_SETUP_FORBIDDEN", "初始管理员创建令牌无效", 403)
+        elif not is_loopback_ip(ip) or (
+            not bool(getattr(request.app.state, "proxy_headers", False))
+            and has_forwarding_headers(request)
+        ):
+            service.record_setup_failure(ip)
+            raise WorkbenchError(
+                "AUTH_SETUP_FORBIDDEN",
+                "初始管理员仅允许从本机回环地址创建，或配置 SHIMO_SETUP_TOKEN 后携带令牌创建",
+                403,
+            )
+        session = service.setup(payload, ip=ip, user_agent=_user_agent(request))
         return _session_response(request, session, 201)
 
     @app.post("/api/central/auth/login")
@@ -125,6 +158,23 @@ def register_central_routes(app: FastAPI) -> None:
             payload, ip=_client_ip(request), user_agent=_user_agent(request)
         )
         return _session_response(request, session, 201)
+
+    @app.post("/api/central/auth/admin-ticket")
+    def create_admin_ticket(request: Request):
+        """Issue a one-time ticket so an admin client can open /admin directly."""
+
+        _require_admin(request, write=True)
+        ticket = request.app.state.central_auth_service.create_admin_ticket(
+            _supplied_token(request)
+        )
+        return success(AdminTicketView(ticket=ticket, expires_in=ADMIN_TICKET_TTL_SECONDS))
+
+    @app.post("/api/central/auth/admin-ticket/exchange")
+    def exchange_admin_ticket(payload: AdminTicketExchangeRequest, request: Request):
+        session = request.app.state.central_auth_service.exchange_admin_ticket(
+            payload.ticket, ip=_client_ip(request), user_agent=_user_agent(request)
+        )
+        return _session_response(request, session)
 
     @app.post("/api/central/auth/logout")
     def auth_logout(request: Request):
@@ -173,7 +223,11 @@ def register_central_routes(app: FastAPI) -> None:
     def ai_generate(payload: AiGenerateRequest, request: Request):
         user, _ = _authenticate(request, write=True)
         return success(
-            request.app.state.central_model_service.generate(user.id, payload)
+            request.app.state.central_model_service.generate(
+                user.id,
+                payload,
+                idempotency_key=request.headers.get("Idempotency-Key", ""),
+            )
         )
 
     # --- admin: model channels, grants & usage ---------------------------

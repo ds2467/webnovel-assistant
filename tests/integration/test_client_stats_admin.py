@@ -247,8 +247,8 @@ def test_admin_overview_users_stats_audit_and_permissions(tmp_path: Path) -> Non
             "/api/central/auth/login",
             json={"username": "writer1", "password": "initial-pass-1"},
         )
-        assert relogin.status_code == 403
-        assert relogin.json()["code"] == "AUTH_ACCOUNT_DISABLED"
+        assert relogin.status_code == 401
+        assert relogin.json()["code"] == "AUTH_INVALID_CREDENTIALS"
 
 
 def test_client_stats_report_queue_and_flush(tmp_path: Path) -> None:
@@ -339,6 +339,8 @@ def test_disabled_account_invalidates_local_session_and_offline_fallback(tmp_pat
         adapter.offline = True
         assert client.get("/api/v1/projects", headers=BOOTSTRAP_HEADERS).status_code == 200
         adapter.offline = False
+        # 模拟中心恢复可达：清除离线冷却，使停用判定立即可见
+        client_app.state.client_session_service.reset_remote_check_cooldown()
 
         # 管理员在后台停用账号
         disabled = central.patch(
@@ -383,5 +385,5 @@ def test_disabled_account_invalidates_local_session_and_offline_fallback(tmp_pat
             headers=BOOTSTRAP_HEADERS,
             json={"username": "writer1", "password": "initial-pass-1"},
         )
-        assert disabled_login.status_code == 403
-        assert disabled_login.json()["code"] == "AUTH_ACCOUNT_DISABLED"
+        assert disabled_login.status_code == 401
+        assert disabled_login.json()["code"] == "AUTH_INVALID_CREDENTIALS"

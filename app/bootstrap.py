@@ -91,25 +91,40 @@ def _register_client_auth_middleware(app: FastAPI) -> None:
     @app.middleware("http")
     async def client_auth_scope(request: Request, call_next):
         token = request.cookies.get(LOCAL_SESSION_COOKIE, "")
-        record = (
-            await run_in_threadpool(
-                app.state.client_session_service.resolve_checked, token
-            )
-            if token
-            else None
+        path = request.url.path
+        # Static assets and login/status endpoints only need the local session;
+        # avoid a central round trip on every asset request when central is down.
+        needs_remote_check = path.startswith("/api/v1/") or path == "/api/auth/me"
+        resolver = (
+            app.state.client_session_service.resolve_checked
+            if needs_remote_check
+            else app.state.client_session_service.resolve
         )
+        record = await run_in_threadpool(resolver, token) if token else None
         user = record.get("user") if isinstance(record, dict) else None
         request.state.client_user = user
         request.state.client_record = record
         context_token = set_current_user_id(user.get("id") if user else None)
         try:
-            path = request.url.path
             if path.startswith("/api/v1/") and not user:
                 return JSONResponse(
                     status_code=401,
                     content={
                         "code": "SESSION_UNAUTHENTICATED",
                         "message": "请先登录",
+                        "data": None,
+                    },
+                )
+            if (
+                path.startswith("/api/v1/")
+                and isinstance(user, dict)
+                and (user.get("must_change_password") or user.get("mustChangePassword"))
+            ):
+                return JSONResponse(
+                    status_code=403,
+                    content={
+                        "code": "PASSWORD_CHANGE_REQUIRED",
+                        "message": "请先修改临时密码",
                         "data": None,
                     },
                 )
@@ -138,6 +153,9 @@ def create_app(
     server_data_dir: Path | None = None,
     central_url: str | None = None,
     central_model_transport=None,
+    proxy_headers: bool | None = None,
+    trusted_proxies: list[str] | None = None,
+    setup_token: str | None = None,
 ) -> FastAPI:
     """Build one application in personal, client or central mode.
 
@@ -174,6 +192,8 @@ def create_app(
     app.state.app_mode = mode
 
     if mode == "central":
+        from app.central_proxy import parse_trusted_proxies, proxy_headers_enabled
+
         data_dir = Path(server_data_dir) if server_data_dir is not None else base_dir / "central"
         app.state.central_data_dir = data_dir
         central_db = CentralDB(data_dir / "central.db")
@@ -181,6 +201,15 @@ def create_app(
         app.state.central_auth_service = CentralAuthService(central_db)
         app.state.central_model_service = CentralModelService(
             central_db, transport=central_model_transport
+        )
+        app.state.proxy_headers = (
+            proxy_headers_enabled() if proxy_headers is None else bool(proxy_headers)
+        )
+        app.state.trusted_proxies = parse_trusted_proxies(trusted_proxies)
+        app.state.setup_token = (
+            setup_token
+            if setup_token is not None
+            else os.environ.get("SHIMO_SETUP_TOKEN", "")
         )
         register_error_handlers(app)
         register_central_routes(app)
@@ -192,7 +221,8 @@ def create_app(
     app.state.csrf_token = csrf_token or secrets.token_urlsafe(32)
     app.state.client_base_dir = base_dir
     # 2.0 model path: credentials live in LOCALAPPDATA, never in a project root.
-    app.state.credential_store = CredentialStore()
+    # In client mode they are further isolated per user account.
+    app.state.credential_store = CredentialStore(base_dir=base_dir, per_user=per_user)
     # Durable idempotency results for billable AI calls: mounted before any
     # service is built so every IdempotentExecutor() shares this app data store.
     app.state.idempotency_store = IdempotencyStore(base_dir, per_user=per_user)
@@ -342,4 +372,14 @@ def create_app(
     return app
 
 
-app = create_app()
+def __getattr__(name: str):
+    """Create the legacy default ASGI app only when explicitly requested.
+
+    ``import app.bootstrap`` / ``from app.bootstrap import create_app`` no
+    longer constructs the full service graph or starts the client stats thread
+    as an import side effect; ``uvicorn app.bootstrap:app`` still works.
+    """
+
+    if name == "app":
+        return create_app()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

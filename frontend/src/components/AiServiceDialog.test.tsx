@@ -63,6 +63,8 @@ it("test_AI服务面板_展示额度周期与用量并可申请开通", async ()
   };
   const api = {
     getAiService: vi.fn().mockResolvedValue(mine),
+    getAiServiceChannel: vi.fn().mockResolvedValue({ channelId: "" }),
+    setAiServiceChannel: vi.fn().mockResolvedValue({ channelId: "" }),
     requestAiService: vi.fn().mockResolvedValue(requested),
   } as unknown as WorkbenchApi;
   const onClose = vi.fn();
@@ -80,4 +82,23 @@ it("test_AI服务面板_展示额度周期与用量并可申请开通", async ()
   expect(api.requestAiService).toHaveBeenCalledWith("c2");
   expect(await screen.findByRole("status")).toHaveTextContent("已提交「备用兼容通道」的开通申请");
   expect(screen.getAllByText("待审批").length).toBeGreaterThanOrEqual(2);
+});
+
+it("test_AI服务面板_可设置默认通道并透传选择", async () => {
+  const twoActive: ModelMineView = {
+    ...mine,
+    activeCount: 2,
+    channels: [mine.channels[0], { ...mine.channels[1], status: "active" }],
+  };
+  const api = {
+    getAiService: vi.fn().mockResolvedValue(twoActive),
+    getAiServiceChannel: vi.fn().mockResolvedValue({ channelId: "c1" }),
+    setAiServiceChannel: vi.fn().mockResolvedValue({ channelId: "c2" }),
+  } as unknown as WorkbenchApi;
+  render(<AiServiceDialog api={api} onClose={vi.fn()} />);
+
+  expect(await screen.findByRole("button", { name: "当前默认 · 点击恢复自动" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "设为默认通道" }));
+  expect(api.setAiServiceChannel).toHaveBeenCalledWith("c2");
+  expect(await screen.findByRole("status")).toHaveTextContent("已将「备用兼容通道」设为默认 AI 通道");
 });

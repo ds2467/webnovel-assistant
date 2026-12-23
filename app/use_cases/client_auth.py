@@ -7,6 +7,7 @@ import json
 import logging
 import secrets
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -19,8 +20,17 @@ from app.versioning import APP_VERSION, is_client_supported, upgrade_message
 logger = logging.getLogger("writing_workbench")
 
 CLIENT_SESSION_FILE_NAME = "client_sessions.json"
+CENTRAL_CHANNEL_FILE_NAME = "central_channel.json"
 CLIENT_SESSION_DAYS = 7
 LOCAL_SESSION_COOKIE = "shimo_local_session"
+# Short cooldown after a failed central probe prevents every local request from
+# blocking on an unreachable central server while keeping offline writing open.
+REMOTE_CHECK_COOLDOWN_SECONDS = 30.0
+REMOTE_CHECK_MAX_COOLDOWN_SECONDS = 300.0
+# Offline writing is a bounded grace, not an indefinite bypass: if the central
+# service stays unreachable longer than this since the last confirmed login,
+# the local session is invalidated and the user must sign in again.
+OFFLINE_GRACE_SECONDS = 24 * 3600
 
 
 def _utc_now() -> datetime:
@@ -56,6 +66,9 @@ class ClientSessionService:
         self._client = client or CentralClient(self._central_url)
         self._path = self._base_dir / CLIENT_SESSION_FILE_NAME
         self._lock = threading.RLock()
+        self._check_lock = threading.Lock()
+        self._cooldown_until = 0.0
+        self._cooldown_seconds = REMOTE_CHECK_COOLDOWN_SECONDS
 
     @property
     def central_url(self) -> str:
@@ -178,45 +191,128 @@ class ClientSessionService:
                 self._save(sessions)
         return [record for _, record in by_user.values()]
 
+    @property
+    def offline_grace_seconds(self) -> int:
+        return OFFLINE_GRACE_SECONDS
+
+    @staticmethod
+    def _last_online(record: dict) -> datetime:
+        raw = str(record.get("lastOnlineAt") or "")
+        if raw:
+            try:
+                return _parse(raw)
+            except (TypeError, ValueError):
+                pass
+        try:
+            return _parse(str(record.get("expiresAt", ""))) - timedelta(days=CLIENT_SESSION_DAYS)
+        except (TypeError, ValueError):
+            return _utc_now()
+
+    def _within_offline_grace(self, record: dict) -> bool:
+        return (_utc_now() - self._last_online(record)) <= timedelta(
+            seconds=OFFLINE_GRACE_SECONDS
+        )
+
+    def _expire_offline_session(self, local_token: str, record: dict) -> None:
+        user = record.get("user") if isinstance(record.get("user"), dict) else {}
+        logger.warning(
+            "central unreachable beyond offline grace (%ss); invalidating local session user=%s last_online=%s",
+            OFFLINE_GRACE_SECONDS,
+            user.get("id") or "unknown",
+            self._last_online(record).isoformat(),
+        )
+        self.invalidate(local_token)
+
+    def _cooldown_active(self) -> bool:
+        return time.monotonic() < self._cooldown_until
+
+    def _enter_cooldown_locked(self, record: dict | None = None) -> None:
+        """Extend the offline cooldown; caller must hold ``_check_lock``."""
+
+        self._cooldown_seconds = min(
+            self._cooldown_seconds * 2, REMOTE_CHECK_MAX_COOLDOWN_SECONDS
+        )
+        self._cooldown_until = time.monotonic() + self._cooldown_seconds
+        user = (record or {}).get("user") if isinstance(record, dict) else None
+        logger.warning(
+            "central session revalidation unavailable; offline grace active for user=%s, skipping remote checks for %.0fs",
+            user.get("id") if isinstance(user, dict) else "unknown",
+            self._cooldown_seconds,
+        )
+
+    def reset_remote_check_cooldown(self) -> None:
+        """Clear the offline probe cooldown (e.g. after connectivity is restored)."""
+
+        with self._check_lock:
+            self._cooldown_until = 0.0
+            self._cooldown_seconds = REMOTE_CHECK_COOLDOWN_SECONDS
+
     def resolve_checked(self, local_token: str | None) -> dict | None:
         """Resolve local session and confirm with central that it is still valid.
 
         A disabled account or revoked central session invalidates the local
-        login immediately. Network failures fail open so offline writing keeps
-        working for an already logged-in author.
+        login immediately. Network failures fail open with a short cooldown so
+        offline writing keeps working without blocking every local request.
         """
 
         record = self.resolve(local_token)
         if not isinstance(record, dict):
             return None
         central_token = str(record.get("centralToken") or "")
-        try:
-            remote = self._client.me(central_token)
-        except WorkbenchError as exc:
-            if exc.status_code in (401, 403) or exc.code in (
-                "SESSION_UNAUTHENTICATED", "AUTH_ACCOUNT_DISABLED",
-            ):
-                self.invalidate(local_token)
+        if not central_token:
+            return record
+        if self._cooldown_active():
+            if not self._within_offline_grace(record):
+                self._expire_offline_session(local_token, record)
                 return None
             return record
-        except Exception:  # noqa: BLE001 - offline mode must keep writing available
-            logger.info("central session revalidation unavailable; using local session")
-            return record
+        with self._check_lock:
+            # Single-flight: concurrent requests share one short probe.
+            if self._cooldown_active():
+                if not self._within_offline_grace(record):
+                    self._expire_offline_session(local_token, record)
+                    return None
+                return record
+            try:
+                remote = self._client.me(central_token)
+            except WorkbenchError as exc:
+                if exc.status_code in (401, 403) or exc.code in (
+                    "SESSION_UNAUTHENTICATED", "AUTH_ACCOUNT_DISABLED",
+                ):
+                    self.invalidate(local_token)
+                    return None
+                if not self._within_offline_grace(record):
+                    self._expire_offline_session(local_token, record)
+                    return None
+                self._enter_cooldown_locked(record)
+                return record
+            except Exception:  # noqa: BLE001 - offline mode must keep writing available
+                if not self._within_offline_grace(record):
+                    self._expire_offline_session(local_token, record)
+                    return None
+                self._enter_cooldown_locked(record)
+                return record
+        self.reset_remote_check_cooldown()
         if not isinstance(remote, dict) or not remote.get("id"):
             return record
         if remote.get("status") != "active":
             self.invalidate(local_token)
             return None
-        if remote != record.get("user"):
-            key = _hash_token(local_token or "")
-            with self._lock:
-                sessions = self._load()
-                current = sessions.get(key)
-                if isinstance(current, dict):
+        key = _hash_token(local_token or "")
+        now_iso = _iso(_utc_now())
+        with self._lock:
+            sessions = self._load()
+            current = sessions.get(key)
+            if isinstance(current, dict):
+                changed = current.get("lastOnlineAt") != now_iso
+                current["lastOnlineAt"] = now_iso
+                if remote != record.get("user"):
                     current["user"] = remote
+                    changed = True
+                if changed:
                     sessions[key] = current
                     self._save(sessions)
-                    record = dict(current)
+                record = dict(current)
         return record
 
     def invalidate(self, local_token: str | None) -> None:
@@ -227,6 +323,12 @@ class ClientSessionService:
             sessions = self._load()
             if sessions.pop(key, None) is not None:
                 self._save(sessions)
+
+    def admin_ticket(self) -> dict:
+        record = self._current_record()
+        return self._client.admin_ticket(
+            str(record["centralToken"]), str(record["centralCsrfToken"])
+        )
 
     def send_stats(self, record: dict, payload: dict) -> dict:
         return self._client.report_stats(
@@ -265,11 +367,53 @@ class ClientSessionService:
             str(record["centralToken"]), str(record["centralCsrfToken"]), channel_id
         )
 
-    def ai_generate(self, payload: dict) -> dict:
+    def ai_generate(
+        self, payload: dict, idempotency_key: str | None = None
+    ) -> dict:
         record = self._current_record()
         return self._client.ai_generate(
-            str(record["centralToken"]), str(record["centralCsrfToken"]), payload
+            str(record["centralToken"]),
+            str(record["centralCsrfToken"]),
+            payload,
+            idempotency_key=idempotency_key,
         )
+
+    # --- per-user default central AI channel -----------------------------
+
+    def _channel_path(self) -> Path:
+        user_id = get_current_user_id() or ""
+        return self._base_dir / "users" / (user_id or "_none") / CENTRAL_CHANNEL_FILE_NAME
+
+    def preferred_channel_id(self) -> str:
+        path = self._channel_path()
+        if not path.is_file():
+            return ""
+        try:
+            data = json.loads(path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return ""
+        return str(data.get("channelId") or "") if isinstance(data, dict) else ""
+
+    def set_preferred_channel_id(self, channel_id: str) -> str:
+        cleaned = (channel_id or "").strip()
+        if cleaned:
+            mine = self.model_mine()
+            channels = mine.get("channels")
+            valid = any(
+                isinstance(item, dict)
+                and item.get("channelId") == cleaned
+                and item.get("status") == "active"
+                and item.get("channelActive", True)
+                for item in (channels if isinstance(channels, list) else [])
+            )
+            if not valid:
+                raise WorkbenchError("MODEL_NOT_GRANTED", "该模型通道尚未开通或已停用", 403)
+        atomic_write_text(
+            self._channel_path(),
+            json.dumps({"channelId": cleaned}, ensure_ascii=False),
+            "无法保存默认模型通道",
+        )
+        return cleaned
 
     def logout(self, local_token: str | None) -> None:
         if not local_token:
@@ -335,6 +479,7 @@ class ClientSessionService:
             "centralToken": str(central_session.get("token", "")),
             "centralCsrfToken": str(central_session.get("csrfToken", "")),
             "expiresAt": _iso(expires_at),
+            "lastOnlineAt": _iso(now),
         }
         with self._lock:
             sessions = self._load()
@@ -360,7 +505,7 @@ class ClientSessionService:
         content = json.dumps(
             {"version": 1, "sessions": sessions}, ensure_ascii=False, indent=2
         ) + "\n"
-        atomic_write_text(self._path, content, "本地登录状态写入失败")
+        atomic_write_text(self._path, content, "本地登录状态写入失败", private=True)
 
 
 __all__ = [

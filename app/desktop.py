@@ -62,6 +62,37 @@ def central_creationflags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 
 
+def _central_interpreter() -> Path | None:
+    """Resolve the interpreter that can run ``-m app.serve_central``.
+
+    Packaged executables (e.g. PyInstaller onefile) have ``sys.executable``
+    pointing at the app binary, not a Python interpreter, so ``-m`` fails.
+    Allow an explicit override and fall back to the project virtualenv.
+    """
+
+    override = os.environ.get("SHIMO_CENTRAL_PYTHON", "").strip()
+    if override:
+        candidate = Path(override)
+        return candidate if candidate.is_file() else None
+    executable = Path(sys.executable)
+    name = executable.name.lower()
+    if name.startswith("python"):
+        if name == "pythonw.exe":
+            # Use the sibling console interpreter so .venv dependencies are visible.
+            console_python = executable.with_name("python.exe")
+            return console_python if console_python.is_file() else None
+        return executable
+    candidates = [
+        PROJECT_ROOT / ".venv" / "Scripts" / "python.exe",
+        executable.parent / ".venv" / "Scripts" / "python.exe",
+        PROJECT_ROOT / ".venv" / "bin" / "python",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def spawn_local_central(
     central_url: str, data_dir: Path | None = None
 ) -> subprocess.Popen | None:
@@ -78,13 +109,13 @@ def spawn_local_central(
         else default_project_registry_path().parent / "central"
     )
     target_dir.mkdir(parents=True, exist_ok=True)
-    executable = Path(sys.executable)
-    if executable.name.lower() == "pythonw.exe":
-        # 使用同目录的虚拟环境 python.exe（而非基础解释器）：基础解释器看不到 .venv 中安装的 uvicorn 等依赖。
-        # 控制台窗口由 creationflags=CREATE_NO_WINDOW 隐藏，不再叠加 DETACHED_PROCESS。
-        console_python = executable.with_name("python.exe")
-        if console_python.is_file():
-            executable = console_python
+    executable = _central_interpreter()
+    if executable is None:
+        with open(target_dir / "central.log", "ab") as log_file:
+            log_file.write(
+                f"cannot start local central: no usable Python interpreter for {sys.executable}\n".encode("utf-8")
+            )
+        return None
     command = [
         str(executable),
         "-m",
@@ -256,17 +287,19 @@ def main(argv: list[str] | None = None) -> None:
     """Start one writable desktop instance and clean up all process resources."""
 
     args = parse_launch_args(argv)
-    if args.app_mode:
-        os.environ["APP_MODE"] = args.app_mode
-    if args.central_url:
-        os.environ["SHIMO_CENTRAL_URL"] = args.central_url
-    if get_app_mode() == "client" and not args.no_auto_central:
-        ensure_central_service(os.environ.get("SHIMO_CENTRAL_URL", ""))
+    # Acquire the single-instance mutex before spawning the background central
+    # service; otherwise two rapid launches can both start one and race on the DB.
     guard = SingleInstanceGuard()
     if not guard.acquire():
         raise SystemExit("已有拾墨工作台在运行，请使用现有窗口。")
-    server: LocalServer | None = None
     try:
+        if args.app_mode:
+            os.environ["APP_MODE"] = args.app_mode
+        if args.central_url:
+            os.environ["SHIMO_CENTRAL_URL"] = args.central_url
+        if get_app_mode() == "client" and not args.no_auto_central:
+            ensure_central_service(os.environ.get("SHIMO_CENTRAL_URL", ""))
+        server: LocalServer | None = None
         startup_token = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(32)
         server = LocalServer(
@@ -285,7 +318,7 @@ def main(argv: list[str] | None = None) -> None:
         bridge.attach(window)
         webview.start(debug=False)
     finally:
-        if server is not None:
+        if "server" in locals() and server is not None:
             server.stop()
         guard.release()
 

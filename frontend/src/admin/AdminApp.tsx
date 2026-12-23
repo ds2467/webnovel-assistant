@@ -15,6 +15,7 @@ import {
   resetAdminUserPassword,
   revokeInvitation,
   saveRegistrationSettings,
+  exchangeAdminTicket,
   setupCentralAdmin,
   updateAdminUser,
 } from "../api/centralAdmin";
@@ -180,6 +181,30 @@ export default function AdminApp() {
         if (!cfg.initialized) {
           setPhase("setup");
           return;
+        }
+        const ticket = new URLSearchParams(window.location.search).get("ticket");
+        if (ticket) {
+          // Strip the one-time ticket from the URL immediately so it cannot be
+          // replayed from history, screenshots or referrer headers.
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("ticket");
+          window.history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+          try {
+            const session = await exchangeAdminTicket(ticket);
+            if (cancelled) return;
+            if (session.user.role !== "admin") {
+              throw new Error("当前账号不是管理员");
+            }
+            writeCsrf(session.csrfToken);
+            setCsrf(session.csrfToken);
+            setUser(session.user);
+            setPhase("ready");
+            return;
+          } catch (caught) {
+            if (cancelled) return;
+            writeCsrf("");
+            setError(errorMessage(caught));
+          }
         }
         const savedCsrf = readCsrf();
         if (!savedCsrf) {

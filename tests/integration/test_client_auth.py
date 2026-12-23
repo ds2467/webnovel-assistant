@@ -25,8 +25,11 @@ class CentralTestClientAdapter:
     def __init__(self, central: TestClient):
         self._central = central
 
-    def _call(self, method: str, path: str, payload=None, token=None, csrf=None):
-        headers = {}
+    def _call(
+        self, method: str, path: str, payload=None, token=None, csrf=None,
+        extra_headers: dict | None = None,
+    ):
+        headers = dict(extra_headers or {})
         if token:
             headers["Authorization"] = f"Bearer {token}"
         if csrf:
@@ -65,6 +68,14 @@ class CentralTestClientAdapter:
     def me(self, token: str) -> dict:
         return self._call("GET", "/api/central/auth/me", token=token) or {}
 
+    def admin_ticket(self, token: str, csrf: str) -> dict:
+        return (
+            self._call(
+                "POST", "/api/central/auth/admin-ticket", {}, token=token, csrf=csrf
+            )
+            or {}
+        )
+
     def change_password(self, token: str, csrf: str, payload: dict) -> dict:
         return (
             self._call("POST", "/api/central/auth/password", payload, token=token, csrf=csrf)
@@ -98,7 +109,10 @@ class CentralTestClientAdapter:
             or {}
         )
 
-    def ai_generate(self, token: str, csrf: str, payload: dict) -> dict:
+    def ai_generate(
+        self, token: str, csrf: str, payload: dict, idempotency_key: str | None = None
+    ) -> dict:
+        extra = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
         return (
             self._call(
                 "POST",
@@ -106,6 +120,7 @@ class CentralTestClientAdapter:
                 payload,
                 token=token,
                 csrf=csrf,
+                extra_headers=extra,
             )
             or {}
         )

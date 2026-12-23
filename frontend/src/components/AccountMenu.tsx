@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { changeAccountPassword } from "../api/auth";
+import { changeAccountPassword, getAdminTicket } from "../api/auth";
 import type { WorkbenchApi } from "../api/client";
 import { ApiError } from "../api/core";
 import type { ShellBootstrap } from "../types";
@@ -171,7 +171,27 @@ export function AccountMenu({
   const [open, setOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [adminError, setAdminError] = useState("");
   const adminUrl = centralUrl ? `${centralUrl.replace(/\/+$/, "")}/admin` : "";
+
+  const openAdminConsole = async () => {
+    setOpen(false);
+    setAdminError("");
+    // Open the tab synchronously from the click gesture to avoid popup blockers,
+    // then navigate with a one-time ticket (falling back to manual login).
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    try {
+      const { ticket } = await getAdminTicket(bootstrap);
+      const target = `${adminUrl}?ticket=${encodeURIComponent(ticket)}`;
+      if (tab) tab.location.href = target;
+      else window.open(target, "_blank", "noopener,noreferrer");
+    } catch {
+      if (tab) tab.location.href = adminUrl;
+      else window.open(adminUrl, "_blank", "noopener,noreferrer");
+      setAdminError("未能获取后台快捷票据，请在后台页面手动登录。");
+    }
+  };
 
   return (
     <div className="account-menu">
@@ -203,16 +223,14 @@ export function AccountMenu({
             </button>
           )}
           {user.role === "admin" && adminUrl && (
-            <a
+            <button
+              type="button"
               role="menuitem"
               className="account-action"
-              href={adminUrl}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => setOpen(false)}
+              onClick={() => void openAdminConsole()}
             >
               管理后台
-            </a>
+            </button>
           )}
           <button
             type="button"
@@ -238,6 +256,7 @@ export function AccountMenu({
           </button>
         </div>
       )}
+      {adminError && <span className="form-error" role="status">{adminError}</span>}
       {aiOpen && api && (
         <AiServiceDialog api={api} onClose={() => setAiOpen(false)} />
       )}

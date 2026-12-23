@@ -195,6 +195,15 @@ class LoginAuditPage(ContractModel):
     offset: int = 0
 
 
+class AdminTicketExchangeRequest(ContractModel):
+    ticket: str = Field(min_length=1, max_length=256)
+
+
+class AdminTicketView(ContractModel):
+    ticket: str
+    expires_in: int
+
+
 class LocalAuthStatus(ContractModel):
     app_mode: Literal["personal", "client"]
     authenticated: bool
@@ -237,5 +246,7 @@ __all__ = [
     "AdminAuditView",
     "LoginAuditView",
     "LoginAuditPage",
+    "AdminTicketExchangeRequest",
+    "AdminTicketView",
     "LocalAuthStatus",
 ]

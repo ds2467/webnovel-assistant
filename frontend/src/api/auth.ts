@@ -85,6 +85,20 @@ export function logoutAccount(
   }, fetcher);
 }
 
+export interface AdminTicketPayload {
+  ticket: string;
+  expiresIn: number;
+}
+
+export function getAdminTicket(
+  bootstrap: ShellBootstrap,
+  fetcher: Fetcher = globalThis.fetch.bind(globalThis),
+): Promise<AdminTicketPayload> {
+  return authRequest<AdminTicketPayload>(bootstrap, "/api/auth/admin-ticket", {
+    method: "POST",
+  }, fetcher);
+}
+
 export function changeAccountPassword(
   bootstrap: ShellBootstrap,
   payload: { oldPassword: string; newPassword: string },
