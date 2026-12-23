@@ -27,8 +27,11 @@ def test_version_manifests_match():
 def test_built_assets_and_workbench_page_agree():
     """A stale hash left in app/static would make the packaged UI 404."""
 
-    html = (ROOT / "app" / "static" / "workbench.html").read_text(encoding="utf-8")
-    referenced = set(re.findall(r"assets/([A-Za-z0-9_.-]+)", html))
+    referenced: set[str] = set()
+    for page_name in ("workbench.html", "admin.html"):
+        html = (ROOT / "app" / "static" / page_name).read_text(encoding="utf-8")
+        page_assets = set(re.findall(r"assets/([A-Za-z0-9_.-]+)", html))
+        assert page_assets, f"{page_name} references no built assets"
+        referenced |= page_assets
     on_disk = {path.name for path in (ROOT / "app" / "static" / "assets").iterdir() if path.is_file()}
-    assert referenced, "workbench.html references no built assets"
     assert referenced == on_disk

@@ -204,7 +204,9 @@ class VersionService:
             updated_at=datetime.now(timezone.utc),
         )
         operations = [
-            self._chapters.operation_for(context.root, updated),
+            self._chapters.operation_for(
+                context.root, updated, expected_before_hash=current.file_hash
+            ),
             self._provenance.operation_for(context.root, provenance),
         ]
         transaction = JournalStore(context.root, f"rollback-{current.metadata.id}").execute(operations)

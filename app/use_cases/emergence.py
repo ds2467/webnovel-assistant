@@ -49,8 +49,9 @@ from app.models import (
 from app.storage.bible_repository import BibleRepository
 from app.storage.candidates import CandidateRepository
 from app.storage.emergence import EmergenceRepository
+from app.storage.file_operations import UNSET_EXPECTED_HASH
 from app.storage.journal import JournalStore
-from app.storage.repositories import ChapterRepository
+from app.storage.repositories import EMERGENCE_PATH, ChapterRepository
 from app.use_cases.execution import IdempotentExecutor, request_fingerprint
 
 
@@ -70,7 +71,7 @@ class EmergenceService:
     def sync_characters(
         self, context: ProjectContext, payload: EmergenceSyncRequest
     ) -> EmergenceView:
-        document = self._repo.get(context.root)
+        document, base_hash = self._repo.get_with_hash(context.root)
         if document.revision != payload.expected_revision:
             raise ConflictError("涌现状态已在别处更新，请刷新后再同步角色库")
         entries = [
@@ -106,13 +107,13 @@ class EmergenceService:
             document.pending_preview = None
             document.active_run = None
             document.revision += 1
-            self._commit(context, document)
+            self._commit(context, document, expected_before_hash=base_hash)
         return self._view(context, document)
 
     def update_state(
         self, context: ProjectContext, payload: EmergenceStateUpdateRequest
     ) -> EmergenceView:
-        document = self._repo.get(context.root)
+        document, base_hash = self._repo.get_with_hash(context.root)
         if document.revision != payload.expected_revision:
             raise ConflictError("涌现状态已在别处更新，请刷新后再保存")
         characters = _normalize_characters(payload.characters)
@@ -128,7 +129,7 @@ class EmergenceService:
         updated.pending_preview = None
         updated.active_run = None
         updated.revision += 1
-        self._commit(context, updated)
+        self._commit(context, updated, expected_before_hash=base_hash)
         return self._view(context, updated)
 
     # ---- staged generation preview ---------------------------------------- #
@@ -150,7 +151,7 @@ class EmergenceService:
     def _run_preview(
         self, context: ProjectContext, payload: EmergenceGenerateRequest, fingerprint: str
     ) -> EmergenceView:
-        document = self._repo.get(context.root)
+        document, state_hash = self._repo.get_with_hash(context.root)
         if document.revision != payload.expected_revision:
             raise ConflictError("涌现状态已变化，请刷新后再生成")
         if not document.characters:
@@ -192,11 +193,12 @@ class EmergenceService:
             response = self._invoke(
                 context, document, run, payload.chapter_id, messages,
                 temperature=0.35, max_tokens=700,
+                expected_before_hash=state_hash,
             )
             try:
                 action = parse_action(response.text, character)
             except (ValueError, TypeError) as exc:
-                self._commit(context, document)
+                state_hash = self._commit(context, document, expected_before_hash=state_hash)
                 raise LLMUnavailableError(
                     "E_LLM_FORMAT", "模型返回的角色行动格式无效，请重试"
                 ) from exc
@@ -204,7 +206,7 @@ class EmergenceService:
             actions.append(action)
             run.actions = list(actions)
             document.active_run = run
-            self._commit(context, document)
+            state_hash = self._commit(context, document, expected_before_hash=state_hash)
         run.actions = actions
         run.stage = "write" if run.collision is not None else "collision"
         document.active_run = run
@@ -217,18 +219,19 @@ class EmergenceService:
             response = self._invoke(
                 context, document, run, payload.chapter_id, messages,
                 temperature=0.25, max_tokens=1500,
+                expected_before_hash=state_hash,
             )
             try:
                 collision = parse_collision(response.text, chapter_no)
             except (ValueError, TypeError) as exc:
-                self._commit(context, document)
+                state_hash = self._commit(context, document, expected_before_hash=state_hash)
                 raise LLMUnavailableError(
                     "E_LLM_FORMAT", "模型返回的碰撞裁决格式无效，请重试"
                 ) from exc
             run.collision = collision
             run.stage = "write"
             document.active_run = run
-            self._commit(context, document)
+            state_hash = self._commit(context, document, expected_before_hash=state_hash)
 
         # Stage 4: prose based on collision facts (still without hidden motives).
         if not run.draft_prose:
@@ -239,11 +242,12 @@ class EmergenceService:
             response = self._invoke(
                 context, document, run, payload.chapter_id, messages,
                 temperature=0.8, max_tokens=4096,
+                expected_before_hash=state_hash,
             )
             try:
                 title, prose = parse_write(response.text)
             except (ValueError, TypeError) as exc:
-                self._commit(context, document)
+                state_hash = self._commit(context, document, expected_before_hash=state_hash)
                 raise LLMUnavailableError(
                     "E_LLM_FORMAT", "模型返回的章节正文格式无效，请重试"
                 ) from exc
@@ -251,7 +255,7 @@ class EmergenceService:
             run.draft_prose = prose
             run.stage = "write"
             document.active_run = run
-            self._commit(context, document)
+            state_hash = self._commit(context, document, expected_before_hash=state_hash)
 
         ledger_after, normalized = apply_ledger_delta(
             document.ledger, run.collision.ledger_delta, chapter_no
@@ -278,20 +282,20 @@ class EmergenceService:
         )
         document.pending_preview = preview
         document.active_run = None
-        self._commit(context, document)
+        state_hash = self._commit(context, document, expected_before_hash=state_hash)
         return self._view(context, document)
 
     def discard_preview(
         self, context: ProjectContext, payload: EmergenceDiscardRequest
     ) -> EmergenceView:
-        document = self._repo.get(context.root)
+        document, base_hash = self._repo.get_with_hash(context.root)
         if document.pending_preview is None or document.pending_preview.preview_id != payload.preview_id:
             raise ConflictError("预览已失效或已被新的生成替换")
         updated = document.model_copy(deep=True)
         updated.pending_preview = None
         updated.active_run = None
         updated.updated_at = datetime.now(timezone.utc)
-        self._commit(context, updated)
+        self._commit(context, updated, expected_before_hash=base_hash)
         return self._view(context, updated)
 
     # ---- explicit adoption: candidate + ledger in one journal transaction -- #
@@ -311,7 +315,7 @@ class EmergenceService:
         )
 
     def _adopt(self, context: ProjectContext, payload: EmergenceAdoptRequest) -> EmergenceAdoptResult:
-        document = self._repo.get(context.root)
+        document, state_hash = self._repo.get_with_hash(context.root)
         preview = document.pending_preview
         if preview is None or preview.preview_id != payload.preview_id:
             raise BusinessRuleError("没有可采纳的涌现预览，请先生成")
@@ -333,7 +337,7 @@ class EmergenceService:
             updated_at=now,
             truncated=preview.truncated,
         )
-        candidate_document = self._candidates.get(context.root)
+        candidate_document, candidates_hash = self._candidates.get_with_hash(context.root)
         candidate_document.candidates[candidate.candidate_id] = candidate
 
         new_ledger, applied = apply_ledger_delta(
@@ -358,8 +362,12 @@ class EmergenceService:
         updated.revision += 1
         updated.updated_at = now
         JournalStore(context.root, f"candidate-{preview.chapter_id}").execute([
-            self._candidates.operation_for(context.root, candidate_document),
-            self._repo.operation_for(context.root, updated),
+            self._candidates.operation_for(
+                context.root, candidate_document, expected_before_hash=candidates_hash
+            ),
+            self._repo.operation_for(
+                context.root, updated, expected_before_hash=state_hash
+            ),
         ])
         return EmergenceAdoptResult(
             candidate=candidate,
@@ -379,6 +387,7 @@ class EmergenceService:
         *,
         temperature: float,
         max_tokens: int,
+        expected_before_hash: str | None | object = UNSET_EXPECTED_HASH,
     ) -> LLMResponse:
         response = self._gateway.generate(LLMRequest(
             messages=messages,
@@ -397,17 +406,31 @@ class EmergenceService:
             run.model = response.model
         document.active_run = run
         if response.truncated:
-            self._commit(context, document)
+            self._commit(context, document, expected_before_hash=expected_before_hash)
             raise LLMUnavailableError(
                 "E_LLM_TRUNCATED", "模型输出达到长度上限，本次世界涌现已中止，请重试"
             )
         return response
 
-    def _commit(self, context: ProjectContext, document: EmergenceState) -> None:
+    def _commit(
+        self,
+        context: ProjectContext,
+        document: EmergenceState,
+        expected_before_hash: str | None | object = UNSET_EXPECTED_HASH,
+    ) -> str:
+        """Persist the state document against its read-time baseline.
+
+        Returns the new file hash so multi-step flows can chain commits while
+        still rejecting an unrelated concurrent write with a conflict.
+        """
+
         document.updated_at = datetime.now(timezone.utc)
-        JournalStore(context.root, "emergence-state").execute([
-            self._repo.operation_for(context.root, document)
+        transaction = JournalStore(context.root, "emergence-state").execute([
+            self._repo.operation_for(
+                context.root, document, expected_before_hash=expected_before_hash
+            )
         ])
+        return transaction.after_hashes.get(EMERGENCE_PATH) or ""
 
     def _view(self, context: ProjectContext, document: EmergenceState) -> EmergenceView:
         return EmergenceView(

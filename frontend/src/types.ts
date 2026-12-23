@@ -1,3 +1,5 @@
+import type { CentralModelSummary } from "./types/aiService";
+
 export interface Project {
   projectId: string;
   name: string;
@@ -874,6 +876,7 @@ export interface ModelConfigView {
     estimatedCostCny: number;
     lastErrorCode: string;
   };
+  central?: CentralModelSummary | null;
 }
 
 export interface ModelConfigInput {

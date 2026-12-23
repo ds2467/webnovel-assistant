@@ -9,9 +9,10 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
-from app.models import ConflictError, TrashDocument, TrashEntry
+from app.models import AuthenticationError, ConflictError, TrashDocument, TrashEntry
 from app.storage.atomic import atomic_write_text
 from app.storage.local_library import LIBRARY_DIR_NAME, default_app_data_dir
+from app.user_context import get_current_user_id
 
 TRASH_INDEX_NAME = "trash.json"
 TRASH_DIR_NAME = "trash"
@@ -21,16 +22,22 @@ TRASH_ID_PATTERN = re.compile(r"^trash-[0-9a-f]{32}$")
 class TrashStore:
     """Index + payload folders; never stores anything inside a project root."""
 
-    def __init__(self, root: Path | None = None):
-        self._root = Path(root) if root is not None else default_app_data_dir()
+    def __init__(self, root: Path | None = None, per_user: bool = False):
+        self._base_root = Path(root) if root is not None else default_app_data_dir()
+        self._per_user = per_user
 
     @property
     def root(self) -> Path:
-        return self._root
+        if self._per_user:
+            user_id = get_current_user_id()
+            if not user_id:
+                raise AuthenticationError("请先登录")
+            return self._base_root / "users" / user_id
+        return self._base_root
 
     @property
     def library_dir(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME
+        return self.root / LIBRARY_DIR_NAME
 
     @property
     def index_path(self) -> Path:

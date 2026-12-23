@@ -41,10 +41,15 @@ def test_cloud_sync_configure_push_status_and_pull(client: TestClient, auth_head
     assert status["latestRemoteAt"]
 
     destination = tmp_path / "恢复到本地" / "云同步恢复"
+    restore_grant = issue_grant(client, headers, pid, "restore", destination)
+    assert restore_grant.status_code == 201, restore_grant.text
     pulled = client.post(
         f"/api/v1/projects/{pid}/cloud-sync/pull",
         headers=headers,
-        json={"destination": str(destination)},
+        json={
+            "destination": str(destination),
+            "oneTimeGrant": restore_grant.json()["data"]["token"],
+        },
     )
     assert pulled.status_code == 201, pulled.text
     restored = pulled.json()["data"]

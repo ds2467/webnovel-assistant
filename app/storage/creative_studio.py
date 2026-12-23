@@ -13,23 +13,30 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.storage.atomic import atomic_write_text
-from app.models import ConflictError, CreativeStudioDocument, CreativeStudioDraft
+from app.models import AuthenticationError, ConflictError, CreativeStudioDocument, CreativeStudioDraft
 from app.storage.local_library import LIBRARY_DIR_NAME, default_app_data_dir
+from app.user_context import get_current_user_id
 
 CREATIVE_STUDIO_FILE_NAME = "creative-studio.json"
 
 
 class CreativeStudioStore:
-    def __init__(self, root: Path | None = None):
-        self._root = Path(root) if root is not None else default_app_data_dir()
+    def __init__(self, root: Path | None = None, per_user: bool = False):
+        self._base_root = Path(root) if root is not None else default_app_data_dir()
+        self._per_user = per_user
 
     @property
     def root(self) -> Path:
-        return self._root
+        if self._per_user:
+            user_id = get_current_user_id()
+            if not user_id:
+                raise AuthenticationError("请先登录")
+            return self._base_root / "users" / user_id
+        return self._base_root
 
     @property
     def path(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / CREATIVE_STUDIO_FILE_NAME
+        return self.root / LIBRARY_DIR_NAME / CREATIVE_STUDIO_FILE_NAME
 
     def get(self) -> CreativeStudioDocument:
         path = self.path

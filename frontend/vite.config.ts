@@ -13,7 +13,10 @@ export default defineConfig({
     outDir: "../app/static",
     emptyOutDir: true,
     rollupOptions: {
-      input: resolve(__dirname, "workbench.html"),
+      input: {
+        workbench: resolve(__dirname, "workbench.html"),
+        admin: resolve(__dirname, "admin.html"),
+      },
       output: {
         manualChunks(id) {
           if (id.includes("node_modules")) return "react-vendor";

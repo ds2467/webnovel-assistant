@@ -58,7 +58,8 @@ export function EditorNotice({
         <p className="notice-confirm-hint">会把编辑器里的这一版写入书库；磁盘上的当前版本会先另存为冲突副本，不会丢。</p>
       )}
     </div>
-    {status === "offline" && <button type="button" onClick={onRetry}><Icon name="retry" />重试</button>}
+    {["offline", "error"].includes(status)
+      && <button type="button" onClick={onRetry}><Icon name="retry" />重试</button>}
     {status === "recovery" && <button type="button" onClick={onAdoptRecovery}>
       <Icon name="recovery" />恢复接管</button>}
     {canDispose && !confirming && <button type="button" onClick={() => setConfirming(true)}>

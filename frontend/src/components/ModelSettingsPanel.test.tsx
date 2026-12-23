@@ -1,0 +1,75 @@
+import { render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import type { WorkbenchApi } from "../api/client";
+import type { ModelConfigView } from "../types";
+import { ModelSettingsPanel } from "./ModelSettingsPanel";
+
+vi.mock("./CostLedgerSummary", () => ({
+  CostLedgerSummary: () => <div data-testid="ledger" />,
+}));
+
+const centralConfig: ModelConfigView = {
+  provider: "central",
+  baseUrl: "",
+  model: "deepseek-chat",
+  keyConfigured: true,
+  keyLabel: "已开通 1 个模型",
+  profiles: [],
+  activeProfileId: "",
+  stats: {
+    calls: 2,
+    failedCalls: 0,
+    totalTokens: 100,
+    estimatedCostCny: 0.5,
+    lastErrorCode: "",
+  },
+  central: {
+    activeCount: 1,
+    pendingCount: 0,
+    totalMonthCalls: 2,
+    totalMonthTokens: 100,
+    totalMonthCost: 0.5,
+    channels: [
+      {
+        channelId: "c1",
+        channelName: "DeepSeek 共享通道",
+        provider: "deepseek",
+        model: "deepseek-chat",
+        channelActive: true,
+        status: "active",
+        monthlyQuota: 10,
+        balance: null,
+        monthCalls: 2,
+        monthPromptTokens: 60,
+        monthCompletionTokens: 40,
+        monthTokens: 100,
+        monthCost: 0.5,
+        remainingQuota: 9.5,
+        updatedAt: null,
+      },
+    ],
+  },
+};
+
+it("test_模型设置_中心态不展示本地Key表单并提示AI服务入口", () => {
+  const api = {
+    checkModelConnection: vi.fn().mockResolvedValue({ ok: true, latencyMs: 12, model: "deepseek-chat", message: "" }),
+  } as unknown as WorkbenchApi;
+  render(
+    <ModelSettingsPanel
+      api={api}
+      readOnly={false}
+      config={centralConfig}
+      onConfigChange={() => {}}
+    />,
+  );
+
+  expect(screen.getByText(/当前使用中心共享 AI 服务/)).toBeInTheDocument();
+  expect(screen.getByText(/API Key 只保存在中心服务/)).toBeInTheDocument();
+  expect(screen.getByText(/月额度按北京时间每月 1 日 0 点重置/)).toBeInTheDocument();
+  expect(screen.getByText(/已开通：DeepSeek 共享通道/)).toBeInTheDocument();
+  expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /保存/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "连通性检查" })).toBeInTheDocument();
+  expect(screen.getByTestId("ledger")).toBeInTheDocument();
+});

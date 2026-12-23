@@ -32,11 +32,22 @@ import type {
   TxtImportResult,
 } from "../types";
 import type { ApiRuntime } from "./core";
+import type { ModelMineView } from "../types/aiService";
 
 export const aiMethods = {
   // 2.0 A13/A14/A15: model config, context preview, candidate drafts.
   getModelConfig(this: ApiRuntime): Promise<ModelConfigView> {
     return this.request("/api/v1/model/config");
+  },
+
+  getAiService(this: ApiRuntime): Promise<ModelMineView> {
+    return this.request("/api/v1/ai/service");
+  },
+
+  requestAiService(this: ApiRuntime, channelId: string): Promise<ModelMineView> {
+    return this.request("/api/v1/ai/service/request", {
+      method: "POST", body: JSON.stringify({ channelId }),
+    }, true);
   },
 
   saveModelConfig(this: ApiRuntime, payload: ModelConfigInput): Promise<ModelConfigView> {

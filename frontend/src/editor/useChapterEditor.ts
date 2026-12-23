@@ -54,9 +54,19 @@ interface Runtime {
   historyFuture: string[];
   historyTypingOpen: boolean;
   historyTypingAt: number;
+  /** Debounce handle for the next durable edit batch (typing burst coalescing). */
+  flushTimer: number | null;
+  /** Which step raised the current failure, so "retry" knows what to resume. */
+  failureOrigin: FailureOrigin | null;
+  /** Set by retry() so the next pending render immediately saves again. */
+  retryAfterSave: boolean;
 }
 
+type FailureOrigin = "load" | "edit" | "save" | "adopt";
+
 const AUTO_SAVE_DELAY_MS = 30_000;
+/** Wait for a short typing pause before sending one diff batch per burst. */
+const EDIT_FLUSH_DELAY_MS = 250;
 const HISTORY_LIMIT = 80;
 const TYPING_GROUP_MS = 1_200;
 
@@ -92,11 +102,53 @@ export function useChapterEditor({
   api, projectId, chapter, reloadNonce = 0, projectReadOnly = false,
 }: EditorOptions) {
   const [state, setState] = useState<EditorState>(initialState);
+  const [retryNonce, setRetryNonce] = useState(0);
   const runtime = useRef<Runtime>({
     body: "", queuedBody: "", pendingBody: null, fileHash: "", nextRevision: 0,
     composing: false, saving: false, savePromise: null, failure: null, queue: null,
     historyPast: [], historyFuture: [], historyTypingOpen: false, historyTypingAt: 0,
+    flushTimer: null, failureOrigin: null, retryAfterSave: false,
   });
+
+  const clearFlushTimer = (current: Runtime) => {
+    if (current.flushTimer !== null) {
+      window.clearTimeout(current.flushTimer);
+      current.flushTimer = null;
+    }
+  };
+
+  /** Send the buffered diff between the last acknowledged body and the live body. */
+  const flushEdits = (current: Runtime, updateStatus = true) => {
+    clearFlushTimer(current);
+    if (current.saving) {
+      current.pendingBody = current.body;
+      return;
+    }
+    const next = current.body;
+    if (next === current.queuedBody) return;
+    const operation = createTextOperation(current.queuedBody, next);
+    current.queuedBody = next;
+    if (!operation) return;
+    const batch: EditBatch = {
+      baseFileHash: current.fileHash, editorRevision: current.nextRevision++,
+      textOps: [operation], provenanceOps: [toProvenanceOperation(operation)],
+    };
+    current.queue?.enqueue({ idempotencyKey: crypto.randomUUID(), batch });
+    if (updateStatus) {
+      setState((previous) => ({
+        ...previous, status: current.failure ?? "pending", failureKind: null,
+        editVersion: previous.editVersion + 1,
+      }));
+    }
+  };
+
+  const scheduleFlush = (current: Runtime) => {
+    if (current.flushTimer !== null) return;
+    current.flushTimer = window.setTimeout(() => {
+      current.flushTimer = null;
+      flushEdits(runtime.current);
+    }, EDIT_FLUSH_DELAY_MS);
+  };
 
   const resetHistory = (current: Runtime) => {
     current.historyPast = [];
@@ -105,10 +157,11 @@ export function useChapterEditor({
     current.historyTypingAt = 0;
   };
 
-  const showFailure = useCallback((error: unknown) => {
+  const showFailure = useCallback((error: unknown, origin: FailureOrigin = "save") => {
     const failure = classifyFailure(error);
     const status: SaveStatus = failure.kind;
     runtime.current.failure = status;
+    runtime.current.failureOrigin = origin;
     setState((current) => ({
       ...current, status, title: failure.title, message: failure.message,
       failureKind: failure.kind,
@@ -117,8 +170,12 @@ export function useChapterEditor({
 
   useEffect(() => {
     let active = true;
+    runtime.current.failure = null;
+    runtime.current.failureOrigin = null;
+    runtime.current.retryAfterSave = false;
     setState(initialState);
     if (!chapter) {
+      clearFlushTimer(runtime.current);
       runtime.current.queue?.dispose();
       runtime.current.queue = null;
       resetHistory(runtime.current);
@@ -148,6 +205,7 @@ export function useChapterEditor({
         if (!active) return;
 
         const current = runtime.current;
+        clearFlushTimer(current);
         current.body = current.queuedBody = record.body;
         current.pendingBody = null;
         current.fileHash = record.fileHash;
@@ -158,7 +216,7 @@ export function useChapterEditor({
         current.queue = new EditQueue({
           send: (job) => api.appendEdit(projectId, chapterId, job.batch, job.idempotencyKey),
           onAck: () => setState((value) => value.status === "pending" ? { ...value, status: "dirty" } : value),
-          onError: showFailure,
+          onError: (error) => showFailure(error, "edit"),
         });
         const candidate = candidates[0];
         const status: SaveStatus = recoveryFailure === "recovery-invalid"
@@ -182,12 +240,16 @@ export function useChapterEditor({
           editVersion: 0, canUndo: false, canRedo: false,
         });
       } catch (error) {
-        if (active) showFailure(error);
+        if (active) showFailure(error, "load");
       }
     };
     void load();
-    return () => { active = false; runtime.current.queue?.dispose(); };
-  }, [api, chapter?.id, projectId, reloadNonce, showFailure]);
+    return () => {
+      active = false;
+      clearFlushTimer(runtime.current);
+      runtime.current.queue?.dispose();
+    };
+  }, [api, chapter?.id, projectId, reloadNonce, retryNonce, showFailure]);
 
   /**
    * Write a body value through the diff queue. `historyMode` decides whether the
@@ -240,14 +302,12 @@ export function useChapterEditor({
       current.pendingBody = next;
       return true;
     }
-    const operation = createTextOperation(current.queuedBody, next);
-    if (!operation) return changed;
-    current.queuedBody = next;
-    const batch: EditBatch = {
-      baseFileHash: current.fileHash, editorRevision: current.nextRevision++,
-      textOps: [operation], provenanceOps: [toProvenanceOperation(operation)],
-    };
-    current.queue?.enqueue({ idempotencyKey: crypto.randomUUID(), batch });
+    if (next === current.queuedBody) {
+      // Typed and undone back to the last queued body before the debounce fired.
+      clearFlushTimer(current);
+      return changed;
+    }
+    scheduleFlush(current);
     setState((previous) => ({
       ...previous, status: current.failure ?? "pending", failureKind: null,
       editVersion: previous.editVersion + 1,
@@ -309,14 +369,21 @@ export function useChapterEditor({
     if (!force && ["clean", "saved"].includes(state.status)) return Promise.resolve(true);
     if (projectReadOnly) return Promise.resolve(false);
     if (blockingStatuses.includes(state.status)) return Promise.resolve(false);
+    // Flush any debounced keystrokes before the save lock so the edit log is
+    // acknowledged ahead of the chapter write and no batch trails behind it.
+    flushEdits(current, false);
     current.saving = true;
     setState((previous) => ({ ...previous, status: "saving", message: "", title: "" }));
     const operation = (async () => {
       try {
         await current.queue?.whenIdle();
+        const savedBody = current.queuedBody;
         const result = await api.saveChapter(projectId, chapterId, current.fileHash);
-        const saved = await api.getChapter(projectId, chapterId);
+        // Update the hash and clear the failure marker immediately: the disk is
+        // already written, so nothing after this point may turn the save into a
+        // reported failure that would retry against a stale hash.
         current.fileHash = result.fileHash;
+        current.failure = null;
 
         let replayed = false;
         if (current.pendingBody !== null && current.pendingBody !== current.queuedBody) {
@@ -335,12 +402,12 @@ export function useChapterEditor({
         setState((previous) => ({
           ...previous,
           status: replayed ? "pending" : "saved",
-          wordCount: saved.metadata.wordCount,
+          wordCount: countWords(savedBody),
           fileHash: result.fileHash, lastSavedAt: new Date(), message: "",
         }));
         return true;
       } catch (error) {
-        showFailure(error);
+        showFailure(error, "save");
         return false;
       } finally {
         current.saving = false;
@@ -352,16 +419,52 @@ export function useChapterEditor({
   }, [api, chapter?.id, projectId, projectReadOnly, showFailure, state.status]);
 
   const retry = useCallback(() => {
-    if (runtime.current.failure !== "offline") return;
-    runtime.current.failure = null;
-    setState((previous) => ({ ...previous, status: "pending", title: "", message: "", failureKind: null }));
-    runtime.current.queue?.retry();
+    const current = runtime.current;
+    const failure = current.failure;
+    if (failure !== "offline" && failure !== "error") return;
+    if (failure === "error") {
+      const origin = current.failureOrigin;
+      current.failureOrigin = null;
+      if (origin === "load") {
+        // Mount-time read failed before any draft existed: fetch again.
+        current.failure = null;
+        setState((previous) => ({
+          ...previous, status: "loading", title: "", message: "", failureKind: null,
+        }));
+        setRetryNonce((value) => value + 1);
+        return;
+      }
+      if (origin === "adopt") {
+        // Adoption failed before writing: return to the recovery prompt so the
+        // author can confirm again instead of being stuck on the error banner.
+        current.failure = "recovery";
+        setState((previous) => ({
+          ...previous, status: "recovery", title: "待恢复版本已锁定正文",
+          message: "恢复接管未完成，可再次点击「恢复接管」。", failureKind: null,
+        }));
+        return;
+      }
+    }
+    flushEdits(current, false);
+    current.failure = null;
+    current.retryAfterSave = failure === "error";
+    setState((previous) => ({
+      ...previous, status: "pending", title: "", message: "", failureKind: null,
+    }));
+    current.queue?.retry();
   }, []);
+
+  useEffect(() => {
+    if (state.status !== "pending" || !runtime.current.retryAfterSave) return;
+    runtime.current.retryAfterSave = false;
+    void save(true);
+  }, [save, state.editVersion, state.status]);
 
   const adoptRecovery = useCallback(async (): Promise<boolean> => {
     const current = runtime.current;
     const chapterId = chapter?.id;
     if (!chapterId || current.failure !== "recovery") return false;
+    clearFlushTimer(current);
     setState((previous) => ({ ...previous, status: "saving", message: "正在接管待恢复版本…", title: "" }));
     try {
       await api.adoptRecovery(projectId, chapterId, current.fileHash);
@@ -391,7 +494,7 @@ export function useChapterEditor({
       });
       return true;
     } catch (error) {
-      showFailure(error);
+      showFailure(error, "adopt");
       return false;
     }
   }, [api, chapter?.id, projectId, showFailure]);
@@ -413,8 +516,19 @@ export function useChapterEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [save]);
 
+  /** Drop queued/debounced edits before a reload or session refresh swaps tokens. */
+  const releaseQueue = useCallback(() => {
+    const current = runtime.current;
+    clearFlushTimer(current);
+    current.queue?.dispose();
+    current.queue = null;
+    current.pendingBody = null;
+    current.failureOrigin = null;
+    current.retryAfterSave = false;
+  }, []);
+
   return {
-    ...state, save, retry, adoptRecovery, changeBody, replaceRange, undo, redo,
+    ...state, save, retry, adoptRecovery, changeBody, replaceRange, undo, redo, releaseQueue,
     startComposition: () => { runtime.current.composing = true; },
     endComposition: (value: string) => { runtime.current.composing = false; changeBody(value); },
     readOnly: projectReadOnly || blockingStatuses.includes(state.status),

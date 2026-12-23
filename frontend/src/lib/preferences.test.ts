@@ -6,6 +6,7 @@ import {
   NAV_COLLAPSED_KEY,
   RAIL_WIDTH_PREFIX,
   readPreference,
+  resetLocalPreferencesCache,
   setPreferenceSink,
   writePreference,
 } from "./preferences";
@@ -21,6 +22,16 @@ it("test_界面偏好_从后端偏好灌入本地缓存", () => {
 
   hydratePreferences({ navCollapsed: null, railWidths: {} });
   expect(readPreference(NAV_COLLAPSED_KEY)).toBe("1");
+});
+
+it("test_界面偏好_账号切换清理本账号缓存但保留无关键", () => {
+  hydratePreferences({ navCollapsed: true, guideDismissed: true, railWidths: { draft: 420 } });
+  window.localStorage.setItem("shimo.unrelated", "keep");
+  resetLocalPreferencesCache();
+  expect(readPreference(NAV_COLLAPSED_KEY)).toBeNull();
+  expect(readPreference("shimo.guide.dismissed")).toBeNull();
+  expect(readPreference(`${RAIL_WIDTH_PREFIX}draft`)).toBeNull();
+  expect(readPreference("shimo.unrelated")).toBe("keep");
 });
 
 it("test_界面偏好_改动同时写缓存并回写后端", () => {

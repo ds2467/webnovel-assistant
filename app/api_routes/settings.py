@@ -375,7 +375,9 @@ def register_settings_routes(app: FastAPI) -> None:
     @app.post("/api/v1/projects/{project_id}/search/index-rebuilds")
     def rebuild_search_index(project_id: str, request: Request):
         require_write(request)
-        context = project_context(request, project_id)
+        # Rebuilding replaces the project's disposable index file, which is a
+        # write inside the project root and must honor the read-only gate.
+        context = project_context(request, project_id, write=True)
         result = request.app.state.search_service.rebuild_index(
             context, required_header(request, "Idempotency-Key")
         )

@@ -1,18 +1,30 @@
 """Application composition root."""
 
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 import secrets
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
 from app.api import register_error_handlers, register_routes
+from app.api_routes.ai_service import register_ai_service_routes
+from app.api_routes.central import register_central_routes
+from app.api_routes.local_auth import register_local_auth_routes
 from app.llm_credentials import CredentialStore
 from app.llm_gateway import ModelGateway
 from app.logging_config import configure_logging
+from app.storage.central_db import CentralDB
 from app.use_cases.book_analysis import BookAnalysisService
 from app.use_cases.book_analysis_convert import BookAnalysisConvertService
 from app.use_cases.book_templates import BookTemplateService
+from app.use_cases.central_auth import CentralAuthService
+from app.use_cases.central_gateway import CentralGatewayClient
+from app.use_cases.central_models import CentralModelService
+from app.use_cases.client_auth import ClientSessionService, LOCAL_SESSION_COOKIE
+from app.use_cases.client_stats import ClientStatsService, DEFAULT_REPORT_INTERVAL_SECONDS
 from app.use_cases.series import SeriesService
 from app.use_cases.book_meta import BookMetaService
 from app.use_cases.candidates import CandidateService
@@ -32,7 +44,7 @@ from app.use_cases.cloud_sync import CloudSyncService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
 from app.use_cases.consistency_review import ConsistencyReviewService
-from app.storage.local_library import LocalLibraryStore
+from app.storage.local_library import LocalLibraryStore, default_app_data_dir
 from app.storage.book_analysis import BookAnalysisStore
 from app.storage.creative_studio import CreativeStudioStore
 from app.storage.idempotency import IdempotencyStore
@@ -55,7 +67,10 @@ from app.use_cases.transfers import TransferService
 from app.use_cases.txt_import import TxtImportService
 from app.use_cases.versions import VersionService
 from app.use_cases.workspace import WorkspaceService
-from app.ui import register_ui
+from app.ui import register_admin_ui, register_ui
+from app.user_context import reset_current_user_id, set_current_user_id
+
+APP_MODES = ("personal", "client", "central")
 
 
 def default_project_registry_path() -> Path:
@@ -65,40 +80,139 @@ def default_project_registry_path() -> Path:
     return base / "ShimoWritingWorkbench" / "projects.json"
 
 
+def get_app_mode() -> str:
+    mode = os.environ.get("APP_MODE", "personal").strip().lower()
+    return mode if mode in APP_MODES else "personal"
+
+
+def _register_client_auth_middleware(app: FastAPI) -> None:
+    """Resolve the local login cookie and bind per-request account scope."""
+
+    @app.middleware("http")
+    async def client_auth_scope(request: Request, call_next):
+        token = request.cookies.get(LOCAL_SESSION_COOKIE, "")
+        record = (
+            await run_in_threadpool(
+                app.state.client_session_service.resolve_checked, token
+            )
+            if token
+            else None
+        )
+        user = record.get("user") if isinstance(record, dict) else None
+        request.state.client_user = user
+        request.state.client_record = record
+        context_token = set_current_user_id(user.get("id") if user else None)
+        try:
+            path = request.url.path
+            if path.startswith("/api/v1/") and not user:
+                return JSONResponse(
+                    status_code=401,
+                    content={
+                        "code": "SESSION_UNAUTHENTICATED",
+                        "message": "请先登录",
+                        "data": None,
+                    },
+                )
+            response = await call_next(request)
+            stats_service = getattr(app.state, "client_stats_service", None)
+            if (
+                stats_service is not None
+                and record
+                and request.method in ("POST", "PUT", "PATCH", "DELETE")
+                and path.startswith("/api/v1/")
+                and response.status_code < 400
+            ):
+                # Debounced and non-blocking: saving never waits on stats.
+                stats_service.notify(record, path)
+            return response
+        finally:
+            reset_current_user_id(context_token)
+
+
 def create_app(
     startup_token: str | None = None,
     csrf_token: str | None = None,
     project_registry_path: Path | None = None,
     app_data_dir: Path | None = None,
+    app_mode: str | None = None,
+    server_data_dir: Path | None = None,
+    central_url: str | None = None,
+    central_model_transport=None,
 ) -> FastAPI:
-    """Build one local-only application with process-scoped services.
+    """Build one application in personal, client or central mode.
 
-    ``app_data_dir`` overrides where app-level studio data (prompts, knowledge
-    cards, UI preferences) is stored; defaults to %LOCALAPPDATA%\\ShimoWritingWorkbench.
+    ``app_data_dir`` overrides where local app-level data is stored; defaults
+    to %LOCALAPPDATA%\\ShimoWritingWorkbench. ``server_data_dir`` stores the
+    central SQLite database in central mode.
     """
 
     configure_logging()
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    mode = (app_mode or get_app_mode()).strip().lower()
+    if mode not in APP_MODES:
+        mode = "personal"
+    base_dir = Path(app_data_dir) if app_data_dir is not None else default_app_data_dir()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            service = getattr(_app.state, "client_stats_service", None)
+            if service is not None:
+                try:
+                    await run_in_threadpool(service.report_active_sessions)
+                except Exception:  # noqa: BLE001 - shutdown must stay best effort
+                    pass
+                service.stop()
+
+    app = FastAPI(
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan if mode == "client" else None,
+    )
+    app.state.app_mode = mode
+
+    if mode == "central":
+        data_dir = Path(server_data_dir) if server_data_dir is not None else base_dir / "central"
+        app.state.central_data_dir = data_dir
+        central_db = CentralDB(data_dir / "central.db")
+        app.state.central_db = central_db
+        app.state.central_auth_service = CentralAuthService(central_db)
+        app.state.central_model_service = CentralModelService(
+            central_db, transport=central_model_transport
+        )
+        register_error_handlers(app)
+        register_central_routes(app)
+        register_admin_ui(app)
+        return app
+
+    per_user = mode == "client"
     app.state.startup_token = startup_token or secrets.token_urlsafe(32)
     app.state.csrf_token = csrf_token or secrets.token_urlsafe(32)
+    app.state.client_base_dir = base_dir
     # 2.0 model path: credentials live in LOCALAPPDATA, never in a project root.
     app.state.credential_store = CredentialStore()
     # Durable idempotency results for billable AI calls: mounted before any
     # service is built so every IdempotentExecutor() shares this app data store.
-    app.state.idempotency_store = IdempotencyStore(app_data_dir)
+    app.state.idempotency_store = IdempotencyStore(base_dir, per_user=per_user)
     configure_default_idempotency_store(app.state.idempotency_store)
     app.state.cost_ledger_service = CostLedgerService()
     app.state.model_gateway = ModelGateway(
         app.state.credential_store, ledger=app.state.cost_ledger_service
     )
-    app.state.trash_store = TrashStore(app_data_dir)
+    app.state.trash_store = TrashStore(base_dir, per_user=per_user)
     app.state.trash_service = TrashService(app.state.trash_store)
     app.state.project_service = ProjectService(
         registry_path=project_registry_path, trash=app.state.trash_service
     )
     app.state.trash_service.bind_project_service(app.state.project_service)
-    app.state.local_library_service = LocalLibraryService(LocalLibraryStore(app_data_dir))
-    app.state.marketplace_service = MarketplaceService(LocalLibraryStore(app_data_dir))
+    app.state.local_library_service = LocalLibraryService(
+        LocalLibraryStore(base_dir, per_user=per_user)
+    )
+    app.state.marketplace_service = MarketplaceService(
+        LocalLibraryStore(base_dir, per_user=per_user)
+    )
     app.state.submission_service = SubmissionService()
     app.state.chapter_service = ChapterService(
         trash=app.state.trash_service, project_service=app.state.project_service
@@ -154,11 +268,11 @@ def create_app(
         library=app.state.local_library_service,
     )
     app.state.creative_studio_service = CreativeStudioService(
-        CreativeStudioStore(app_data_dir), app.state.model_gateway,
+        CreativeStudioStore(base_dir, per_user=per_user), app.state.model_gateway,
         library=app.state.local_library_service,
     )
     app.state.book_analysis_service = BookAnalysisService(
-        BookAnalysisStore(app_data_dir), app.state.model_gateway
+        BookAnalysisStore(base_dir, per_user=per_user), app.state.model_gateway
     )
     app.state.book_analysis_convert_service = BookAnalysisConvertService(
         app.state.book_analysis_service,
@@ -166,13 +280,13 @@ def create_app(
         app.state.outline_service,
     )
     app.state.book_template_service = BookTemplateService(
-        LocalLibraryStore(app_data_dir),
+        LocalLibraryStore(base_dir, per_user=per_user),
         app.state.book_analysis_service,
         app.state.setting_service,
         app.state.outline_service,
     )
     app.state.series_service = SeriesService(
-        LocalLibraryStore(app_data_dir),
+        LocalLibraryStore(base_dir, per_user=per_user),
         app.state.project_service,
         app.state.setting_service,
     )
@@ -189,8 +303,41 @@ def create_app(
         app.state.foreshadow_service,
         app.state.consistency_service,
     )
+    if mode == "client":
+        resolved_central_url = (
+            central_url
+            if central_url is not None
+            else os.environ.get("SHIMO_CENTRAL_URL", "")
+        )
+        app.state.central_url = resolved_central_url
+        app.state.client_session_service = ClientSessionService(
+            base_dir, resolved_central_url
+        )
+        try:
+            stats_interval = float(
+                os.environ.get(
+                    "SHIMO_STATS_INTERVAL_SECONDS",
+                    str(DEFAULT_REPORT_INTERVAL_SECONDS),
+                )
+            )
+        except ValueError:
+            stats_interval = DEFAULT_REPORT_INTERVAL_SECONDS
+        app.state.client_stats_service = ClientStatsService(
+            base_dir,
+            app.state.project_service,
+            app.state.client_session_service,
+            interval_seconds=stats_interval,
+        )
+        app.state.central_gateway_client = CentralGatewayClient(
+            app.state.client_session_service
+        )
+        app.state.model_gateway.set_remote(app.state.central_gateway_client)
+        app.state.client_stats_service.start()
+        _register_client_auth_middleware(app)
     register_error_handlers(app)
     register_routes(app)
+    register_local_auth_routes(app)
+    register_ai_service_routes(app)
     register_ui(app)
     return app
 

@@ -135,14 +135,17 @@ class CloudSyncService:
         if not destination.is_absolute():
             raise BusinessRuleError("恢复目录必须是绝对路径")
         destination = destination.resolve(strict=False)
-        grant = WriteGrant(
-            token=uuid4().hex,
-            kind=GrantKind.RESTORE,
-            root=destination,
-            created_at=datetime.now(timezone.utc),
+        # The destination comes from the request body, so it must be covered by
+        # a one-time RESTORE grant issued for the exact directory the author
+        # selected moments ago; the grant is consumed only after a verified restore.
+        grant = self._projects.one_time_grant_for(
+            context, payload.one_time_grant, GrantKind.RESTORE
         )
         result = self._backups.restore(
             context.root, context.project_id, target, backup_id, destination, grant
+        )
+        self._projects.consume_one_time_grant(
+            context, payload.one_time_grant, GrantKind.RESTORE
         )
         updated = settings.model_copy(update={
             "last_sync_at": datetime.now(timezone.utc),

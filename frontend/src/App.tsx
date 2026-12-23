@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError, WorkbenchApi } from "./api/client";
+import { getAuthStatus, logoutAccount } from "./api/auth";
+import { AccountMenu, ForcedPasswordScreen } from "./components/AccountMenu";
 import { AnalysisModule } from "./components/AnalysisModule";
+import { AuthScreen } from "./components/AuthScreen";
 import { CreativeModule } from "./components/CreativeModule";
 import { KnowledgeModule } from "./components/KnowledgeModule";
 import { ModuleNav, type StudioModule } from "./components/ModuleNav";
@@ -8,11 +11,15 @@ import type { OpenWorkResult } from "./components/NewWorkDialog";
 import { PromptModule } from "./components/PromptModule";
 import { Workbench } from "./components/Workbench";
 import { WorksModule } from "./components/WorksModule";
-import { hydratePreferences, setPreferenceSink } from "./lib/preferences";
+import {
+  clearPreferenceSink, hydratePreferences, resetLocalPreferencesCache, setPreferenceSink,
+} from "./lib/preferences";
 import { connectShell, type ShellBridge } from "./shell";
 import type {
   DocumentImportInput, Project, ProjectMetadataInput, ProjectSummary, SessionInfo,
+  ShellBootstrap,
 } from "./types";
+import type { CentralUserView, LocalAuthStatus } from "./types/auth";
 
 /**
  * Studio shell: global module rail (作品 / 创意 / 提示词 / 知识卡) + one stage.
@@ -22,6 +29,9 @@ import type {
 export default function App() {
   const [shell, setShell] = useState<ShellBridge | null>(null);
   const [api, setApi] = useState<WorkbenchApi | null>(null);
+  const [bootstrap, setBootstrap] = useState<ShellBootstrap | null>(null);
+  const [authStatus, setAuthStatus] = useState<LocalAuthStatus | null>(null);
+  const [user, setUser] = useState<CentralUserView | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const [session, setSession] = useState<SessionInfo | null>(null);
   // Remounting the workbench after a project switch closes all overlay dialogs
@@ -33,39 +43,129 @@ export default function App() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The mounted workbench registers its flush/save hook here so a project
+  // switch can finish pending edits before the old page token is replaced.
+  const leaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
+
+  const loadWorkspaceData = async (client: WorkbenchApi) => {
+    // 多账号共用同一台电脑时，先清掉上一个账号的浏览器缓存再灌入当前账号偏好。
+    resetLocalPreferencesCache();
+    // 桌面端 WebView 以 private_mode + 随机端口运行，localStorage 重启即空：
+    // 先把后端落盘的界面偏好灌进本次会话缓存，再开放给界面读取。
+    try {
+      hydratePreferences(await client.getPreferences());
+    } catch {
+      // 首次启动或偏好文件损坏：本次按默认偏好渲染，不阻断进入工作台。
+    }
+    setPreferenceSink(client);
+    try {
+      const registered = await client.listProjects();
+      setProjects(registered);
+    } catch {
+      setError("已有作品列表读取失败，请稍后重试，或直接新建作品。");
+    }
+  };
 
   useEffect(() => {
     let active = true;
-    const bootstrap = async () => {
+    const bootstrapApp = async () => {
       try {
         const bridge = await connectShell();
         const credentials = await bridge.getBootstrap();
         if (!active) return;
         const client = new WorkbenchApi(credentials);
-        // 桌面端 WebView 以 private_mode + 随机端口运行，localStorage 重启即空：
-        // 先把后端落盘的界面偏好灌进本次会话缓存，再开放给界面读取。
-        try {
-          hydratePreferences(await client.getPreferences());
-        } catch {
-          // 首次启动或偏好文件损坏：本次按默认偏好渲染，不阻断进入工作台。
-        }
-        setPreferenceSink(client);
+        const status = await getAuthStatus(credentials);
         if (!active) return;
         setShell(bridge);
         setApi(client);
-        try {
-          const registered = await client.listProjects();
-          if (active) setProjects(registered);
-        } catch {
-          if (active) setError("已有作品列表读取失败，请稍后重试，或直接新建作品。");
+        setBootstrap(credentials);
+        setAuthStatus(status);
+        if (status.appMode === "client") {
+          if (!status.authenticated || !status.user) return;
+          setUser(status.user);
         }
+        await loadWorkspaceData(client);
       } catch {
         if (active) setError("无法连接本地桌面服务，请重新启动创作工作台。");
       }
     };
-    void bootstrap();
+    void bootstrapApp();
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      if (!authStatus || authStatus.appMode !== "client") return;
+      setUser(null);
+      setAuthStatus((current) => current ? {
+        ...current, authenticated: false, user: null,
+      } : current);
+      setProject(null);
+      setSession(null);
+      setProjects([]);
+      setEditing(false);
+      setModule("works");
+      clearPreferenceSink();
+      resetLocalPreferencesCache();
+    };
+    window.addEventListener("shimo-unauthorized", onUnauthorized);
+    return () => window.removeEventListener("shimo-unauthorized", onUnauthorized);
+  }, [authStatus?.appMode]);
+
+  const refreshAuthStatus = async (): Promise<LocalAuthStatus | null> => {
+    if (!bootstrap) return null;
+    try {
+      const status = await getAuthStatus(bootstrap);
+      setAuthStatus(status);
+      if (status.appMode === "client" && status.authenticated && status.user) {
+        setUser(status.user);
+        if (api && !status.user.mustChangePassword) await loadWorkspaceData(api);
+      }
+      return status;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleAuthenticated = async (nextUser: CentralUserView) => {
+    setUser(nextUser);
+    setAuthStatus((current) => current ? {
+      ...current, authenticated: true, user: nextUser,
+    } : current);
+    if (nextUser.mustChangePassword) return;
+    if (api) await loadWorkspaceData(api);
+  };
+
+  const handlePasswordChanged = async (nextUser: CentralUserView) => {
+    setUser(nextUser);
+    setAuthStatus((current) => current ? {
+      ...current, authenticated: true, user: nextUser,
+    } : current);
+    if (api) await loadWorkspaceData(api);
+  };
+
+  const handleLogout = async () => {
+    if (bootstrap) {
+      try {
+        await logoutAccount(bootstrap);
+      } catch {
+        // 本地退出优先；即使中心服务不可用也清理界面登录态。
+      }
+    }
+    setUser(null);
+    setAuthStatus((current) => current ? {
+      ...current, authenticated: false, user: null,
+    } : current);
+    setProject(null);
+    setSession(null);
+    setProjects([]);
+    setEditing(false);
+    setModule("works");
+    setWorkbenchKey((value) => value + 1);
+    setError("");
+    clearPreferenceSink();
+    resetLocalPreferencesCache();
+  };
 
   const refreshProjects = async (client: WorkbenchApi) => {
     try {
@@ -172,11 +272,26 @@ export default function App() {
     void refreshProjects(client);
   };
 
+  /** Flush/save the open chapter before a switch rotates the session token. */
+  const ensureLeaveSafe = async (): Promise<string | null> => {
+    const guard = leaveGuardRef.current;
+    if (!project || !guard) return null;
+    try {
+      return await guard()
+        ? null
+        : "当前章节尚未安全保存或存在版本冲突，请先处理写作台状态提示后再切换作品。";
+    } catch {
+      return "切换前保存失败，已取消切换作品，请检查上方状态提示后重试。";
+    }
+  };
+
   /** Create or reopen a local project directory, then enter its workbench. */
   const openProject = async (root: string, name: string): Promise<OpenWorkResult> => {
     if (!api) return { ok: false, message: "本地服务尚未就绪。" };
     setBusy(true);
     try {
+      const blocked = await ensureLeaveSafe();
+      if (blocked) return { ok: false, message: blocked };
       const opened = await api.createProject(root, name);
       const openedSession = await api.openSession(opened.projectId);
       activate(api, opened, openedSession);
@@ -204,6 +319,8 @@ export default function App() {
     if (!api) return { ok: false, message: "本地服务尚未就绪。" };
     setBusy(true);
     try {
+      const blocked = await ensureLeaveSafe();
+      if (blocked) return { ok: false, message: blocked };
       const opened = await api.createProject(root, name);
       const openedSession = await api.openSession(opened.projectId);
       await api.importDocument(opened.projectId, payload);
@@ -244,21 +361,50 @@ export default function App() {
       <p role="alert">{error}</p>
       <button className="secondary-button" onClick={() => window.location.reload()}>重新连接</button></main>;
   }
-  if (!shell || !api) {
+  if (!shell || !api || !bootstrap) {
     return <main className="fatal-screen"><div className="loading-mark" />
       <p>正在铺开纸面，连接本地书库…</p></main>;
   }
+  if (authStatus?.appMode === "client") {
+    if (!user) {
+      return <AuthScreen
+        bootstrap={bootstrap}
+        status={authStatus}
+        onAuthenticated={(nextUser) => void handleAuthenticated(nextUser)}
+        onRetryStatus={() => void refreshAuthStatus()}
+      />;
+    }
+    if (user.mustChangePassword) {
+      return <ForcedPasswordScreen
+        bootstrap={bootstrap}
+        user={user}
+        onChanged={(nextUser) => void handlePasswordChanged(nextUser)}
+        onLogout={() => void handleLogout()}
+      />;
+    }
+  }
+  const accountMenu = user ? (
+    <AccountMenu
+      bootstrap={bootstrap}
+      user={user}
+      api={api}
+      centralUrl={authStatus?.centralUrl}
+      onUpdated={setUser}
+      onLogout={() => void handleLogout()}
+    />
+  ) : undefined;
 
   const inWorkbench = module === "works" && editing && !!project;
   return (
     <div className={`studio-layout ${inWorkbench ? "is-workbench" : ""}`}>
-      {!inWorkbench && <ModuleNav active={module} onChange={selectModule} />}
+      {!inWorkbench && <ModuleNav active={module} onChange={selectModule} accountMenu={accountMenu} />}
       <div className="studio-stage">
         {project && (
           <div className="studio-view" hidden={!(module === "works" && editing)}>
             <Workbench key={workbenchKey} api={api} project={project}
               readOnly={session?.readOnly ?? false} readOnlyReasons={session?.readOnlyReasons ?? []}
               onRefreshSession={refreshSession} onSelectDirectory={() => shell.selectDirectory()}
+              beforeLeaveRef={leaveGuardRef} accountMenu={accountMenu}
               onOpenProject={async (root, name) => (await openProject(root, name)).ok}
               onExitLibrary={() => setEditing(false)} />
           </div>

@@ -53,7 +53,9 @@ class PathGuard:
             current = current / part
             if not current.exists() and not current.is_symlink():
                 continue
-            attributes = current.lstat().st_file_attributes
+            # st_file_attributes is Windows-only; on other platforms the
+            # getattr default lets the is_symlink() check below stay in charge.
+            attributes = getattr(current.lstat(), "st_file_attributes", 0)
             is_reparse = bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
             if current.is_symlink() or is_reparse:
                 raise AuthorizationError("Symbolic links and reparse points are not allowed")

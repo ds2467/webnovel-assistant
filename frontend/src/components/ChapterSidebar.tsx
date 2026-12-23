@@ -217,6 +217,9 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
             <Icon name="plus" className="h-4 w-4" />新建章节</button>
         </div>
       </div>
+      {props.error && !creating && volumeEditor?.mode !== "add" && (
+        <p role="alert" className="form-error chapter-action-error">{props.error}</p>
+      )}
       {volumeEditor?.mode === "add" && (
         <div className="chapter-create-top">
           <form onSubmit={(event) => void submitVolume(event)} className="create-form">
@@ -424,10 +427,10 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                       </select>
                     )}
                     <button type="button" className="chapter-action" aria-label={`重命名 ${chapter.title}`}
-                      disabled={props.busy || props.readOnly} onClick={() => startRename(chapter)}>
+                      title="重命名" disabled={props.busy || props.readOnly} onClick={() => startRename(chapter)}>
                       <Icon name="edit" /><span>重命名</span></button>
                     <button type="button" className="chapter-action" aria-label={`删除 ${chapter.title}`}
-                      disabled={props.busy || props.readOnly} onClick={() => setAction({ kind: "delete", id: chapter.id })}>
+                      title="删除" disabled={props.busy || props.readOnly} onClick={() => setAction({ kind: "delete", id: chapter.id })}>
                       <Icon name="trash" /><span>删除</span></button>
                   </div>}
                 </>}

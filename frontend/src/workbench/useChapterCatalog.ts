@@ -95,24 +95,20 @@ export function useChapterCatalog({
     setNavigationBusy(true);
     setActionError("");
     try {
+      if (editor.status === "conflict") {
+        setActionError("当前章节存在版本冲突，请先在上方提示中选择以磁盘为准或用我的版本覆盖，再切换章节。");
+        return;
+      }
       const canLeave = !selected
         || editor.status === "recovery"
-        || editor.status === "conflict"
         || await editor.save();
       if (!canLeave) {
         setActionError("当前章节尚未安全保存，请先处理上方状态提示。");
         return;
       }
-      // A conflicted chapter must not be left with an unreplayable log behind:
-      // that log would turn the whole project read-only on the next open. Keep
-      // the disk version, archive the draft, then move on.
-      if (editor.status === "conflict") {
-        await api.resolveConflict(projectId, selected!.id, "keep_disk");
-        await refresh();
-      }
       setSelectedId(chapterId);
     } catch {
-      setActionError("冲突留档失败，请先在上方提示中处置后再切换章节。");
+      setActionError("切换章节失败，请先检查上方状态提示。");
     } finally {
       setNavigationBusy(false);
     }
@@ -128,6 +124,9 @@ export function useChapterCatalog({
       const result = await api.resolveConflict(
         projectId, selected.id, choice, fresh.fileHash,
       );
+      // The old batch queue belongs to the conflicted baseline: drop it before
+      // rotating the page token / reloading so nothing replays under the new session.
+      editor.releaseQueue();
       setReloadNonce((value) => value + 1);
       await refresh();
       if (onRefreshSession && (readOnly || result.readOnly !== readOnly)) {
@@ -338,19 +337,19 @@ export function useChapterCatalog({
     setUndoBusy(true);
     setActionError("");
     try {
-      // Restoring switches the editor back to the restored chapter; save or
-      // archive the currently selected chapter first so edits are not lost.
+      // Restoring switches the editor back to the restored chapter; save the
+      // currently selected chapter first so edits are not lost. A conflicted
+      // chapter must be resolved explicitly — never silently keep the disk copy.
+      if (editor.status === "conflict") {
+        setActionError("当前章节存在版本冲突，请先在上方提示中处置后再撤销删除。");
+        return;
+      }
       const canLeave = !selected
         || editor.status === "recovery"
-        || editor.status === "conflict"
         || await editor.save();
       if (!canLeave) {
         setActionError("当前章节尚未安全保存，请先处理上方状态提示。");
         return;
-      }
-      if (selected && editor.status === "conflict") {
-        await api.resolveConflict(projectId, selected.id, "keep_disk");
-        await refresh();
       }
       await api.restoreTrash(undoEntry.trashId);
       const restoredId = undoEntry.chapterId;

@@ -1,5 +1,208 @@
 {
   "models": {
+    "AdminAuditView": {
+      "fields": {
+        "action": {
+          "annotation": "str",
+          "required": true
+        },
+        "actorId": {
+          "annotation": "str",
+          "required": true
+        },
+        "actorUsername": {
+          "annotation": "str",
+          "required": false
+        },
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "detail": {
+          "annotation": "str",
+          "required": false
+        },
+        "id": {
+          "annotation": "int",
+          "required": true
+        },
+        "targetId": {
+          "annotation": "str",
+          "required": false
+        },
+        "targetType": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "AdminOverview": {
+      "fields": {
+        "accountActive": {
+          "annotation": "int",
+          "required": false
+        },
+        "accountNewToday": {
+          "annotation": "int",
+          "required": false
+        },
+        "accountTotal": {
+          "annotation": "int",
+          "required": false
+        },
+        "activeLast7Days": {
+          "annotation": "int",
+          "required": false
+        },
+        "activeToday": {
+          "annotation": "int",
+          "required": false
+        },
+        "aiCallsMonth": {
+          "annotation": "int",
+          "required": false
+        },
+        "aiCallsToday": {
+          "annotation": "int",
+          "required": false
+        },
+        "aiCost7Days": {
+          "annotation": "float",
+          "required": false
+        },
+        "aiCostMonth": {
+          "annotation": "float",
+          "required": false
+        },
+        "aiCostToday": {
+          "annotation": "float",
+          "required": false
+        },
+        "aiFailedMonth": {
+          "annotation": "int",
+          "required": false
+        },
+        "aiTokensMonth": {
+          "annotation": "int",
+          "required": false
+        },
+        "chapterTotal": {
+          "annotation": "int",
+          "required": false
+        },
+        "lastReportedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "reportedAccountCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "serverTime": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "staleAccountCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "todayWordTotal": {
+          "annotation": "int",
+          "required": false
+        },
+        "wordTotal": {
+          "annotation": "int",
+          "required": false
+        },
+        "workTotal": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "AdminResetPasswordRequest": {
+      "fields": {
+        "newPassword": {
+          "annotation": "str | None",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "AdminResetPasswordResult": {
+      "fields": {
+        "temporaryPassword": {
+          "annotation": "str",
+          "required": true
+        },
+        "userId": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "AdminUserCreateRequest": {
+      "fields": {
+        "displayName": {
+          "annotation": "str",
+          "required": true
+        },
+        "mustChangePassword": {
+          "annotation": "bool",
+          "required": false
+        },
+        "password": {
+          "annotation": "str",
+          "required": true
+        },
+        "role": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "username": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "AdminUserUpdateRequest": {
+      "fields": {
+        "displayName": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "role": {
+          "annotation": "Optional",
+          "required": false
+        },
+        "status": {
+          "annotation": "Optional",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "AdminUserView": {
+      "fields": {
+        "activeModelCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "stats": {
+          "annotation": "auth.ClientStatsView | None",
+          "required": false
+        },
+        "user": {
+          "annotation": "CentralUserView",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
     "AutoBackupResult": {
       "fields": {
         "backup": {
@@ -1012,6 +1215,174 @@
       },
       "module": "chapter"
     },
+    "CentralAuthConfig": {
+      "fields": {
+        "initialized": {
+          "annotation": "bool",
+          "required": true
+        },
+        "registrationMode": {
+          "annotation": "Literal",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "CentralHealthView": {
+      "fields": {
+        "initialized": {
+          "annotation": "bool",
+          "required": true
+        },
+        "minClientVersion": {
+          "annotation": "str",
+          "required": false
+        },
+        "quotaTimezone": {
+          "annotation": "str",
+          "required": false
+        },
+        "serverTime": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "serviceVersion": {
+          "annotation": "str",
+          "required": false
+        },
+        "status": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "CentralLoginRequest": {
+      "fields": {
+        "password": {
+          "annotation": "str",
+          "required": true
+        },
+        "username": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "CentralRegisterRequest": {
+      "fields": {
+        "displayName": {
+          "annotation": "str",
+          "required": true
+        },
+        "inviteCode": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "password": {
+          "annotation": "str",
+          "required": true
+        },
+        "username": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "CentralSessionView": {
+      "fields": {
+        "csrfToken": {
+          "annotation": "str",
+          "required": true
+        },
+        "expiresAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "token": {
+          "annotation": "str",
+          "required": true
+        },
+        "user": {
+          "annotation": "CentralUserView",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "CentralSetupRequest": {
+      "fields": {
+        "displayName": {
+          "annotation": "str",
+          "required": true
+        },
+        "password": {
+          "annotation": "str",
+          "required": true
+        },
+        "username": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "CentralUserView": {
+      "fields": {
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "displayName": {
+          "annotation": "str",
+          "required": true
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "lastLoginAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "mustChangePassword": {
+          "annotation": "bool",
+          "required": false
+        },
+        "role": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "signupSource": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "username": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "ChangePasswordRequest": {
+      "fields": {
+        "newPassword": {
+          "annotation": "str",
+          "required": true
+        },
+        "oldPassword": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
     "ChapterCard": {
       "fields": {
         "chapterId": {
@@ -1265,6 +1636,64 @@
       },
       "module": "chapter"
     },
+    "ClientStatsReport": {
+      "fields": {
+        "chapterCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "clientVersion": {
+          "annotation": "str",
+          "required": false
+        },
+        "todayWords": {
+          "annotation": "int",
+          "required": false
+        },
+        "totalWords": {
+          "annotation": "int",
+          "required": false
+        },
+        "workCount": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "ClientStatsView": {
+      "fields": {
+        "chapterCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "clientVersion": {
+          "annotation": "str",
+          "required": false
+        },
+        "reportedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "todayWords": {
+          "annotation": "int",
+          "required": false
+        },
+        "totalWords": {
+          "annotation": "int",
+          "required": false
+        },
+        "userId": {
+          "annotation": "str",
+          "required": true
+        },
+        "workCount": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
     "CloudSyncConfigRequest": {
       "fields": {
         "directory": {
@@ -1285,6 +1714,10 @@
           "required": false
         },
         "destination": {
+          "annotation": "str",
+          "required": true
+        },
+        "oneTimeGrant": {
           "annotation": "str",
           "required": true
         }
@@ -3809,6 +4242,64 @@
       },
       "module": "marketplace"
     },
+    "InvitationCreateRequest": {
+      "fields": {
+        "expiresAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "maxUses": {
+          "annotation": "int",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "InvitationView": {
+      "fields": {
+        "code": {
+          "annotation": "str",
+          "required": true
+        },
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "createdBy": {
+          "annotation": "str",
+          "required": true
+        },
+        "expiresAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "maxUses": {
+          "annotation": "int",
+          "required": true
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "usedCount": {
+          "annotation": "int",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
     "JournalOperation": {
       "fields": {
         "afterContent": {
@@ -3921,6 +4412,109 @@
         }
       },
       "module": "studio"
+    },
+    "LocalAuthStatus": {
+      "fields": {
+        "appMode": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "authenticated": {
+          "annotation": "bool",
+          "required": true
+        },
+        "centralAvailable": {
+          "annotation": "bool",
+          "required": false
+        },
+        "centralUrl": {
+          "annotation": "str",
+          "required": false
+        },
+        "clientSupported": {
+          "annotation": "bool",
+          "required": false
+        },
+        "clientVersion": {
+          "annotation": "str",
+          "required": false
+        },
+        "initialized": {
+          "annotation": "bool",
+          "required": false
+        },
+        "minClientVersion": {
+          "annotation": "str",
+          "required": false
+        },
+        "registrationMode": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "upgradeMessage": {
+          "annotation": "str",
+          "required": false
+        },
+        "user": {
+          "annotation": "auth.CentralUserView | None",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "LoginAuditPage": {
+      "fields": {
+        "items": {
+          "annotation": "list",
+          "required": false
+        },
+        "limit": {
+          "annotation": "int",
+          "required": false
+        },
+        "offset": {
+          "annotation": "int",
+          "required": false
+        },
+        "total": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "auth"
+    },
+    "LoginAuditView": {
+      "fields": {
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "id": {
+          "annotation": "int",
+          "required": true
+        },
+        "ip": {
+          "annotation": "str",
+          "required": false
+        },
+        "ok": {
+          "annotation": "bool",
+          "required": true
+        },
+        "reason": {
+          "annotation": "str",
+          "required": false
+        },
+        "userId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "username": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
     },
     "MarketPackView": {
       "fields": {
@@ -4203,6 +4797,10 @@
         "baseUrl": {
           "annotation": "str",
           "required": true
+        },
+        "central": {
+          "annotation": "dict | None",
+          "required": false
         },
         "keyConfigured": {
           "annotation": "bool",
@@ -5241,6 +5839,24 @@
         }
       },
       "module": "chapter"
+    },
+    "RegistrationSettingsUpdateRequest": {
+      "fields": {
+        "registrationMode": {
+          "annotation": "Literal",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "RegistrationSettingsView": {
+      "fields": {
+        "registrationMode": {
+          "annotation": "Literal",
+          "required": true
+        }
+      },
+      "module": "auth"
     },
     "RestoreResult": {
       "fields": {

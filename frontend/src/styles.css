@@ -4,7 +4,31 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif; color: #292b28; background: #efede7; font-synthesis: none; }
+/* 纸墨语义令牌：与 tailwind.config.js 的 canvas/paper/sidebar/ink/muted/line/accent 一一对应，
+   供历史 CSS 与新增工作面共用 var(--*) 引用，避免出现第二套蓝灰配色。 */
+:root {
+  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  color: #292b28;
+  background: #efede7;
+  font-synthesis: none;
+  --canvas: #efede7;
+  --paper: #fbfaf6;
+  --sidebar: #f5f3ed;
+  --ink: #292b28;
+  --muted: #858278;
+  --line: #dedbd2;
+  --accent: #a24d38;
+  --accent-soft: rgba(162, 77, 56, .08);
+  --surface-subtle: #f5f3ed;
+  --success: #56705b;
+  --success-soft: rgba(110, 137, 115, .12);
+  --warning: #8a6428;
+  --warning-soft: rgba(166, 124, 0, .12);
+  --danger: #a24d38;
+  --danger-soft: rgba(162, 77, 56, .09);
+  --shadow-popover: 0 4px 16px rgb(0 0 0 / .06);
+  --shadow-modal: 0 12px 40px rgb(0 0 0 / .12);
+}
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 960px; }
 button, input, textarea { font: inherit; }
@@ -24,19 +48,19 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .save-button kbd { @apply ml-2 border-l border-white/20 pl-3 font-sans text-[10px] text-white/60; }
   /* 顶栏动作条：用作者的动作命名，不用模块名。低频入口仍走右栏 */
   .header-acts { @apply ml-6 mr-auto flex items-center gap-0.5; }
-  .header-act { @apply flex h-8 items-center gap-1.5 rounded px-2.5 text-[11px] text-ink/70 transition hover:bg-black/5 hover:text-ink disabled:opacity-40; }
-  .header-act kbd { @apply rounded border border-line px-1 font-sans text-[9px] leading-4 text-muted/70; }
+  .header-act { @apply flex h-8 items-center gap-1.5 rounded px-2.5 text-[12px] text-ink/70 transition hover:bg-black/5 hover:text-ink disabled:opacity-40; }
+  .header-act kbd { @apply rounded border border-line px-1 font-sans text-[10px] leading-4 text-muted/70; }
   .header-act-primary { @apply px-3 font-medium text-accent ring-1 ring-inset ring-accent/30 hover:bg-accent/10 hover:text-accent; }
   .header-act-sep { @apply mx-1.5 h-4 w-px bg-line; }
   .primary-button { @apply flex h-11 items-center justify-center gap-2 rounded-md bg-ink px-4 text-sm text-paper transition hover:bg-accent disabled:opacity-40; }
   .secondary-button { @apply flex h-10 items-center justify-center gap-2 rounded-md border border-line bg-transparent px-4 text-xs text-ink transition hover:border-muted; }
-  .eyebrow { @apply text-[10px] font-medium uppercase tracking-[0.24em] text-accent; }
+  .eyebrow { @apply text-[11px] font-medium uppercase tracking-[0.2em] text-accent; }
   .field-label { @apply block space-y-2 text-xs font-medium text-ink; }
   .text-field { @apply mt-2 block h-11 w-full rounded-md border border-line bg-white/50 px-3 text-sm text-ink placeholder:text-muted/60 focus:border-accent; }
   .form-error { @apply rounded-md bg-accent/10 px-3 py-2 text-xs leading-5 text-accent; }
 
   /* 右栏宽度由 --rail-width 驱动（拖拽后内联覆盖，220–560 由 JS 夹紧）；fallback 292px 保持初始布局不变。 */
-  .workbench-grid { display: grid; grid-template-columns: 258px minmax(0, 1fr) var(--rail-width, 292px); height: calc(100vh - 65px); transition: grid-template-columns 220ms ease; position: relative; }
+  .workbench-grid { display: grid; grid-template-columns: 258px minmax(0, 1fr) var(--rail-width, 292px); height: calc(100vh - 65px); transition: grid-template-columns 160ms ease; position: relative; }
   .workbench-grid.is-resizing { transition: none; }
   .workbench-grid.status-collapsed { grid-template-columns: 258px minmax(0, 1fr) 0; }
   /* 作品页左侧栏收起为与一级导航同宽的图标窄条 */
@@ -59,8 +83,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .workbench-tools { @apply flex shrink-0 flex-col gap-2 px-4 pb-2 pt-3; }
   .workbench-tool-button { @apply w-full; }
   .tool-dropdown { @apply relative; }
-  .tool-dropdown-popover { @apply absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-xl border border-line bg-paper p-2 shadow-xl; }
-  .tool-dropdown-heading { @apply px-2 pb-1 pt-1.5 text-[9px] font-medium uppercase tracking-[0.16em] text-muted; }
+  .tool-dropdown-popover { @apply absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-md border border-line bg-paper p-2; box-shadow: var(--shadow-popover); }
+  .tool-dropdown-heading { @apply px-2 pb-1 pt-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted; }
   .tool-dropdown-item { @apply flex w-full items-center justify-between gap-2 rounded-lg px-2 py-2 text-left text-xs text-ink transition hover:bg-accent/5; }
   .tool-dropdown-item small { @apply text-[9px] text-muted; }
   .tool-dropdown-grid { @apply grid grid-cols-3 gap-1.5 px-1 pb-1; }
@@ -92,32 +116,33 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .chapter-nav { @apply min-h-0 flex-1 overflow-y-auto px-3 pb-5; }
   .volume-title { @apply px-2 pb-2 pt-4 text-[10px] tracking-[0.18em] text-muted; }
   .chapter-item { @apply relative flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[13px] text-muted transition hover:bg-black/[0.035] hover:text-ink disabled:opacity-50; }
-  .chapter-item.is-active { @apply bg-paper text-ink shadow-sm; }
+  .chapter-item.is-active { @apply bg-paper text-ink; }
   .chapter-item.is-active::before { content: ""; @apply absolute bottom-2.5 left-0 top-2.5 w-0.5 rounded-full bg-accent; }
-  .chapter-number { @apply shrink-0 font-mono text-[10px] text-muted/70; }
+  .chapter-number { @apply shrink-0 font-mono text-[11px] text-muted/70; }
   /* 状态只用一个色点：四态共用一个紧凑点位，文字状态仍在悬停/操作条与无障碍标签里 */
   .chapter-status-dot { @apply h-1.5 w-1.5 shrink-0 rounded-full bg-muted/35; }
   .chapter-status-dot[data-status="修改中"] { @apply bg-[#b98342]; }
   .chapter-status-dot[data-status="定稿"] { @apply bg-[#6e8973]; }
   .chapter-status-dot[data-status="已发布"] { @apply bg-[#4a6f8a]; }
-  .chapter-status-select { height: 24px; max-width: 72px; border: 1px solid rgba(0,0,0,.1);
-    border-radius: 4px; background: rgba(255,255,255,.55); padding: 0 4px; font-size: 10px;
+  .chapter-status-select { height: 24px; max-width: 62px; border: 1px solid var(--line);
+    border-radius: 4px; background: rgba(255,255,255,.55); padding: 0 2px; font-size: 11px;
     color: #6f6a63; outline: none; }
   .chapter-status-select:focus-visible { border-color: #56705b; box-shadow: 0 0 0 2px rgba(86,112,91,.18); }
   .chapter-status-select:disabled { opacity: .45; }
-  .chapter-meta { @apply shrink-0 font-mono text-[10px] font-normal text-muted/80; }
-  .chapter-recovery { @apply shrink-0 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[9px] text-accent; }
+  .chapter-meta { @apply shrink-0 font-mono text-[11px] font-normal text-muted/80; }
+  .chapter-recovery { @apply shrink-0 rounded-sm bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent; }
   .chapter-row { @apply relative; content-visibility: auto; contain-intrinsic-size: auto 46px; }
   .volume-virtual-spacer { width: 100%; pointer-events: none; }
   .skip-link { position: fixed; left: 12px; top: 12px; z-index: 120; transform: translateY(-180%);
-    border-radius: 8px; background: #fff; padding: 8px 12px; font-size: 12px; color: #2b2622;
+    border-radius: 6px; background: #fff; padding: 8px 12px; font-size: 12px; color: #2b2622;
     box-shadow: 0 4px 16px rgba(0, 0, 0, .16); transition: transform .15s ease; }
   .skip-link:focus { transform: translateY(0); outline: 2px solid #56705b; outline-offset: 2px; }
-  /* 操作行放在选中项下方，而不是悬浮压住字数——与星月的「选中才有操作条」一致 */
-  .chapter-actions { @apply -mt-0.5 flex items-center justify-end gap-1 pb-1.5 pr-2; }
-  .chapter-action { @apply flex h-6 items-center gap-1 rounded px-1.5 text-[10px] text-muted/70 transition hover:bg-black/5 hover:text-accent disabled:opacity-40; }
-  .chapter-action svg { @apply h-3 w-3; }
-  .chapter-inline-form { @apply space-y-2 rounded-md bg-paper p-3 shadow-sm; }
+  /* 操作行放在选中项下方，图标化避免 258px 侧栏内换行挤压正文标题 */
+  .chapter-actions { @apply -mt-0.5 flex flex-nowrap items-center justify-end gap-0.5 pb-1.5 pr-2; }
+  .chapter-action { @apply flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted/70 transition hover:bg-black/5 hover:text-accent disabled:opacity-40; }
+  .chapter-action svg { @apply h-3.5 w-3.5; }
+  .chapter-action span { @apply sr-only; }
+  .chapter-inline-form { @apply space-y-2 rounded-md border border-line bg-paper p-3; }
   .chapter-inline-form .text-field { @apply mt-0 h-9 text-xs; }
   .chapter-inline-form .primary-button { @apply h-9 text-xs; }
   .chapter-inline-form .secondary-button { @apply h-9 px-3; }
@@ -128,7 +153,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .create-form { @apply space-y-3; }
   .create-form .text-field { @apply h-9 text-xs; }
 
-  .editor-column { @apply relative flex min-w-0 flex-col bg-paper; background-image: radial-gradient(circle at 20% 0, rgba(162,77,56,.025), transparent 32%); }
+  .editor-column { @apply relative flex min-w-0 flex-col bg-paper; }
   .editor-heading { @apply relative mx-auto w-full max-w-[800px] shrink-0 px-14 pb-5 pt-9; }
   .editor-heading h1 { @apply mt-2 font-manuscript text-[27px] font-medium tracking-[0.06em] text-ink; }
   /* 字数就地显示在标题右侧，不做仪表盘 */
@@ -138,7 +163,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .title-rule { @apply mt-5 block h-px w-10 bg-accent/60; }
   .editor-scroll { @apply min-h-0 flex-1 overflow-y-auto; }
   .manuscript-editor { @apply mx-auto block h-full min-h-[320px] w-full max-w-[800px] resize-none bg-transparent px-14 pb-16 pt-2 font-manuscript text-[18px] leading-[2.05] tracking-[0.045em] text-ink caret-accent placeholder:text-muted/40 focus:outline-none read-only:text-muted; }
-  .editor-footer { @apply flex h-11 shrink-0 items-center justify-between border-t border-line px-6 text-[10px] tracking-wide text-muted; }
+  .editor-footer { @apply flex h-11 shrink-0 items-center justify-between border-t border-line px-6 text-[11px] tracking-wide text-muted; }
   .editor-footer em { @apply not-italic text-accent; }
   .empty-catalog { @apply m-auto max-w-sm px-8 text-center; }
   .empty-catalog > span { @apply mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-line text-accent; }
@@ -158,51 +183,51 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   #chapter-status { @apply min-w-0 overflow-hidden border-l border-line bg-sidebar; }
   .status-sidebar { @apply flex h-full w-full; }
   .status-inner { @apply flex w-full flex-col overflow-y-auto; }
-  /* 编辑区顶部的 AI 动作条：药丸入口（查 / 续写 / 审查 / 细纲 / 去味 / AI 助手），窄屏横向滑动不换行。 */
+  /* 编辑区顶部的 AI 动作条：分段标签入口（查 / 续写 / 审查 / 细纲 / 去味 / AI 助手），窄屏横向滑动不换行。 */
   .editor-actionbar { @apply flex shrink-0 items-center gap-2 border-b border-line/70 bg-paper/95 px-6 py-2.5; }
-  .editor-actionbar-tabs { @apply flex min-w-0 items-center gap-1.5 overflow-x-auto; scrollbar-width: none; }
+  .editor-actionbar-tabs { @apply flex min-w-0 items-center gap-1 overflow-x-auto; scrollbar-width: none; }
   .editor-actionbar-tabs::-webkit-scrollbar { display: none; }
-  .editor-action { @apply inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-full border border-line bg-white/60 px-3 text-[11px] font-medium text-ink/75 transition hover:border-accent/50 hover:text-accent; }
+  .editor-action { @apply inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded-md border border-line bg-white/60 px-3 text-[12px] text-ink/75 transition hover:border-accent/50 hover:text-accent; }
   .editor-action.is-active { @apply border-ink bg-ink text-paper hover:border-ink hover:text-paper; }
-  /* 「更多功能」下拉框：贴在 AI 助手药丸旁，收纳低频作品工具 */
+  /* 「更多功能」下拉框：贴在 AI 助手旁，收纳低频作品工具 */
   .more-menu { @apply relative ml-auto shrink-0; }
   .more-menu-trigger { @apply gap-1.5; }
   .more-menu-trigger svg { @apply h-3.5 w-3.5; }
   .more-menu-trigger .more-menu-chevron { @apply h-3 w-3 transition-transform duration-150; }
   .more-menu-trigger .more-menu-chevron.is-open { transform: rotate(90deg); }
-  .more-menu-popover { @apply absolute right-0 top-[calc(100%+6px)] z-40 w-[320px] max-w-[min(320px,88vw)] max-h-[min(70vh,520px)] overflow-y-auto rounded-xl border border-line bg-paper p-2 shadow-xl; }
-  .more-menu-list { @apply flex flex-col gap-1.5; }
-  .more-menu-list .future-action { @apply rounded-lg; }
+  .more-menu-popover { @apply absolute right-0 top-[calc(100%+6px)] z-40 w-[320px] max-w-[min(320px,88vw)] max-h-[min(70vh,520px)] overflow-y-auto rounded-md border border-line bg-paper p-1.5; box-shadow: var(--shadow-popover); }
+  .more-menu-list { @apply flex flex-col; }
+  .more-menu-list .future-action { @apply rounded-md; }
   .more-menu-popover .candidate-panel, .more-menu-popover .snapshot-panel { @apply border-0 bg-transparent p-1; }
   .rail-pane { @apply min-h-0; }
   .save-state { @apply flex items-start gap-3; }
-  .state-icon { @apply flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#6e8973]/10 text-[#6e8973]; }
+  .state-icon { @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#6e8973]/10 text-[#6e8973]; }
   .state-icon svg { @apply h-4 w-4; }
   .save-state.is-warning .state-icon { @apply bg-accent/10 text-accent; }
   .save-state h2 { @apply pt-0.5 text-xs font-medium; }
-  .save-state p { @apply mt-2 text-[11px] leading-5 text-muted; }
-  .recovery-indicator { @apply mt-5 flex items-center gap-2 border-t border-line pt-4 text-[10px] text-muted; }
+  .save-state p { @apply mt-1 text-[11px] leading-5 text-muted; }
+  .recovery-indicator { @apply mt-5 flex items-center gap-2 border-t border-line pt-4 text-[11px] text-muted; }
   .recovery-indicator > span { @apply h-1.5 w-1.5 rounded-full; }
-  .section-kicker { @apply pb-2 text-[10px] tracking-[0.18em] text-muted; }
+  .section-kicker { @apply pb-2 text-[11px] tracking-[0.18em] text-muted; }
 
   /* 右栏助手槽 · 工作面：入口已上移到编辑区顶部，这里直接贴顶 */
   .rail-section { @apply sticky top-0 z-10 shrink-0 border-b border-line bg-sidebar px-5 pb-3 pt-3; }
   .rail-query { @apply space-y-3; }
   .rail-head { @apply flex h-5 items-center justify-between gap-2; }
-  .rail-kicker { @apply text-[10px] leading-3 tracking-[0.15em] text-muted; }
-  .rail-link { @apply whitespace-nowrap text-[10px] leading-3 text-muted transition hover:text-accent disabled:opacity-40; }
+  .rail-kicker { @apply text-[11px] leading-4 tracking-[0.14em] text-muted; }
+  .rail-link { @apply whitespace-nowrap text-[11px] leading-4 text-muted transition hover:text-accent disabled:opacity-40; }
   .rail-link.is-danger { @apply mt-1 text-muted/80 hover:text-accent; }
   .rail-search-box { @apply flex items-center gap-1.5; }
   .rail-search-box input { @apply h-8 min-w-0 flex-1 rounded border border-line bg-white/70 px-2 text-xs text-ink outline-none focus:border-accent; }
   .rail-go { @apply h-8 w-9 shrink-0 rounded bg-ink/85 text-[11px] text-white transition hover:bg-ink disabled:opacity-35; }
-  .rail-note { @apply text-[10px] leading-4 text-muted; }
+  .rail-note { @apply text-[11px] leading-4 text-muted; }
   .rail-results { @apply max-h-64 space-y-1.5 overflow-y-auto; }
   .rail-results li { @apply rounded border border-line/70 bg-white/40 px-2.5 py-2; }
   .rail-result-head { @apply flex items-baseline justify-between gap-2; }
-  .rail-result-head strong { @apply truncate text-[11px] font-medium text-ink; }
-  .rail-result-head span { @apply shrink-0 text-[9px] text-muted; }
-  .rail-results p { @apply mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[10px] leading-4 text-ink/70; }
-  .rail-empty { @apply border-dashed text-center text-[10px] leading-4 text-muted; }
+  .rail-result-head strong { @apply truncate text-[12px] font-medium text-ink; }
+  .rail-result-head span { @apply shrink-0 text-[11px] text-muted; }
+  .rail-results p { @apply mt-1 line-clamp-3 whitespace-pre-wrap break-words text-[11px] leading-4 text-ink/70; }
+  .rail-empty { @apply border-dashed text-center text-[11px] leading-4 text-muted; }
   .rail-drawer { @apply border-t border-line/70 pt-3; }
   .rail-drawer-toggle { @apply flex flex-1 items-center gap-1.5 text-[10px] text-muted transition hover:text-ink; }
   .rail-drawer-toggle em { @apply not-italic text-muted/70; }
@@ -218,23 +243,25 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .rail-actions .primary-button, .rail-actions .secondary-button, .rail-actions .danger-button { @apply h-7 flex-1 px-2 text-[11px]; }
   .rail-confirm { @apply space-y-1.5 rounded border border-accent/30 bg-accent/[0.04] p-2; }
   .rail-confirm p { @apply text-[10px] leading-4 text-muted; }
-  .future-action { @apply flex w-full cursor-default items-center gap-3 rounded-md px-2 py-3 text-left text-xs text-muted/75; }
-  .future-action > svg { @apply h-4 w-4; }
-  .future-action > span { @apply flex-1; }
-  .future-action small { @apply ml-2 text-[9px] text-accent; }
-  .future-action em { @apply text-[9px] not-italic text-muted/60; }
-  .future-action.is-active { @apply cursor-pointer border border-accent/40 bg-accent/5 text-ink; }
-  .future-action.is-active em { @apply text-accent; }
+  /* 对齐列表行：去掉边框卡片与重复的「点击操作」，用细分隔线和悬停反馈表达层次 */
+  .future-action { @apply flex w-full cursor-default items-center gap-2.5 border-b border-line/60 px-2 py-2.5 text-left text-xs text-muted/75 last:border-b-0; }
+  .future-action > svg { @apply h-4 w-4 shrink-0; }
+  .future-action > span { @apply flex min-w-0 flex-1 flex-col gap-0.5; }
+  .future-action small { @apply truncate text-[11px] text-muted; }
+  .future-action em { @apply hidden not-italic; }
+  .future-action.is-active { @apply cursor-pointer text-ink transition hover:bg-black/[0.035]; }
+  .workbench-tools { @apply gap-0 px-4 pb-2 pt-1; }
+  .workbench-tools .future-action { @apply px-1.5; }
   .recovery-confirm { @apply rounded-md border border-accent/40 bg-accent/5 p-3 text-[11px] leading-6 text-ink; }
-  .recovery-preview { @apply mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded bg-paper/70 p-2 font-sans text-[10px] text-muted; }
+  .recovery-preview { @apply mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-words rounded bg-paper/70 p-2 font-sans text-[11px] text-muted; }
   .recovery-confirm .primary-button { @apply h-9 text-xs; }
   .recovery-confirm .secondary-button { @apply h-9; }
   .snapshot-panel { @apply rounded-md border border-line bg-paper/60 p-3; }
   .snapshot-input { @apply h-9 rounded border border-line bg-white/60 px-2 text-[11px] text-ink outline-none transition focus:border-accent; }
   .snapshot-item { @apply flex items-center gap-2 rounded border border-line/70 bg-white/40 px-2 py-2; }
-  .shortcut-note { @apply rounded-md border border-line/70 bg-paper/50 px-3 py-3 text-[9px] leading-5 text-muted; }
+  .shortcut-note { @apply border-t border-line/70 pt-3 text-[11px] leading-5 text-muted; }
   .shortcut-note p:first-child { @apply mb-1 flex items-center gap-1; }
-  .shortcut-note kbd { @apply rounded border border-line bg-paper px-1 py-0.5 font-sans text-[8px]; }
+  .shortcut-note kbd { @apply rounded border border-line bg-paper px-1 py-0.5 font-sans text-[10px]; }
   .shortcut-note p span:last-child { @apply ml-2; }
 
   .opening-shell { @apply grid min-h-screen grid-cols-[1.1fr_1fr] bg-paper; }
@@ -654,8 +681,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .module-scroll { @apply min-h-0 flex-1 overflow-y-auto; }
   .module-body { @apply mx-auto w-full max-w-[1120px] px-8 py-8; }
   .module-lead { @apply flex flex-wrap items-end justify-between gap-4; }
-  .module-lead h1 { @apply mt-2 font-manuscript text-[26px] font-medium tracking-wide text-ink; }
-  .module-lead p:not(.eyebrow) { @apply mt-2 max-w-2xl text-xs leading-6 text-muted; }
+  .module-lead h1 { @apply mt-1 font-manuscript text-[22px] font-medium tracking-wide text-ink; }
+  .module-lead p:not(.eyebrow) { @apply mt-1.5 max-w-2xl text-xs leading-6 text-muted; }
   .module-actions { @apply flex flex-wrap items-center gap-2; }
   .module-actions .primary-button, .module-actions .secondary-button { @apply h-9 gap-1.5 px-3.5 text-xs; }
   .module-actions .primary-button svg, .module-actions .secondary-button svg { @apply h-4 w-4; }
@@ -664,23 +691,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
   /* 作品：作品卡片网格、新建作品卡与空态 */
   .works-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3; }
-  .work-card { @apply flex min-h-[168px] flex-col rounded-xl border border-line bg-paper p-5 text-left shadow-sm transition; }
-  .work-card.is-current { @apply border-accent/50 ring-1 ring-accent/20; }
+  .work-card { @apply flex min-h-[152px] flex-col rounded-md border border-line bg-paper p-4 text-left transition hover:border-accent/40; }
+  .work-card.is-current { @apply border-accent/60; }
   .work-card-new { @apply items-center justify-center gap-2 border-dashed bg-paper/50 text-muted transition hover:border-accent/50 hover:text-accent; }
-  .work-card-new-icon { @apply flex h-10 w-10 items-center justify-center rounded-full border border-line text-ink transition; }
+  .work-card-new-icon { @apply flex h-9 w-9 items-center justify-center rounded-md border border-line text-ink transition; }
   .work-card-new-icon svg { @apply h-5 w-5; }
   .work-card-new strong { @apply text-xs font-medium text-ink; }
-  .work-card-new small { @apply text-[10px]; }
+  .work-card-new small { @apply text-[11px]; }
   .work-card-head { @apply flex items-start justify-between gap-3; }
   .work-card-head h3 { @apply min-w-0 truncate font-manuscript text-lg font-medium text-ink; }
-  .work-card-badge { @apply shrink-0 rounded-full bg-accent/10 px-2 py-0.5 text-[10px] text-accent; }
-  .work-card-meta { @apply mt-1.5 flex items-center gap-1.5 text-[10px] tracking-wide text-muted; }
+  .work-card-badge { @apply shrink-0 rounded bg-accent/10 px-1.5 py-0.5 text-[11px] text-accent; }
+  .work-card-meta { @apply mt-1.5 flex items-center gap-1.5 text-[11px] tracking-wide text-muted; }
   .work-card-path { @apply mt-3 truncate font-mono text-[10px] text-muted/80; }
   .work-card-actions { @apply mt-auto flex items-center justify-between gap-3 border-t border-line/70 pt-3; }
-  .work-card-actions span { @apply text-[10px] text-muted; }
+  .work-card-actions span { @apply text-[11px] text-muted; }
   .work-card-actions button { @apply shrink-0 text-xs font-medium text-accent transition hover:text-ink disabled:opacity-40; }
-  .works-empty { @apply mt-6 flex flex-col items-center rounded-xl border border-dashed border-line bg-paper/60 px-6 py-14 text-center; }
-  .works-empty-icon { @apply flex h-12 w-12 items-center justify-center rounded-full border border-line text-accent; }
+  .works-empty { @apply mt-6 flex flex-col items-center rounded-md border border-dashed border-line bg-paper/60 px-6 py-12 text-center; }
+  .works-empty-icon { @apply flex h-11 w-11 items-center justify-center rounded-md border border-line text-accent; }
   .works-empty-icon svg { @apply h-5 w-5; }
   .works-empty h2 { @apply mt-4 font-manuscript text-xl font-medium text-ink; }
   .works-empty p { @apply mt-2 max-w-sm text-xs leading-6 text-muted; }
@@ -719,26 +746,26 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .creative-gate { @apply mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/25 bg-accent/[0.05] px-4 py-3 text-xs leading-5 text-ink; }
   .creative-gate .secondary-button { @apply h-8 px-3 text-[11px]; }
   .tools-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4; }
-  .tool-card { @apply relative flex flex-col items-start gap-2 rounded-xl border border-line bg-paper p-5 text-left shadow-sm transition hover:border-accent/50 hover:shadow disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none disabled:hover:border-line; }
-  .tool-card-icon { @apply flex h-9 w-9 items-center justify-center rounded-lg bg-accent/10 text-accent; }
-  .tool-card-icon svg { @apply h-5 w-5; }
+  .tool-card { @apply relative flex flex-col items-start gap-2 rounded-md border border-line bg-paper p-4 text-left transition hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line; }
+  .tool-card-icon { @apply flex h-8 w-8 items-center justify-center rounded-md bg-accent/10 text-accent; }
+  .tool-card-icon svg { @apply h-4 w-4; }
   .tool-card strong { @apply text-sm font-medium text-ink; }
   .tool-card p { @apply text-[11px] leading-5 text-muted; }
   .tool-card.is-soon { @apply border-dashed bg-paper/50; }
-  .tool-card-badge { @apply absolute right-4 top-4 rounded-full bg-ink/[0.06] px-2 py-0.5 text-[10px] not-italic text-muted; }
-  .creative-tool-panel { @apply mt-5 max-w-[600px] space-y-4 rounded-xl border border-line bg-paper p-5 shadow-sm; }
+  .tool-card-badge { @apply absolute right-4 top-4 rounded bg-ink/[0.06] px-1.5 py-0.5 text-[10px] not-italic text-muted; }
+  .creative-tool-panel { @apply mt-5 max-w-[600px] space-y-4 rounded-md border border-line bg-paper p-5; }
 
   /* 提示词 / 知识卡：左侧列表 + 右侧编辑，以及卡片网格 */
   .library-split { @apply mt-6 grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]; }
-  .library-list { @apply flex max-h-[62vh] min-h-[320px] flex-col rounded-xl border border-line bg-paper p-3 shadow-sm; }
+  .library-list { @apply flex max-h-[62vh] min-h-[320px] flex-col rounded-md border border-line bg-paper p-3; }
   .library-search { @apply h-9 w-full rounded-md border border-line bg-white/60 px-3 text-xs text-ink outline-none transition focus:border-accent; }
-  .library-list ul { @apply mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto; }
-  .library-item { @apply flex w-full flex-col gap-0.5 rounded-lg px-3 py-2.5 text-left transition hover:bg-black/[0.035]; }
-  .library-item.is-active { @apply bg-accent/[0.08] ring-1 ring-inset ring-accent/25; }
+  .library-list ul { @apply mt-3 min-h-0 flex-1 space-y-0.5 overflow-y-auto; }
+  .library-item { @apply flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition hover:bg-black/[0.035]; }
+  .library-item.is-active { @apply bg-accent/[0.08]; }
   .library-item strong { @apply truncate text-xs font-medium text-ink; }
-  .library-item small { @apply text-[10px] text-muted; }
+  .library-item small { @apply text-[11px] text-muted; }
   .library-empty-list { @apply px-2 py-6 text-center text-[11px] text-muted; }
-  .library-editor { @apply min-h-[320px] rounded-xl border border-line bg-paper p-5 shadow-sm; }
+  .library-editor { @apply min-h-[320px] rounded-md border border-line bg-paper p-5; }
   .library-textarea { @apply mt-2 block w-full resize-y rounded-md border border-line bg-white/60 px-3 py-2 text-xs leading-6 text-ink outline-none transition placeholder:text-muted/60 focus:border-accent; }
   .library-actions { @apply flex items-center gap-2; }
   .library-actions .primary-button, .library-actions .secondary-button { @apply h-9 shrink-0 whitespace-nowrap px-3.5 text-xs; }
@@ -747,13 +774,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .library-status { @apply text-[11px] text-[#6e8973]; }
   .library-placeholder { @apply flex min-h-[200px] items-center justify-center text-center text-xs leading-6 text-muted; }
   .module-search { @apply w-44; }
-  .cards-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3; }
-  .knowledge-card { @apply flex min-h-[180px] flex-col rounded-xl border border-line bg-paper p-5 shadow-sm transition hover:border-accent/35; }
+  .cards-grid { @apply mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3; }
+  .knowledge-card { @apply flex min-h-[168px] flex-col rounded-md border border-line bg-paper p-4 transition hover:border-accent/35; }
   .knowledge-card header { @apply flex items-center justify-between gap-2; }
-  .knowledge-tag { @apply rounded-full bg-accent/10 px-2 py-0.5 text-[10px] text-accent; }
-  .knowledge-date { @apply font-mono text-[10px] text-muted/70; }
+  .knowledge-tag { @apply rounded bg-accent/10 px-1.5 py-0.5 text-[11px] text-accent; }
+  .knowledge-date { @apply font-mono text-[11px] text-muted/70; }
   .knowledge-card h3 { @apply mt-3 font-manuscript text-lg font-medium text-ink; }
-  .knowledge-card p { @apply mt-2 max-h-24 overflow-hidden whitespace-pre-wrap break-words text-[11px] leading-5 text-muted; }
+  .knowledge-card p { @apply mt-2 max-h-24 overflow-hidden whitespace-pre-wrap break-words text-[12px] leading-5 text-muted; }
   .knowledge-card footer { @apply mt-auto flex items-center justify-end gap-3 border-t border-line/70 pt-3; }
   .knowledge-card footer button { @apply flex items-center gap-1 text-[11px] text-muted transition hover:text-ink; }
   .knowledge-card footer button svg { @apply h-3.5 w-3.5; }
@@ -804,6 +831,49 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .book-meta-item-body { @apply min-w-0 flex-1 space-y-1.5; }
   .book-meta-item-body .s1-draft-text { @apply max-h-40; }
   .book-meta-item .secondary-button { @apply shrink-0 whitespace-nowrap; }
+
+  /* 账号登录 / 注册 / 改密与账号菜单 */
+  .auth-screen { @apply flex min-h-screen items-center justify-center bg-canvas px-6 py-10; }
+  .auth-card { @apply w-full max-w-[400px] rounded-xl border border-line bg-paper p-8 shadow-xl; }
+  .auth-card h1 { @apply mt-3 font-manuscript text-2xl font-medium tracking-wide text-ink; }
+  .auth-card h2 { @apply font-manuscript text-xl font-medium text-ink; }
+  .auth-card .eyebrow { @apply text-[11px] tracking-[0.2em] text-accent; }
+  .auth-hint { @apply mt-2 text-xs leading-6 text-muted; }
+  .auth-form { @apply mt-6 space-y-4; }
+  .auth-input { @apply mt-2 block h-11 w-full rounded-md border border-line bg-white/50 px-3 text-sm text-ink placeholder:text-muted/60 focus:border-accent; }
+  .auth-submit { @apply mt-2 w-full; }
+  .auth-actions { @apply flex items-center gap-2; }
+  .auth-actions .auth-submit { @apply flex-1; }
+  .auth-switch { @apply mt-5 flex items-center justify-center gap-1.5 text-xs text-muted; }
+  .auth-link { @apply cursor-pointer bg-transparent p-0 text-xs text-accent underline-offset-4 hover:underline disabled:opacity-50; }
+  .auth-footnote { @apply mt-5 text-center text-[11px] text-muted; }
+  .account-menu { @apply relative; }
+  .account-chip { @apply flex items-center gap-2 rounded-full border border-line bg-white/60 py-1 pl-1 pr-2.5 text-xs text-ink transition hover:border-accent; }
+  .account-avatar { @apply flex h-6 w-6 items-center justify-center rounded-full bg-ink text-[11px] text-paper; }
+  .account-name { @apply max-w-[112px] truncate; }
+  .account-role { @apply rounded-full bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent; }
+  .account-popover { @apply absolute right-0 top-[calc(100%+6px)] z-50 w-44 rounded-lg border border-line bg-paper p-1.5 shadow-xl; }
+  .account-meta { @apply truncate px-2.5 py-1.5 text-[11px] text-muted; }
+  .account-action { @apply block w-full rounded-md px-2.5 py-2 text-left text-xs text-ink no-underline transition hover:bg-ink/[0.05]; }
+  .modal-backdrop { @apply fixed inset-0 z-[60] flex items-center justify-center bg-ink/45 p-6; }
+  .account-dialog { @apply max-w-sm; }
+  .account-dialog .auth-hint { @apply mt-0; }
+  .ai-service-dialog { @apply max-h-[86vh] w-[min(680px,92vw)] overflow-y-auto rounded-xl border border-line bg-paper p-6 shadow-2xl; }
+  .ai-service-head { @apply flex items-start justify-between gap-4; }
+  .ai-service-head h2 { @apply text-lg font-semibold text-ink; }
+  .ai-service-head-actions { @apply flex shrink-0 items-center gap-2; }
+  .ai-service-summary { @apply my-4 grid grid-cols-2 gap-2 rounded-lg border border-line bg-white/50 p-3 sm:grid-cols-5; }
+  .ai-service-summary > div { @apply flex flex-col gap-0.5; }
+  .ai-service-summary-label { @apply text-[11px] text-muted; }
+  .ai-service-list { @apply mt-4 space-y-3; }
+  .ai-service-channel { @apply rounded-lg border border-line bg-white/50 p-3; }
+  .ai-service-channel.is-active { @apply border-accent/40; }
+  .ai-service-channel-top { @apply flex items-start justify-between gap-3; }
+  .ai-service-metrics { @apply mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted; }
+  .ai-service-badge { @apply inline-flex shrink-0 items-center rounded-full bg-ink/[0.06] px-2 py-0.5 text-[11px] text-muted; }
+  .ai-service-badge.is-active { @apply bg-accent/15 text-accent; }
+  .ai-service-badge.is-pending { @apply bg-ink/[0.08] text-ink; }
+  .ai-service-badge.is-rejected, .ai-service-badge.is-disabled { @apply bg-accent/10 text-accent; }
 }
 
 @media (max-width: 1100px) {
@@ -818,7 +888,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   /* 窄屏左栏只有 226px：收紧行内间距与徽标内边距，把宽度还给标题（6–7 字标题 + 字数 + 待恢复不再被挤断） */
   .chapter-nav { @apply px-2; }
   .volume-title { @apply px-3; }
-  .chapter-item { @apply gap-1.5 px-2; }
+  .chapter-item { @apply gap-1 px-2; }
   .chapter-recovery { @apply px-1; }
   /* 弹窗在窄屏也要放得下：风格档案的目标值与双栏改为单列 */
   .s1-style-grid { @apply grid-cols-1; }

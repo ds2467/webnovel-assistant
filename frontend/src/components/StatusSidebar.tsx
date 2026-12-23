@@ -117,12 +117,16 @@ export const StatusSidebar = memo(function StatusSidebar(props: StatusSidebarPro
           </>
         )}
         <section className="px-5 py-6">
-          <div className={`save-state ${warning ? "is-warning" : ""}`}>
-            <span className="state-icon"><Icon name={warning ? "alert" : "check"} /></span>
-            <div><h2>{statusText[props.status]}</h2>
-              <p>{props.message || stateDescription(props.status)}</p></div>
-          </div>
-          {props.status === "offline" && <button type="button" className="secondary-button mt-5 w-full" onClick={props.onRetry}>
+          {/* 正常保存态由底栏「正文已保存 · 最后保存时间」呈现，右栏只在异常或有处置动作时展开说明，避免同一状态重复出现 */}
+          {(warning || reasons.length > 0 || (props.status !== "clean" && props.status !== "saved")) && (
+            <div className={`save-state ${warning ? "is-warning" : ""}`}>
+              <span className="state-icon"><Icon name={warning ? "alert" : "check"} /></span>
+              <div><h2>{statusText[props.status]}</h2>
+                <p>{props.message || stateDescription(props.status)}</p></div>
+            </div>
+          )}
+          {["offline", "error"].includes(props.status)
+            && <button type="button" className="secondary-button mt-5 w-full" onClick={props.onRetry}>
             <Icon name="retry" className="h-4 w-4" />重试本地连接</button>}
           {props.status === "recovery-invalid" && props.onDisposeRecovery && (
             <button type="button" className="secondary-button mt-5 w-full" onClick={props.onDisposeRecovery}>
@@ -135,7 +139,8 @@ export const StatusSidebar = memo(function StatusSidebar(props: StatusSidebarPro
               ))}
             </ul>
           )}
-          <div className="recovery-indicator"><span className={warning ? "bg-accent" : "bg-[#6e8973]"} />
+          <div className={`recovery-indicator ${warning || reasons.length > 0 ? "" : "mt-0 border-t-0 pt-0"}`}>
+            <span className={warning ? "bg-accent" : "bg-[#6e8973]"} />
             {warning ? "自动写入保护已启用" : "恢复日志与 Markdown 存储正常"}</div>
         </section>
         <div className="mt-auto px-5 pb-6">

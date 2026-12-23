@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type {
   BackupStatus, Project, RewriteAction, SearchResult,
@@ -54,14 +54,17 @@ interface WorkbenchProps {
   onRefreshSession?: () => Promise<void>;
   onSelectDirectory: () => Promise<string | null>;
   onOpenProject?: (root: string, name: string) => Promise<boolean>;
+  /** Registered by the workbench so the shell can flush/save before switching works. */
+  beforeLeaveRef?: { current: (() => Promise<boolean>) | null };
   /** 返回作品库（一级页面）——作品页内不展示一级导航，需要显式出口。 */
   onExitLibrary?: () => void;
+  accountMenu?: ReactNode;
 }
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
 export function Workbench({
   api, project, readOnly = false, readOnlyReasons = EMPTY_READ_ONLY_REASONS, onRefreshSession,
-  onSelectDirectory, onOpenProject, onExitLibrary,
+  onSelectDirectory, onOpenProject, beforeLeaveRef, onExitLibrary, accountMenu,
 }: WorkbenchProps) {
   const projectId = project.projectId;
   const [findSignal, setFindSignal] = useState(0);
@@ -128,6 +131,22 @@ export function Workbench({
   const rollbackDisabled = editor.readOnly
     || !["clean", "saved"].includes(editor.status)
     || !editor.fileHash;
+
+  // Let the shell drain this editor before opening/closing a session: switching
+  // works rotates the page token, so unacked batches must be saved first.
+  useEffect(() => {
+    if (!beforeLeaveRef) return;
+    const guard = async () => {
+      if (!selected) return true;
+      if (editor.status === "conflict") return false;
+      if (editor.status === "recovery") return true;
+      return editor.save();
+    };
+    beforeLeaveRef.current = guard;
+    return () => {
+      if (beforeLeaveRef.current === guard) beforeLeaveRef.current = null;
+    };
+  }, [beforeLeaveRef, editor, selected]);
 
   const compareSnapshotFromPanel = useCallback((snapshotId: string) => {
     setToolsInitialTool("comparison");
@@ -522,6 +541,7 @@ export function Workbench({
           onClick={() => void openWrapUp()}>{wrapupBusy ? "保存中…" : "收工"}</button>
       </div>
       <div className="flex items-center gap-2">
+        {accountMenu}
         <span className="mr-3 hidden text-[11px] tracking-wide text-muted sm:inline">
           {headerStatus}</span>
         <button type="button" className="save-button" disabled={!selected || editor.readOnly}

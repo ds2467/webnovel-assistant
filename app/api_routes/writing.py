@@ -110,7 +110,9 @@ def register_writing_routes(app: FastAPI) -> None:
         """Extract a reference-style guide with the model; saves nothing."""
 
         require_write(request)
-        context = project_context(request, project_id)
+        # The model call records usage in the project's cost ledger, so this
+        # endpoint writes inside the project root and must honor the read-only gate.
+        context = project_context(request, project_id, write=True)
         result = request.app.state.style_profile_service.extract_imitation(
             context, payload, required_header(request, "Idempotency-Key")
         )
@@ -168,6 +170,10 @@ def register_writing_routes(app: FastAPI) -> None:
         """
 
         require_write(request)
+        if getattr(request.app.state, "app_mode", "personal") == "client":
+            raise BusinessRuleError(
+                "客户端模式由中心统一管理 AI 模型，请在账号菜单的「AI 服务」中申请开通"
+            )
         from app.llm_credentials import ModelConfig
         config = ModelConfig.normalize(payload.provider, payload.baseUrl, payload.model)
         store = request.app.state.credential_store
@@ -184,6 +190,10 @@ def register_writing_routes(app: FastAPI) -> None:
         profile_id: str, payload: ModelProfileSaveRequest, request: Request
     ):
         require_write(request)
+        if getattr(request.app.state, "app_mode", "personal") == "client":
+            raise BusinessRuleError(
+                "客户端模式由中心统一管理 AI 模型，请在账号菜单的「AI 服务」中申请开通"
+            )
         from app.llm_credentials import ModelConfig
 
         config = ModelConfig.normalize(payload.provider, payload.baseUrl, payload.model)
@@ -399,7 +409,7 @@ def register_writing_routes(app: FastAPI) -> None:
         """Rewrite one selected excerpt; consent required, result never auto-applied."""
 
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         result = request.app.state.rewrite_service.generate(
             context, payload, required_header(request, "Idempotency-Key")
         )
@@ -453,7 +463,7 @@ def register_writing_routes(app: FastAPI) -> None:
         """Return title / synopsis suggestions; adopting writes metadata explicitly."""
 
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         result = request.app.state.book_meta_service.generate(
             context, payload, required_header(request, "Idempotency-Key")
         )
@@ -485,7 +495,7 @@ def register_writing_routes(app: FastAPI) -> None:
         project_id: str, payload: CreativeGenerateRequest, request: Request
     ):
         require_write(request)
-        context = project_context(request, project_id)
+        context = project_context(request, project_id, write=True)
         result = request.app.state.creative_service.generate(
             context, payload, required_header(request, "Idempotency-Key")
         )

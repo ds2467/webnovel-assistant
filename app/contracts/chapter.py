@@ -189,7 +189,9 @@ class RecoveryDisposeRequest(ContractModel):
     """Explicit second-confirmation request to quarantine damaged recovery data."""
 
     confirmation: str = Field(min_length=1)
-    chapter_id: str | None = None
+    # Chapter IDs are generated as ``c-<digits>``; constraining the shape keeps
+    # path fragments ("../") out of recovery log/quarantine path construction.
+    chapter_id: str | None = Field(default=None, max_length=80, pattern=r"^c-[A-Za-z0-9]+$")
 
 
 class RecoveryDisposeResult(ContractModel):

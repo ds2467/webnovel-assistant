@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import threading
 from uuid import uuid4
 
 from app.domain.text import (
@@ -27,6 +28,7 @@ from app.models import (
     ProjectConfig,
 )
 from app.storage.atomic import AtomicFileWriter
+from app.storage.file_operations import UNSET_EXPECTED_HASH
 from app.storage.paths import PathGuard
 
 
@@ -91,46 +93,100 @@ def chapter_relative_path(volume: str, order: int) -> str:
 
 
 class ProjectRegistry:
-    """Persist only user-selected roots; project.json remains authoritative."""
+    """Persist registered project roots and their owning account id."""
 
     def __init__(self, path: Path):
         self._path = path
 
-    def load_roots(self) -> list[Path]:
-        """Read known roots from the rebuildable discovery cache."""
+    def load_entries(self) -> list[tuple[Path, str | None]]:
+        """Read known roots plus owner ids, accepting the legacy roots-only format."""
 
         try:
             payload = json.loads(self._path.read_text("utf-8"))
-            roots = payload["roots"]
-            if not isinstance(roots, list):
-                return []
-            return [Path(value) for value in roots if isinstance(value, str) and Path(value).is_absolute()]
-        except (FileNotFoundError, OSError, ValueError, KeyError, TypeError):
+        except (FileNotFoundError, OSError, ValueError):
             return []
+        entries: list[tuple[Path, str | None]] = []
+        projects = payload.get("projects") if isinstance(payload, dict) else None
+        if isinstance(projects, list):
+            for item in projects:
+                if not isinstance(item, dict):
+                    continue
+                value = item.get("root")
+                owner = item.get("ownerId")
+                if isinstance(value, str) and Path(value).is_absolute():
+                    entries.append((Path(value), owner if isinstance(owner, str) and owner else None))
+            return entries
+        roots = payload.get("roots") if isinstance(payload, dict) else None
+        if isinstance(roots, list):
+            for value in roots:
+                if isinstance(value, str) and Path(value).is_absolute():
+                    entries.append((Path(value), None))
+        return entries
 
-    def remember(self, root: Path) -> None:
-        """Atomically add one canonical root to the discovery cache."""
+    def load_roots(self) -> list[Path]:
+        """Read known roots from the rebuildable discovery cache."""
 
-        roots = self.load_roots()
+        return [root for root, _ in self.load_entries()]
+
+    def entry_for(self, root: Path) -> tuple[bool, str | None]:
         canonical = root.expanduser().resolve(strict=False)
-        if canonical not in roots:
-            roots.append(canonical)
-            self._save_roots(roots)
+        for existing, owner in self.load_entries():
+            if existing.expanduser().resolve(strict=False) == canonical:
+                return True, owner
+        return False, None
+
+    def remember(self, root: Path, owner_id: str | None = None) -> None:
+        """Atomically add one canonical root and optionally bind its owner."""
+
+        entries = self.load_entries()
+        canonical = root.expanduser().resolve(strict=False)
+        for index, (existing, owner) in enumerate(entries):
+            if existing.expanduser().resolve(strict=False) != canonical:
+                continue
+            if owner_id is not None:
+                if owner is not None and owner != owner_id:
+                    raise ConflictError("书库目录已归属其他账号")
+                if owner is None:
+                    entries[index] = (existing, owner_id)
+                    self._save_entries(entries)
+            return
+        entries.append((canonical, owner_id))
+        self._save_entries(entries)
 
     def forget(self, root: Path) -> None:
         """Drop one canonical root from the discovery cache (project removed from shelf)."""
 
-        roots = self.load_roots()
+        entries = self.load_entries()
         canonical = root.expanduser().resolve(strict=False)
         remaining = [
-            item for item in roots
+            (item, owner)
+            for item, owner in entries
             if item.expanduser().resolve(strict=False) != canonical
         ]
-        if len(remaining) != len(roots):
-            self._save_roots(remaining)
+        if len(remaining) != len(entries):
+            self._save_entries(remaining)
 
-    def _save_roots(self, roots: list[Path]) -> None:
-        content = json.dumps({"roots": [str(item) for item in roots]}, ensure_ascii=False, indent=2) + "\n"
+    def assign_unowned(self, owner_id: str) -> int:
+        """Bind every legacy unowned registration to the initial administrator."""
+
+        entries = self.load_entries()
+        changed = 0
+        updated: list[tuple[Path, str | None]] = []
+        for root, owner in entries:
+            if owner is None:
+                updated.append((root, owner_id))
+                changed += 1
+            else:
+                updated.append((root, owner))
+        if changed:
+            self._save_entries(updated)
+        return changed
+
+    def _save_entries(self, entries: list[tuple[Path, str | None]]) -> None:
+        projects = [{"root": str(root), "ownerId": owner} for root, owner in entries]
+        content = json.dumps(
+            {"projects": projects}, ensure_ascii=False, indent=2
+        ) + "\n"
         before_state = FileState.PRESENT if self._path.is_file() else FileState.ABSENT
         before_hash = file_hash(self._path) if before_state == FileState.PRESENT else None
         AtomicFileWriter().write_text(self._path, content, before_state, before_hash)
@@ -259,6 +315,50 @@ def _utc_now():
 class ChapterRepository:
     """Read chapters and build transaction operations without direct writes."""
 
+    # Discovery cache: canonical root -> {chapter_id: relative_path}. It only
+    # holds locations, never bodies. ``get`` validates every hit against the
+    # file's frontmatter id and falls back to a full scan on any mismatch, so
+    # external renames/moves self-heal on the next lookup.
+    _cache_lock = threading.RLock()
+    _path_index: dict[str, dict[str, str]] = {}
+    _path_index_limit = 512
+
+    @staticmethod
+    def _cache_key(root: Path) -> str:
+        return os.path.normcase(str(root.expanduser().resolve(strict=False)))
+
+    @classmethod
+    def _remember_paths(cls, root: Path, mapping: dict[str, str]) -> None:
+        key = cls._cache_key(root)
+        with cls._cache_lock:
+            cls._path_index[key] = mapping
+            while len(cls._path_index) > cls._path_index_limit:
+                cls._path_index.pop(next(iter(cls._path_index)), None)
+
+    @classmethod
+    def remember(cls, root: Path, chapter_id: str, relative_path: str) -> None:
+        """Record where a freshly written chapter lives so lookups stay O(1)."""
+
+        key = cls._cache_key(root)
+        with cls._cache_lock:
+            cls._path_index.setdefault(key, {})[chapter_id] = relative_path
+
+    @classmethod
+    def forget(cls, root: Path, chapter_id: str) -> None:
+        """Drop a chapter from the discovery cache after deletion."""
+
+        key = cls._cache_key(root)
+        with cls._cache_lock:
+            index = cls._path_index.get(key)
+            if index is not None:
+                index.pop(chapter_id, None)
+
+    @classmethod
+    def _indexed_path(cls, root: Path, chapter_id: str) -> str | None:
+        key = cls._cache_key(root)
+        with cls._cache_lock:
+            return cls._path_index.get(key, {}).get(chapter_id)
+
     def create_record(self, root: Path, title: str, volume: str) -> ChapterRecord:
         """Build a stable-ID chapter with the next free volume-local order."""
 
@@ -290,8 +390,19 @@ class ChapterRepository:
         )
 
     def get(self, root: Path, chapter_id: str) -> ChapterRecord:
-        """Resolve a stable chapter ID by scanning authoritative frontmatter."""
+        """Resolve a stable chapter ID through the path cache, else full scan."""
 
+        cached = self._indexed_path(root, chapter_id)
+        if cached:
+            try:
+                path = PathGuard.resolve_relative(root, cached)
+                if path.is_file():
+                    chapter = self.read(root, cached)
+                    if chapter.metadata.id == chapter_id:
+                        return chapter
+            except (ConflictError, NotFoundError, OSError):
+                pass
+            # Cache entry is stale (external move/edit); fall back to a scan.
         for chapter in self.list(root):
             if chapter.metadata.id == chapter_id:
                 return chapter
@@ -302,8 +413,10 @@ class ChapterRepository:
 
         chapters = []
         seen_ids = set()
+        mapping: dict[str, str] = {}
         chapter_root = root / "05-正文"
         if not chapter_root.exists():
+            self._remember_paths(root, mapping)
             return []
         for path in chapter_root.rglob("*.md"):
             relative = path.relative_to(root).as_posix()
@@ -312,7 +425,9 @@ class ChapterRepository:
             if chapter.metadata.id in seen_ids:
                 raise ConflictError("Duplicate chapter ID detected")
             seen_ids.add(chapter.metadata.id)
+            mapping[chapter.metadata.id] = relative
             chapters.append(chapter)
+        self._remember_paths(root, mapping)
         volume_order = _volume_order(root)
         positions = {name: index for index, name in enumerate(volume_order)}
 
@@ -324,12 +439,28 @@ class ChapterRepository:
 
         return sorted(chapters, key=sort_key)
 
-    def operation_for(self, root: Path, chapter: ChapterRecord) -> JournalOperation:
-        """Build a create/update operation with complete normalized after content."""
+    def operation_for(
+        self,
+        root: Path,
+        chapter: ChapterRecord,
+        expected_before_hash: str | None | object = UNSET_EXPECTED_HASH,
+    ) -> JournalOperation:
+        """Build a create/update operation with complete normalized after content.
+
+        ``expected_before_hash`` pins the read-time baseline (``None`` = file
+        must still be absent), matching ``content_operation`` semantics.
+        """
 
         path = PathGuard.resolve_relative(root, chapter.relative_path)
-        before_state = FileState.PRESENT if path.is_file() else FileState.ABSENT
-        before_hash = file_hash(path) if before_state == FileState.PRESENT else None
+        if expected_before_hash is UNSET_EXPECTED_HASH:
+            before_state = FileState.PRESENT if path.is_file() else FileState.ABSENT
+            before_hash = file_hash(path) if before_state == FileState.PRESENT else None
+        elif expected_before_hash is None:
+            before_state = FileState.ABSENT
+            before_hash = None
+        else:
+            before_state = FileState.PRESENT
+            before_hash = expected_before_hash
         markdown = serialize_markdown(chapter.metadata.model_dump(mode="json", by_alias=True), chapter.body)
         return JournalOperation(
             op="update" if before_state == FileState.PRESENT else "create",

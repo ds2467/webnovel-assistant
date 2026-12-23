@@ -88,7 +88,8 @@ export function CloudSyncDialog({
     if (!destination.trim()) { setError("请选择拉取后恢复到的本地新目录。"); return; }
     setBusy(true); setError(""); setNotice("");
     try {
-      const result = await api.pullCloudSync(project.projectId, destination.trim());
+      const grant = await api.issueGrant(project.projectId, "restore", destination.trim());
+      const result = await api.pullCloudSync(project.projectId, destination.trim(), grant.token);
       setRestored(result);
       setStatus((prev) => prev ? {
         ...prev,

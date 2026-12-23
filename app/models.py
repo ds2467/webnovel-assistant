@@ -13,6 +13,8 @@ from app.contracts.ai import *  # noqa: F401,F403
 from app.contracts.studio import *  # noqa: F401,F403
 from app.contracts.submission import *  # noqa: F401,F403
 from app.contracts.marketplace import *  # noqa: F401,F403
+from app.contracts.auth import *  # noqa: F401,F403
+from app.contracts.central_models import *  # noqa: F401,F403
 
 __all__ = [
     "CURRENT_SCHEMA_VERSION",
@@ -374,4 +376,28 @@ __all__ = [
     "MarketplaceView",
     "PluginInstallResult",
     "PluginUninstallResult",
+    "CentralAuthConfig",
+    "CentralHealthView",
+    "CentralUserView",
+    "CentralSetupRequest",
+    "CentralLoginRequest",
+    "CentralRegisterRequest",
+    "CentralSessionView",
+    "ChangePasswordRequest",
+    "AdminUserCreateRequest",
+    "AdminUserUpdateRequest",
+    "AdminResetPasswordRequest",
+    "AdminResetPasswordResult",
+    "InvitationCreateRequest",
+    "InvitationView",
+    "RegistrationSettingsView",
+    "RegistrationSettingsUpdateRequest",
+    "ClientStatsReport",
+    "ClientStatsView",
+    "AdminUserView",
+    "AdminOverview",
+    "AdminAuditView",
+    "LoginAuditView",
+    "LoginAuditPage",
+    "LocalAuthStatus",
 ]

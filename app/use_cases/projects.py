@@ -27,6 +27,7 @@ from app.models import (
 )
 from app.storage.locks import LockManager
 from app.storage.repositories import ChapterRepository, ProjectRegistry, ProjectRepository
+from app.user_context import get_current_user_id
 
 
 ONE_TIME_GRANT_TTL = timedelta(minutes=10)
@@ -46,6 +47,7 @@ class ProjectService:
         self._trash = trash
         self._roots: dict[UUID, Path] = {}
         self._configs: dict[UUID, ProjectConfig] = {}
+        self._owners: dict[UUID, str | None] = {}
         self._sessions: dict[str, ProjectContext] = {}
         self._one_time_grants: dict[str, tuple[UUID, UUID, WriteGrant]] = {}
         self._lock = threading.RLock()
@@ -55,18 +57,35 @@ class ProjectService:
     def create_or_open(self, root: str, name: str, platform: Platform) -> ProjectConfig:
         """Register a user-selected root or reopen its existing project."""
 
+        canonical_root = Path(root).expanduser().resolve(strict=False)
+        current_owner = get_current_user_id()
+        if current_owner is not None and self._registry:
+            registered, registered_owner = self._registry.entry_for(canonical_root)
+            if registered_owner and registered_owner != current_owner:
+                raise AuthorizationError("该目录已归属其他账号")
+            if registered and registered_owner is None:
+                raise AuthorizationError("该旧作品尚未归属，请先由初始管理员登录完成迁移")
         config = self._repository.create_or_load(Path(root), name, platform)
         # Ensure S1 (and later) directories exist for projects created before them.
         self._repository.ensure_layout(Path(root))
         with self._lock:
             existing_root = self._roots.get(config.project_id)
-            if existing_root and existing_root != Path(root).resolve(strict=False):
+            if existing_root and existing_root != canonical_root:
                 raise AuthorizationError("Project ID is already bound to another root")
-            self._roots[config.project_id] = Path(root).resolve(strict=False)
+            existing_owner = self._owners.get(config.project_id)
+            if (
+                current_owner is not None
+                and existing_owner is not None
+                and existing_owner != current_owner
+            ):
+                raise AuthorizationError("该目录已归属其他账号")
+            owner = existing_owner if existing_owner is not None else current_owner
+            self._roots[config.project_id] = canonical_root
             self._configs[config.project_id] = config
+            self._owners[config.project_id] = owner
         if self._registry:
             try:
-                self._registry.remember(Path(root))
+                self._registry.remember(canonical_root, owner)
             except (OSError, ConflictError):
                 # Discovery is a rebuildable cache; failure must not block writing.
                 pass
@@ -75,16 +94,40 @@ class ProjectService:
     def list_projects(self) -> list[ProjectSummary]:
         """Return valid user-registered projects and their canonical roots."""
 
+        current_owner = get_current_user_id()
         with self._lock:
             projects = [
                 self._summary(project_id, config, self._roots[project_id])
                 for project_id, config in self._configs.items()
+                if current_owner is None or self._owners.get(project_id) == current_owner
             ]
         return sorted(projects, key=lambda item: (item.name, str(item.project_id)))
+
+    def assign_unowned_projects(self, owner_id: str) -> int:
+        """Bind legacy projects without an owner to the initial administrator."""
+
+        with self._lock:
+            changed = 0
+            for project_id, owner in list(self._owners.items()):
+                if owner is None:
+                    self._owners[project_id] = owner_id
+                    changed += 1
+        if self._registry:
+            try:
+                self._registry.assign_unowned(owner_id)
+            except (OSError, ConflictError):
+                pass
+        return changed
+
+    def _assert_owned(self, project_id: UUID) -> None:
+        current_owner = get_current_user_id()
+        if current_owner is not None and self._owners.get(project_id) != current_owner:
+            raise NotFoundError("Project is not registered")
 
     def summary_for(self, project_id: UUID) -> ProjectSummary:
         """Return the registered summary of one project."""
 
+        self._assert_owned(project_id)
         with self._lock:
             config = self._configs.get(project_id)
             root = self._roots.get(project_id)
@@ -107,6 +150,7 @@ class ProjectService:
     def rename(self, project_id: UUID, name: str) -> ProjectSummary:
         """Rename a work (project.json only; the shelf folder stays where it is)."""
 
+        self._assert_owned(project_id)
         cleaned = name.strip()
         if not cleaned:
             raise BusinessRuleError("作品名称不能为空")
@@ -131,6 +175,7 @@ class ProjectService:
     ) -> ProjectSummary:
         """Atomically update display name / description / tags / target words."""
 
+        self._assert_owned(project_id)
         raw = payload.model_dump(exclude_unset=True)
         updates: dict = {}
         if "name" in raw and raw["name"] is not None:
@@ -201,6 +246,7 @@ class ProjectService:
         choosing the same directory. Deleting files needs the exact work name.
         """
 
+        self._assert_owned(project_id)
         if confirmation != DELETE_CONFIRMATION:
             raise BusinessRuleError("移除作品需要明确确认")
         with self._lock:
@@ -215,6 +261,7 @@ class ProjectService:
         with self._lock:
             self._configs.pop(project_id, None)
             self._roots.pop(project_id, None)
+            self._owners.pop(project_id, None)
             self._sessions = {
                 token: context
                 for token, context in self._sessions.items()
@@ -234,6 +281,7 @@ class ProjectService:
     def overview(self, project_id: UUID) -> ProjectOverview:
         """Read-only work info for the shelf dialog (chapter / word totals)."""
 
+        self._assert_owned(project_id)
         with self._lock:
             config = self._configs.get(project_id)
             root = self._roots.get(project_id)
@@ -263,6 +311,7 @@ class ProjectService:
 
         from app.storage.writing_stats import build_writing_stats
 
+        self._assert_owned(project_id)
         with self._lock:
             root = self._roots.get(project_id)
         if not root:
@@ -271,9 +320,38 @@ class ProjectService:
             raise ConflictError("书库目录不存在或已被移动，请检查磁盘")
         return build_writing_stats(root)
 
+    def aggregate_stats(self) -> dict:
+        """Summarize this account's shelf numbers for client stats reporting."""
+
+        from app.storage.writing_stats import WritingStatsStore
+
+        projects = self.list_projects()
+        chapter_count = total_words = today_words = 0
+        today_key = datetime.now().astimezone().date().isoformat()
+        for summary in projects:
+            with self._lock:
+                root = self._roots.get(summary.project_id)
+            if not root or not root.exists():
+                continue
+            try:
+                records = ChapterRepository().list(root)
+                days = WritingStatsStore().load_days(root)
+            except (OSError, ConflictError):
+                continue
+            chapter_count += len(records)
+            total_words += sum(int(record.metadata.word_count or 0) for record in records)
+            today_words += max(0, int((days.get(today_key) or {}).get("words", 0) or 0))
+        return {
+            "work_count": len(projects),
+            "chapter_count": chapter_count,
+            "total_words": total_words,
+            "today_words": today_words,
+        }
+
     def set_volume_order(self, project_id: UUID, names: list[str]) -> ProjectConfig:
         """Persist one validated volume display order into project.json."""
 
+        self._assert_owned(project_id)
         with self._lock:
             root = self._roots.get(project_id)
         if not root:
@@ -289,6 +367,7 @@ class ProjectService:
     def update_backup_settings(self, context: ProjectContext, payload) -> BackupStatus:
         """Persist automatic backup preferences after explicit directory consent."""
 
+        self._assert_owned(context.project_id)
         with self._lock:
             latest = self._configs.get(context.project_id)
         if not latest:
@@ -338,6 +417,7 @@ class ProjectService:
     ) -> BackupStatus:
         """Persist the last automatic-backup date or failure message."""
 
+        self._assert_owned(context.project_id)
         with LockManager(context.root).transaction([context.root / "project.json"]):
             latest = self._repository.load(context.root)
             updates: dict = {"last_auto_error": error[:400]}
@@ -389,6 +469,7 @@ class ProjectService:
     def open_session(self, project_id: UUID, csrf_token: str) -> SessionInfo:
         """Revoke old page tokens and issue one project-bound page token."""
 
+        self._assert_owned(project_id)
         with self._lock:
             config = self._configs.get(project_id)
             root = self._roots.get(project_id)
@@ -428,6 +509,7 @@ class ProjectService:
     ) -> ProjectContext:
         """Resolve a project-bound context and optionally enforce write access."""
 
+        self._assert_owned(project_id)
         with self._lock:
             context = self._sessions.get(page_token)
             if not context or context.project_id != project_id:
@@ -525,6 +607,7 @@ class ProjectService:
     def config_for(self, project_id: UUID) -> ProjectConfig:
         """Return a registered immutable project configuration."""
 
+        self._assert_owned(project_id)
         try:
             return self._configs[project_id]
         except KeyError as exc:
@@ -535,6 +618,7 @@ class ProjectService:
     ) -> ProjectConfig:
         """Remember the last successful backup so the UI can show time and domain."""
 
+        self._assert_owned(context.project_id)
         with LockManager(context.root).transaction([context.root / "project.json"]):
             latest = self._repository.load(context.root)
             if (
@@ -590,6 +674,7 @@ class ProjectService:
     ) -> ProjectConfig:
         """Persist cloud-sync settings and refresh the in-process config cache."""
 
+        self._assert_owned(context.project_id)
         with LockManager(context.root).transaction([context.root / "project.json"]):
             updated = self._repository.save_cloud_sync_settings(
                 context.root, context.grant, settings
@@ -612,7 +697,7 @@ class ProjectService:
 
         if not self._registry:
             return
-        for root in self._registry.load_roots():
+        for root, owner in self._registry.load_entries():
             try:
                 config = self._repository.load(root)
             except (OSError, ConflictError):
@@ -622,3 +707,6 @@ class ProjectService:
             if existing is None or existing == canonical:
                 self._roots[config.project_id] = canonical
                 self._configs[config.project_id] = config
+                existing_owner = self._owners.get(config.project_id)
+                if existing_owner is None:
+                    self._owners[config.project_id] = owner

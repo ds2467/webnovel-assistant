@@ -123,13 +123,17 @@ export const backupMethods = {
   },
 
   pullCloudSync(
-    this: ApiRuntime, projectId: string, destination: string, backupId?: string,
+    this: ApiRuntime, projectId: string, destination: string, oneTimeGrant: string, backupId?: string,
   ): Promise<RestoreResult> {
     return this.request(
       `/api/v1/projects/${projectId}/cloud-sync/pull`,
       {
         method: "POST",
-        body: JSON.stringify({ destination, ...(backupId ? { backupId } : {}) }),
+        body: JSON.stringify({
+          destination,
+          oneTimeGrant,
+          ...(backupId ? { backupId } : {}),
+        }),
       },
       true,
     );

@@ -86,7 +86,8 @@ describe("P3 cloud sync dialog", () => {
 
     await userEvent.click(screen.getByText(/点击选择不存在的新目录/));
     await userEvent.click(screen.getByRole("button", { name: "拉取最新云端备份" }));
-    await waitFor(() => expect(api.pullCloudSync).toHaveBeenCalledWith("p-1", "E:/restore"));
+    await waitFor(() => expect(api.issueGrant).toHaveBeenLastCalledWith("p-1", "restore", "E:/restore"));
+    expect(api.pullCloudSync).toHaveBeenCalledWith("p-1", "E:/restore", "grant-token");
     await userEvent.click(screen.getByRole("button", { name: "打开恢复后的作品" }));
     expect(onOpenRestored).toHaveBeenCalledWith("E:/restore");
   });

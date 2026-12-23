@@ -34,6 +34,7 @@ from app.storage.locks import LockManager
 
 ZERO_HASH = "0" * 64
 _QUARANTINE_STAMP = "%Y%m%dT%H%M%S%fZ"
+_CHAPTER_ID_PATTERN = re.compile(r"c-[A-Za-z0-9]+")
 
 
 def _parse_stamp(stamp: str, folder: Path) -> str:
@@ -183,6 +184,10 @@ class RecoveryStore:
         read-only gate after access is re-assessed.
         """
 
+        if not _CHAPTER_ID_PATTERN.fullmatch(chapter_id):
+            # Log/checkpoint/quarantine paths embed the chapter id; reject any
+            # shape that could escape ``.recovery`` (separators, "..", dots).
+            raise NotFoundError("Recovery data not found")
         sources = [
             path
             for path in (self._log_path(chapter_id), self._checkpoint_path(chapter_id))

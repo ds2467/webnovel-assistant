@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.models import (
+    AuthenticationError,
     BookAnalysisLibraryDocument,
     BookAnalysisRecord,
     ConflictError,
@@ -21,6 +22,7 @@ from app.models import (
 )
 from app.storage.atomic import atomic_write_text
 from app.storage.local_library import LIBRARY_DIR_NAME, default_app_data_dir
+from app.user_context import get_current_user_id
 
 BOOK_ANALYSES_FILE_NAME = "book-analyses.json"
 BOOK_ANALYSES_FILES_DIR = "book-analysis-files"
@@ -28,20 +30,26 @@ ANALYSIS_ID_PATTERN = re.compile(r"^ba-[0-9a-f]{12}$")
 
 
 class BookAnalysisStore:
-    def __init__(self, root: Path | None = None):
-        self._root = Path(root) if root is not None else default_app_data_dir()
+    def __init__(self, root: Path | None = None, per_user: bool = False):
+        self._base_root = Path(root) if root is not None else default_app_data_dir()
+        self._per_user = per_user
 
     @property
     def root(self) -> Path:
-        return self._root
+        if self._per_user:
+            user_id = get_current_user_id()
+            if not user_id:
+                raise AuthenticationError("请先登录")
+            return self._base_root / "users" / user_id
+        return self._base_root
 
     @property
     def index_path(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / BOOK_ANALYSES_FILE_NAME
+        return self.root / LIBRARY_DIR_NAME / BOOK_ANALYSES_FILE_NAME
 
     @property
     def files_dir(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / BOOK_ANALYSES_FILES_DIR
+        return self.root / LIBRARY_DIR_NAME / BOOK_ANALYSES_FILES_DIR
 
     def list(self) -> list[BookAnalysisRecord]:
         return list(self._load().items)

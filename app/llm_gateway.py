@@ -14,12 +14,13 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Protocol
 
 from app.llm_credentials import CredentialStore, ModelConfig
 from app.models import (
@@ -77,6 +78,14 @@ class LLMResponse:
     # mid-sentence. Callers decide whether to warn, reject or restrict adoption.
     truncated: bool = False
     finish_reason: str = ""
+
+
+class RemoteGateway(Protocol):
+    """Delegate used in client mode to reach the central metered AI gateway."""
+
+    def generate(self, request: LLMRequest) -> LLMResponse: ...
+
+    def config_view(self) -> dict: ...
 
 
 @dataclass
@@ -157,10 +166,56 @@ class ModelGateway:
         self._sleep = sleep
         self.stats = GatewayStats()
         self._ledger = ledger if ledger is not None else CostLedgerService()
+        # One paid call per project at a time: the budget check, the provider
+        # call and the ledger write must form a single critical section or two
+        # concurrent calls could both pass a nearly exhausted cap.
+        self._root_locks: dict[Path, threading.Lock] = {}
+        self._root_locks_guard = threading.Lock()
+        self._remote: RemoteGateway | None = None
+
+    def set_remote(self, remote: RemoteGateway | None) -> None:
+        """Route calls through a central gateway while keeping local ledger/quota."""
+
+        self._remote = remote
+
+    @property
+    def remote_enabled(self) -> bool:
+        return self._remote is not None
+
+    def _root_lock(self, root: Path) -> threading.Lock:
+        key = root.expanduser().resolve(strict=False)
+        with self._root_locks_guard:
+            lock = self._root_locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._root_locks[key] = lock
+            return lock
 
     def config_view(self) -> dict:
         """Return non-secret settings plus a masked key fingerprint."""
 
+        stats = {
+            "calls": self.stats.calls,
+            "failedCalls": self.stats.failed_calls,
+            "totalTokens": self.stats.total_tokens,
+            "estimatedCostCny": self.stats.estimated_cost_cny,
+            "lastErrorCode": self.stats.last_error_code,
+        }
+        if self._remote is not None:
+            try:
+                view = dict(self._remote.config_view())
+            except Exception:  # noqa: BLE001 - settings view must stay renderable
+                view = {
+                    "provider": "central",
+                    "baseUrl": "",
+                    "model": "中心 AI 服务",
+                    "keyConfigured": True,
+                    "keyLabel": "中心共享通道（暂不可用）",
+                    "profiles": [],
+                    "activeProfileId": "",
+                }
+            view["stats"] = stats
+            return view
         config, _ = self._credentials.load()
         profiles = self._credentials.profile_views()
         return {
@@ -171,13 +226,7 @@ class ModelGateway:
             "keyLabel": self._credentials.masked_fingerprint(),
             "profiles": profiles["profiles"],
             "activeProfileId": profiles["activeProfileId"],
-            "stats": {
-                "calls": self.stats.calls,
-                "failedCalls": self.stats.failed_calls,
-                "totalTokens": self.stats.total_tokens,
-                "estimatedCostCny": self.stats.estimated_cost_cny,
-                "lastErrorCode": self.stats.last_error_code,
-            },
+            "stats": stats,
         }
 
     def check_connection(self) -> dict:
@@ -194,12 +243,42 @@ class ModelGateway:
             return {"ok": True, "latencyMs": response.latency_ms, "model": response.model}
         except LLMUnavailableError as exc:
             return {"ok": False, "code": exc.code, "message": str(exc)}
+        except WorkbenchError as exc:
+            if self._remote is None:
+                raise
+            return {"ok": False, "code": exc.code, "message": str(exc)}
 
     def generate(self, request: LLMRequest) -> LLMResponse:
+        if self._remote is not None:
+            self._validate(request)
+            call = request.call
+            if call is None:
+                return self._generate_remote(request)
+            with self._root_lock(call.root):
+                return self._generate_remote(request)
         config, api_key = self._credentials.load()
         if not api_key:
             raise BusinessRuleError("尚未配置模型密钥，无法生成草稿")
         self._validate(request)
+        call = request.call
+        if call is None:
+            return self._generate(request, config, api_key)
+        with self._root_lock(call.root):
+            return self._generate(request, config, api_key)
+
+    def _generate_remote(self, request: LLMRequest) -> LLMResponse:
+        assert self._remote is not None
+        self._enforce_budget(request)
+        started = time.monotonic()
+        try:
+            response = self._remote.generate(request)
+        except LLMUnavailableError as exc:
+            self._record(request, None, exc.code, _elapsed_ms(started), "")
+            raise
+        self._record(request, response, "", response.latency_ms, response.model)
+        return response
+
+    def _generate(self, request: LLMRequest, config: ModelConfig, api_key: str) -> LLMResponse:
         self._enforce_budget(request)
         url = f"{config.base_url}/chat/completions"
         headers = {
@@ -323,12 +402,18 @@ class ModelGateway:
 
         usage = payload.get("usage") if isinstance(payload, dict) else None
         usage_reported = isinstance(usage, dict)
+        prompt_tokens = 0
+        completion_tokens = 0
         if usage_reported:
-            prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
-            completion_tokens = int(usage.get("completion_tokens", 0) or 0)
-        else:
-            prompt_tokens = 0
-            completion_tokens = 0
+            try:
+                prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
+                completion_tokens = int(usage.get("completion_tokens", 0) or 0)
+            except (TypeError, ValueError):
+                # A provider echoing malformed usage must not turn a billed
+                # completion into an unhandled 500; fall back to estimates.
+                usage_reported = False
+                prompt_tokens = 0
+                completion_tokens = 0
         total = prompt_tokens + completion_tokens
         if not usage_reported:
             # Conservative fallback derived from what we actually sent/received.

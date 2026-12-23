@@ -17,8 +17,10 @@ import os
 from pathlib import Path
 
 from app.storage.atomic import atomic_write_text
+from app.user_context import get_current_user_id
 
 from app.models import (
+    AuthenticationError,
     BookTemplateLibraryDocument,
     ConflictError,
     KnowledgeLibraryDocument,
@@ -50,40 +52,46 @@ def default_app_data_dir() -> Path:
 class LocalLibraryStore:
     """Read/write the studio library documents under the app data directory."""
 
-    def __init__(self, root: Path | None = None):
-        self._root = Path(root) if root is not None else default_app_data_dir()
+    def __init__(self, root: Path | None = None, per_user: bool = False):
+        self._base_root = Path(root) if root is not None else default_app_data_dir()
+        self._per_user = per_user
 
     @property
     def root(self) -> Path:
-        return self._root
+        if self._per_user:
+            user_id = get_current_user_id()
+            if not user_id:
+                raise AuthenticationError("请先登录")
+            return self._base_root / "users" / user_id
+        return self._base_root
 
     @property
     def prompts_path(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / PROMPTS_FILE_NAME
+        return self.root / LIBRARY_DIR_NAME / PROMPTS_FILE_NAME
 
     @property
     def knowledge_path(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / KNOWLEDGE_FILE_NAME
+        return self.root / LIBRARY_DIR_NAME / KNOWLEDGE_FILE_NAME
 
     @property
     def preferences_path(self) -> Path:
-        return self._root / PREFERENCES_FILE_NAME
+        return self.root / PREFERENCES_FILE_NAME
 
     @property
     def shelf_path(self) -> Path:
-        return self._root / SHELF_FILE_NAME
+        return self.root / SHELF_FILE_NAME
 
     @property
     def book_templates_path(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / BOOK_TEMPLATES_FILE_NAME
+        return self.root / LIBRARY_DIR_NAME / BOOK_TEMPLATES_FILE_NAME
 
     @property
     def series_path(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / SERIES_FILE_NAME
+        return self.root / LIBRARY_DIR_NAME / SERIES_FILE_NAME
 
     @property
     def marketplace_path(self) -> Path:
-        return self._root / LIBRARY_DIR_NAME / MARKETPLACE_FILE_NAME
+        return self.root / LIBRARY_DIR_NAME / MARKETPLACE_FILE_NAME
 
     def load_prompts(self) -> PromptLibraryDocument:
         return self._read(self.prompts_path, PromptLibraryDocument, "提示词")

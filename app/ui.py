@@ -25,3 +25,20 @@ def register_ui(app: FastAPI) -> None:
         if not page.is_file():
             raise HTTPException(status_code=404, detail="Workbench UI is not built")
         return FileResponse(page)
+
+
+def register_admin_ui(app: FastAPI) -> None:
+    """Serve the central admin shell and shared static assets."""
+
+    assets = UI_ROOT / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="central-assets")
+
+    @app.get("/admin", include_in_schema=False)
+    @app.get("/admin/", include_in_schema=False)
+    @app.get("/admin.html", include_in_schema=False)
+    def admin_page():
+        page = UI_ROOT / "admin.html"
+        if not page.is_file():
+            raise HTTPException(status_code=404, detail="Admin UI is not built")
+        return FileResponse(page)

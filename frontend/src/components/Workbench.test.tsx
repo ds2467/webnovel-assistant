@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type WorkbenchApi } from "../api/client";
@@ -196,7 +196,7 @@ describe("Workbench", () => {
     const api = fakeApi({
       listSnapshots, createSnapshot, saveChapter, rollbackSnapshot,
       appendEdit: vi.fn().mockResolvedValue(editAck),
-      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(saved).mockResolvedValue(rolledBack),
+      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValue(rolledBack),
     });
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -263,7 +263,7 @@ describe("Workbench", () => {
     const createBackup = vi.fn().mockResolvedValue(backupResult);
     const api = fakeApi({
       saveChapter, issueGrant, createBackup, appendEdit: vi.fn().mockResolvedValue(editAck),
-      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValue(saved),
+      getChapter: vi.fn().mockResolvedValue(record),
     });
     render(<Workbench api={api} project={project} onSelectDirectory={vi.fn().mockResolvedValue("/bk")} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -609,7 +609,7 @@ describe("Workbench", () => {
     const saveChapter = vi.fn().mockResolvedValue({ fileHash: saved.fileHash, contentHash: "x", lastAppliedSeq: 1 });
     const api = fakeApi({
       saveChapter, appendEdit: vi.fn().mockResolvedValue(editAck),
-      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValue(saved),
+      getChapter: vi.fn().mockResolvedValue(record),
     });
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -723,7 +723,7 @@ describe("Workbench", () => {
       .toHaveBeenCalledWith("project-1", "c-1", "keep_memory", record.fileHash));
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("我的版本"));
   });
-  it("test_冲突章节_可直接换章且离开前保留磁盘版", async () => {
+  it("test_冲突章节_禁止静默切章且不自动保留磁盘版", async () => {
     const second = { ...record, id: "c-2", title: "晴窗", relativePath: "05-正文/卷一/晴窗.md",
       body: "第二章正文", fileHash: "f".repeat(64),
       metadata: { ...record.metadata, id: "c-2", title: "晴窗", order: 2 } };
@@ -747,9 +747,80 @@ describe("Workbench", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /晴窗/ }));
 
-    // 不能带着未处置的冲突日志切走，否则下次打开整本书只读
-    await waitFor(() => expect(resolveConflict).toHaveBeenCalledWith("project-1", "c-1", "keep_disk"));
-    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("第二章正文"));
+    // 冲突必须由作者在提示里显式选择处置方式；不静默保留磁盘版，也不切走。
+    expect(await screen.findByText(/存在版本冲突/)).toBeInTheDocument();
+    expect(resolveConflict).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("章节正文")).toHaveValue("我的版本");
+  });
+
+  it("test_保存失败_错误提示提供重试出口并可直接恢复", async () => {
+    const saveChapter = vi.fn()
+      .mockRejectedValueOnce(new ApiError("server", "INTERNAL", 500))
+      .mockResolvedValue({ fileHash: "b".repeat(64), contentHash: "c".repeat(64), lastAppliedSeq: 1 });
+    const api = fakeApi({
+      appendEdit: vi.fn().mockResolvedValue(editAck),
+      saveChapter,
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "保存失败后重试" } });
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
+    fireEvent.blur(screen.getByLabelText("章节正文"));
+
+    const notice = await screen.findByRole("alert");
+    expect(notice).toHaveTextContent("本次写入未完成");
+    await userEvent.click(within(notice).getByRole("button", { name: /重试/ }));
+
+    await waitFor(() => expect(saveChapter).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("章节正文")).not.toHaveAttribute("readonly");
+    expect(screen.getByLabelText("章节正文")).toHaveValue("保存失败后重试");
+  });
+
+  it("test_切换作品前_通过离开守卫保存当前章节", async () => {
+    const saveChapter = vi.fn().mockResolvedValue({
+      fileHash: "b".repeat(64), contentHash: "c".repeat(64), lastAppliedSeq: 1,
+    });
+    const api = fakeApi({
+      appendEdit: vi.fn().mockResolvedValue(editAck),
+      saveChapter,
+    });
+    const beforeLeaveRef: { current: (() => Promise<boolean>) | null } = { current: null };
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory}
+      beforeLeaveRef={beforeLeaveRef} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "切换前要保存" } });
+    let safe = false;
+    await act(async () => {
+      safe = await beforeLeaveRef.current!();
+    });
+
+    expect(safe).toBe(true);
+    expect(api.appendEdit).toHaveBeenCalled();
+    expect(saveChapter).toHaveBeenCalledTimes(1);
+  });
+
+  it("test_切换作品前_冲突章节返回未安全并阻止切换", async () => {
+    const api = fakeApi({
+      appendEdit: vi.fn().mockRejectedValue(new ApiError("stale", "STALE_FILE", 409)),
+      saveChapter: vi.fn(),
+    });
+    const beforeLeaveRef: { current: (() => Promise<boolean>) | null } = { current: null };
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory}
+      beforeLeaveRef={beforeLeaveRef} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "冲突草稿" } });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("不会悄悄覆盖任何一版"));
+
+    let safe = true;
+    await act(async () => {
+      safe = await beforeLeaveRef.current!();
+    });
+    expect(safe).toBe(false);
+    expect(api.saveChapter).not.toHaveBeenCalled();
   });
 
   it("test_候选_存入候选不改正文_采纳后写入并可一键回滚", async () => {

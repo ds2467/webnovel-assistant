@@ -1,8 +1,10 @@
 """Chapter editing, transactional saving, conflicts, and recovery adoption."""
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import logging
 from pathlib import Path
 import threading
 from uuid import uuid4
@@ -68,6 +70,8 @@ from app.use_cases.volume_service import VolumeService
 if False:  # type-checking only; keeps runtime imports minimal
     from app.use_cases.trash import TrashService
 
+logger = logging.getLogger("writing_workbench")
+
 
 RECOVERY_CONFIRMATION = "确认恢复"
 RECOVERY_DISPOSE_CONFIRMATION = "确认丢弃恢复数据"
@@ -81,6 +85,12 @@ class EditorBuffer:
     revision: int
     last_applied_seq: int
     base_file_hash: str
+    dirty: bool = False
+
+
+#: Least-recently-used bound for in-memory editor buffers. Only clean buffers
+#: are evicted; dirty buffers carry unsaved edits and stay until saved.
+BUFFER_CACHE_LIMIT = 16
 
 
 class ChapterService(VolumeService, ConflictService):
@@ -92,7 +102,7 @@ class ChapterService(VolumeService, ConflictService):
         self._trash = trash
         self._projects = project_service
         self._stats = WritingStatsStore()
-        self._buffers: dict[tuple[str, str], EditorBuffer] = {}
+        self._buffers: OrderedDict[tuple[str, str], EditorBuffer] = OrderedDict()
         self._idempotency = BoundedIdempotencyCache()
         self._lock = threading.RLock()
 
@@ -120,10 +130,11 @@ class ChapterService(VolumeService, ConflictService):
                 updated_at=datetime.now(timezone.utc),
             )
             operations = [
-                self._chapters.operation_for(context.root, record),
+                self._chapters.operation_for(context.root, record, expected_before_hash=None),
                 self._provenance.operation_for(context.root, provenance),
             ]
             self._journal(context, record.metadata.id).execute(operations)
+            self._chapters.remember(context.root, record.metadata.id, record.relative_path)
             self._remember(context, idempotency_key, fingerprint, record)
             return record
 
@@ -169,12 +180,17 @@ class ChapterService(VolumeService, ConflictService):
             metadata = record.metadata.model_copy(update=changes)
             updated = record.model_copy(update={"metadata": metadata})
             transaction = self._journal(context, chapter_id).execute(
-                [self._chapters.operation_for(context.root, updated)]
+                [
+                    self._chapters.operation_for(
+                        context.root, updated, expected_before_hash=record.file_hash
+                    )
+                ]
             )
             new_hash = transaction.after_hashes[record.relative_path] or ""
             buffer = self._buffers.get((str(context.project_id), chapter_id))
             if buffer:
                 buffer.base_file_hash = new_hash
+                self._buffers.move_to_end((str(context.project_id), chapter_id))
             result = updated.model_copy(update={"file_hash": new_hash})
             self._remember(context, idempotency_key, fingerprint, result)
             return result
@@ -242,6 +258,7 @@ class ChapterService(VolumeService, ConflictService):
                     self._trash.discard(entry.trash_id)
                 raise
             self._buffers.pop((str(context.project_id), chapter_id), None)
+            self._chapters.forget(context.root, chapter_id)
             result = entry if entry is not None else True
             self._remember(context, idempotency_key, fingerprint, result)
             return entry
@@ -287,8 +304,16 @@ class ChapterService(VolumeService, ConflictService):
         if cached:
             return cached
         with self._lock:
-            record = self._chapters.get(context.root, chapter_id)
-            buffer = self._buffer_for(context, record)
+            key = (str(context.project_id), chapter_id)
+            buffer = self._buffers.get(key)
+            if buffer is None:
+                # First edit for this session: resolve the chapter once and
+                # cache its baseline. Later edits reuse the buffer without
+                # re-reading the chapter file from disk.
+                record = self._chapters.get(context.root, chapter_id)
+                buffer = self._buffer_for(context, record)
+            else:
+                self._buffers.move_to_end(key)
             if batch.base_file_hash != buffer.base_file_hash:
                 raise ConflictError("Edit base file hash is stale")
             if batch.editor_revision != buffer.revision:
@@ -310,6 +335,7 @@ class ChapterService(VolumeService, ConflictService):
             buffer.spans = result.spans
             buffer.revision = receipt.editor_revision
             buffer.last_applied_seq = receipt.seq
+            buffer.dirty = True
             return receipt
 
     def save_chapter(
@@ -436,13 +462,15 @@ class ChapterService(VolumeService, ConflictService):
             raise ConflictError("Recovery base file hash is stale")
         record = self._chapters.get(context.root, chapter_id)
         key = (str(context.project_id), chapter_id)
-        self._buffers[key] = EditorBuffer(
+        existing = self._buffers.get(key)
+        self._store_buffer(key, EditorBuffer(
             body=candidate.body,
             spans=candidate.spans,
-            revision=self._buffers.get(key, EditorBuffer("", [], 0, 0, "")).revision,
+            revision=existing.revision if existing is not None else 0,
             last_applied_seq=candidate.last_applied_seq,
             base_file_hash=expected_file_hash,
-        )
+            dirty=True,
+        ))
         return self.save_chapter(context, chapter_id, expected_file_hash, idempotency_key)
 
     def recover_project(self, context: ProjectContext) -> None:
@@ -477,17 +505,33 @@ class ChapterService(VolumeService, ConflictService):
                 self._buffers.pop(key, None)
 
 
+    def _store_buffer(self, key: tuple[str, str], buffer: EditorBuffer) -> None:
+        """Store a buffer and evict the oldest clean ones beyond the bound."""
+
+        self._buffers[key] = buffer
+        self._buffers.move_to_end(key)
+        while len(self._buffers) > BUFFER_CACHE_LIMIT:
+            victim = next(
+                (candidate for candidate, value in self._buffers.items() if not value.dirty),
+                None,
+            )
+            if victim is None:
+                break
+            self._buffers.pop(victim, None)
+
     def _buffer_for(self, context: ProjectContext, record: ChapterRecord) -> EditorBuffer:
         key = (str(context.project_id), record.metadata.id)
         if key not in self._buffers:
             provenance = self._provenance.get(context.root, record.metadata.id)
-            self._buffers[key] = EditorBuffer(
+            self._store_buffer(key, EditorBuffer(
                 body=record.body,
                 spans=provenance.spans,
                 revision=record.metadata.last_applied_seq,
                 last_applied_seq=record.metadata.last_applied_seq,
                 base_file_hash=record.file_hash,
-            )
+            ))
+        else:
+            self._buffers.move_to_end(key)
         return self._buffers[key]
 
     def _save_buffer(
@@ -496,7 +540,12 @@ class ChapterService(VolumeService, ConflictService):
         record: ChapterRecord,
         buffer: EditorBuffer,
     ) -> SaveResult:
-        validate_spans(buffer.body, buffer.spans)
+        try:
+            validate_spans(buffer.body, buffer.spans)
+        except ValueError as exc:
+            # A malformed provenance span must surface as a typed conflict
+            # instead of an unhandled 500 while the chapter is still untouched.
+            raise ConflictError("Chapter provenance does not cover the draft") from exc
         metadata = record.metadata.model_copy(
             update={
                 "word_count": count_words(buffer.body),
@@ -513,13 +562,27 @@ class ChapterService(VolumeService, ConflictService):
             updated_at=datetime.now(timezone.utc),
         )
         operations = [
-            self._chapters.operation_for(context.root, updated),
+            self._chapters.operation_for(
+                context.root, updated, expected_before_hash=record.file_hash
+            ),
             self._provenance.operation_for(context.root, provenance),
         ]
         transaction = self._journal(context, record.metadata.id).execute(operations)
         new_file_hash = transaction.after_hashes[record.relative_path] or ""
         buffer.base_file_hash = new_file_hash
-        RecoveryStore(context.root).compact(record.metadata.id, buffer.last_applied_seq)
+        buffer.dirty = False
+        self._buffers.move_to_end((str(context.project_id), record.metadata.id))
+        try:
+            RecoveryStore(context.root).compact(record.metadata.id, buffer.last_applied_seq)
+        except (OSError, ConflictError) as exc:
+            # The chapter is already durably written. Compaction is housekeeping:
+            # a damaged or locked recovery log must not turn a successful save
+            # into a reported failure (a retry with the old hash would otherwise
+            # manufacture conflict copies). The next save tries compacting again.
+            logger.warning(
+                "recovery compact skipped after save chapter_id=%s error=%s",
+                record.metadata.id, type(exc).__name__,
+            )
         try:
             self._stats.record_save(
                 context.root, record.metadata.word_count, count_words(buffer.body)

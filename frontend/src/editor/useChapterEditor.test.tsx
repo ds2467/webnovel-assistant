@@ -78,11 +78,8 @@ describe("useChapterEditor", () => {
     await waitFor(() => expect(api.appendEdit).toHaveBeenCalledTimes(1));
   });
 
-  it("test_手动保存_先排空编辑再更新后端字数", async () => {
-    const saved = { ...record, fileHash: "b".repeat(64), metadata: { ...metadata, wordCount: 4 } };
-    const api = fakeApi({
-      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(saved),
-    });
+  it("test_手动保存_先排空编辑并本地更新字数", async () => {
+    const api = fakeApi();
     const { result } = renderEditor(api);
     await waitFor(() => expect(result.current.body).toBe("正文"));
     act(() => result.current.changeBody("正文新增"));
@@ -95,6 +92,9 @@ describe("useChapterEditor", () => {
     const saveOrder = vi.mocked(api.saveChapter).mock.invocationCallOrder[0];
     expect(editOrder).toBeLessThan(saveOrder);
     expect(result.current.wordCount).toBe(4);
+    // 保存成功后不再二次拉取整章，字数由本地口径计算。
+    expect(api.getChapter).toHaveBeenCalledTimes(1);
+    expect(result.current.fileHash).toBe("b".repeat(64));
   });
 
   it("test_选区替换_边界校验与强制保存", async () => {
@@ -119,9 +119,7 @@ describe("useChapterEditor", () => {
   });
 
   it("test_失焦与切换同时保存_共享同一次请求", async () => {
-    const api = fakeApi({
-      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(record),
-    });
+    const api = fakeApi();
     const { result } = renderEditor(api);
     await waitFor(() => expect(result.current.body).toBe("正文"));
     act(() => result.current.changeBody("正文新增"));
@@ -136,9 +134,7 @@ describe("useChapterEditor", () => {
   });
 
   it("test_空闲三十秒_自动排空日志并保存", async () => {
-    const api = fakeApi({
-      getChapter: vi.fn().mockResolvedValueOnce(record).mockResolvedValueOnce(record),
-    });
+    const api = fakeApi();
     const { result } = renderEditor(api);
     await waitFor(() => expect(result.current.body).toBe("正文"));
     vi.useFakeTimers();
@@ -300,13 +296,12 @@ describe("useChapterEditor", () => {
   });
 
   it("test_保存期间继续输入_不丢失且保存后重放", async () => {
-    let resolveSave: ((value: typeof record) => void) | null = null;
-    const saved = { ...record, fileHash: "b".repeat(64), metadata: { ...metadata, wordCount: 6 } };
+    type SaveResult = Awaited<ReturnType<EditorApi["saveChapter"]>>;
+    let resolveSave: ((value: SaveResult) => void) | null = null;
     const api = fakeApi({
-      getChapter: vi.fn()
-        .mockResolvedValueOnce(record)
-        .mockImplementationOnce(() => new Promise((resolve) => { resolveSave = resolve; }))
-        .mockResolvedValue(saved),
+      saveChapter: vi.fn().mockImplementationOnce(
+        () => new Promise<SaveResult>((resolve) => { resolveSave = resolve; }),
+      ),
     });
     const { result } = renderEditor(api);
     await waitFor(() => expect(result.current.body).toBe("正文"));
@@ -319,7 +314,7 @@ describe("useChapterEditor", () => {
     act(() => result.current.changeBody("保存期间继续写"));
 
     await act(async () => {
-      resolveSave?.(saved);
+      resolveSave?.({ fileHash: "b".repeat(64), contentHash: "c".repeat(64), lastAppliedSeq: 1 });
       await savePromise;
     });
 
@@ -327,5 +322,119 @@ describe("useChapterEditor", () => {
     await waitFor(() => expect(api.appendEdit).toHaveBeenCalledTimes(2));
     const secondBatch = vi.mocked(api.appendEdit).mock.calls[1][2];
     expect(secondBatch.baseFileHash).toBe("b".repeat(64));
+  });
+
+  it("test_连续击键_防抖合并为一次编辑批次", async () => {
+    const api = fakeApi();
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    vi.useFakeTimers();
+    try {
+      act(() => { result.current.changeBody("正文a"); });
+      act(() => { result.current.changeBody("正文ab"); });
+      act(() => { result.current.changeBody("正文abc"); });
+      expect(api.appendEdit).not.toHaveBeenCalled();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(249); });
+      expect(api.appendEdit).not.toHaveBeenCalled();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(api.appendEdit).toHaveBeenCalledTimes(1);
+      const batch = vi.mocked(api.appendEdit).mock.calls[0][2];
+      expect(batch.editorRevision).toBe(0);
+      expect(batch.textOps).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("test_撤销回已入队正文_取消尚未发送的批次", async () => {
+    const api = fakeApi();
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    vi.useFakeTimers();
+    try {
+      act(() => { result.current.changeBody("正文临时"); });
+      act(() => { expect(result.current.undo()).toBe(true); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(api.appendEdit).not.toHaveBeenCalled();
+      expect(result.current.body).toBe("正文");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("test_加载失败_点击重试重新读取章节", async () => {
+    const getChapter = vi.fn()
+      .mockRejectedValueOnce(new ApiError("server", "INTERNAL", 500))
+      .mockResolvedValue(record);
+    const api = fakeApi({ getChapter });
+    const { result } = renderEditor(api);
+
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(result.current.readOnly).toBe(true);
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.status).toBe("clean"));
+    expect(result.current.body).toBe("正文");
+    expect(result.current.readOnly).toBe(false);
+    expect(getChapter).toHaveBeenCalledTimes(2);
+  });
+
+  it("test_保存失败_点击重试立即重新写入且解除只读", async () => {
+    const saveChapter = vi.fn()
+      .mockRejectedValueOnce(new ApiError("server", "INTERNAL", 500))
+      .mockResolvedValue({ fileHash: "b".repeat(64), contentHash: "c".repeat(64), lastAppliedSeq: 1 });
+    const api = fakeApi({ saveChapter });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("正文重试"));
+
+    await act(async () => { expect(await result.current.save()).toBe(false); });
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(result.current.readOnly).toBe(true);
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.status).toBe("saved"));
+    expect(saveChapter).toHaveBeenCalledTimes(2);
+    expect(result.current.readOnly).toBe(false);
+    expect(result.current.fileHash).toBe("b".repeat(64));
+  });
+
+  it("test_编辑入队失败_点击重试恢复队列", async () => {
+    const appendEdit = vi.fn()
+      .mockRejectedValueOnce(new ApiError("server", "INTERNAL", 500))
+      .mockResolvedValue({ seq: 1, requestHash: "request", resultSeq: 1, checksum: "checksum", editorRevision: 1 });
+    const api = fakeApi({ appendEdit });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.body).toBe("正文"));
+    act(() => result.current.changeBody("正文继续"));
+
+    await waitFor(() => expect(result.current.status).toBe("error"));
+    expect(result.current.readOnly).toBe(true);
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(appendEdit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.status).not.toBe("error"));
+    expect(result.current.body).toBe("正文继续");
+  });
+
+  it("test_恢复接管失败_重试回到恢复提示而非死路", async () => {
+    const api = fakeApi({
+      recoveryCandidates: vi.fn().mockResolvedValue([candidate]),
+      adoptRecovery: vi.fn().mockRejectedValue(new ApiError("server", "INTERNAL", 500)),
+    });
+    const { result } = renderEditor(api);
+    await waitFor(() => expect(result.current.status).toBe("recovery"));
+    await act(async () => { await result.current.adoptRecovery(); });
+    await waitFor(() => expect(result.current.status).toBe("error"));
+
+    act(() => result.current.retry());
+
+    await waitFor(() => expect(result.current.status).toBe("recovery"));
+    expect(result.current.readOnly).toBe(true);
   });
 });

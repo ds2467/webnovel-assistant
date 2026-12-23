@@ -55,6 +55,9 @@ export class ApiClientCore implements ApiRuntime {
     if (response.status === 204) return undefined as T;
     const envelope = await this.readEnvelope<T>(response);
     if (!response.ok) {
+      if (response.status === 401 && typeof window !== "undefined") {
+        window.dispatchEvent(new Event("shimo-unauthorized"));
+      }
       throw new ApiError(envelope.message, String(envelope.code), response.status);
     }
     return envelope.data;

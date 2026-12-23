@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { NAV_COLLAPSED_KEY, readPreference, writePreference } from "../lib/preferences";
 import { Icon, type IconName } from "./Icon";
 
@@ -28,10 +28,11 @@ function readInitialCollapsed(): boolean {
 interface ModuleNavProps {
   active: StudioModule;
   onChange: (module: StudioModule) => void;
+  accountMenu?: ReactNode;
 }
 
 /** 全站左侧模块导航：把入口按功能分层，不再把所有按钮堆进写作页；可折叠成图标窄条。 */
-export function ModuleNav({ active, onChange }: ModuleNavProps) {
+export function ModuleNav({ active, onChange, accountMenu }: ModuleNavProps) {
   const [collapsed, setCollapsed] = useState(readInitialCollapsed);
 
   const toggle = () => {
@@ -57,6 +58,7 @@ export function ModuleNav({ active, onChange }: ModuleNavProps) {
           <Icon name={item.icon} /><span>{item.label}</span>
         </button>
       ))}
+      {accountMenu}
       <span className="module-nav-note">本地 · 离线</span>
     </nav>
   );

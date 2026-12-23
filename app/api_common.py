@@ -49,8 +49,8 @@ def _require_loopback_origin(request: Request) -> None:
         raise AuthenticationError("Origin is not allowed")
 
 
-def require_startup_token(request: Request) -> None:
-    """Require an unlogged bearer token and a loopback Host/Origin."""
+def require_bootstrap_token(request: Request) -> None:
+    """Require the loopback host and process startup token, without a login."""
 
     _require_loopback_origin(request)
     expected = request.app.state.startup_token
@@ -58,6 +58,34 @@ def require_startup_token(request: Request) -> None:
     supplied = authorization.removeprefix("Bearer ")
     if not supplied or not hmac.compare_digest(supplied, expected):
         raise AuthenticationError()
+
+
+def require_bootstrap_write(request: Request) -> None:
+    """Require startup and CSRF credentials before a local login is established."""
+
+    require_bootstrap_token(request)
+    expected = request.app.state.csrf_token
+    supplied = request.headers.get("X-CSRF-Token", "")
+    if not supplied or not hmac.compare_digest(supplied, expected):
+        raise AuthenticationError("CSRF validation failed")
+
+
+def require_client_user(request: Request) -> dict | None:
+    """Return the authenticated local account in client mode, else None."""
+
+    if getattr(request.app.state, "app_mode", "personal") != "client":
+        return None
+    user = getattr(request.state, "client_user", None)
+    if not user:
+        raise AuthenticationError("请先登录")
+    return user
+
+
+def require_startup_token(request: Request) -> None:
+    """Require an unauthenticated bearer token, loopback Host/Origin and client login."""
+
+    require_bootstrap_token(request)
+    require_client_user(request)
 
 
 def require_write(request: Request) -> None:
@@ -112,6 +140,9 @@ def _chapter_view(record: ChapterRecord) -> dict:
 __all__ = [
     "EmptyRequest",
     "success",
+    "require_bootstrap_token",
+    "require_bootstrap_write",
+    "require_client_user",
     "require_startup_token",
     "require_write",
     "parse_project_id",

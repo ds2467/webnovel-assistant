@@ -38,7 +38,7 @@ from app.models import (
     TextCandidate,
 )
 from app.storage.candidates import CandidateRepository
-from app.storage.emergence import EmergenceRepository, revert_adoption_for_candidate
+from app.storage.emergence import EmergenceRepository, revert_adoption_with_hash
 from app.storage.journal import JournalStore
 from app.storage.recovery import RecoveryStore
 from app.storage.repositories import ChapterRepository, ProvenanceRepository
@@ -113,9 +113,14 @@ class CandidateService:
                 updated_at=now,
                 truncated=truncated,
             )
-            document = self._candidates.get(context.root)
+            document, candidates_hash = self._candidates.get_with_hash(context.root)
             document.candidates[candidate.candidate_id] = candidate
-            self._commit(context, document, f"candidate-{chapter_id}")
+            self._commit(
+                context,
+                document,
+                f"candidate-{chapter_id}",
+                expected_before_hash=candidates_hash,
+            )
             return CandidateView(candidate=candidate, stale=False)
 
         return self._executor.execute(
@@ -151,7 +156,7 @@ class CandidateService:
         def apply() -> CandidateAdoptResult:
             if payload.confirmation != ADOPT_CONFIRMATION:
                 raise BusinessRuleError("采纳候选需要显式确认")
-            document = self._candidates.get(context.root)
+            document, candidates_hash = self._candidates.get_with_hash(context.root)
             candidate = self._require(document, chapter_id, candidate_id)
             if candidate.status != "pending":
                 raise BusinessRuleError("只有待定的候选可以采纳")
@@ -214,9 +219,13 @@ class CandidateService:
             document.candidates[candidate_id] = adopted
             transaction = JournalStore(context.root, f"candidate-{chapter_id}").execute(
                 [
-                    self._chapters.operation_for(context.root, updated_record),
+                    self._chapters.operation_for(
+                        context.root, updated_record, expected_before_hash=record.file_hash
+                    ),
                     self._provenance.operation_for(context.root, new_provenance),
-                    self._candidates.operation_for(context.root, document),
+                    self._candidates.operation_for(
+                        context.root, document, expected_before_hash=candidates_hash
+                    ),
                 ]
             )
             self._chapter_service.invalidate_buffer(context, chapter_id)
@@ -247,11 +256,11 @@ class CandidateService:
         )
 
         def apply() -> CandidateView:
-            document = self._candidates.get(context.root)
+            document, candidates_hash = self._candidates.get_with_hash(context.root)
             candidate = self._require(document, chapter_id, candidate_id)
             if candidate.status != "pending":
                 raise BusinessRuleError("只有待定的候选可以忽略")
-            emergence = revert_adoption_for_candidate(
+            emergence, emergence_hash = revert_adoption_with_hash(
                 context.root, candidate_id, "candidate_dismissed"
             )
             now = datetime.now(timezone.utc)
@@ -259,9 +268,17 @@ class CandidateService:
                 update={"status": "dismissed", "updated_at": now}
             )
             document.candidates[candidate_id] = dismissed
-            operations = [self._candidates.operation_for(context.root, document)]
+            operations = [
+                self._candidates.operation_for(
+                    context.root, document, expected_before_hash=candidates_hash
+                )
+            ]
             if emergence is not None:
-                operations.append(self._emergence.operation_for(context.root, emergence))
+                operations.append(
+                    self._emergence.operation_for(
+                        context.root, emergence, expected_before_hash=emergence_hash
+                    )
+                )
             JournalStore(context.root, f"candidate-{chapter_id}").execute(operations)
             record = self._chapters.get(context.root, chapter_id)
             return CandidateView(
@@ -301,7 +318,7 @@ class CandidateService:
         def apply() -> CandidateRollbackResult:
             if payload.confirmation != ROLLBACK_CONFIRMATION:
                 raise BusinessRuleError("回滚候选需要显式确认")
-            document = self._candidates.get(context.root)
+            document, candidates_hash = self._candidates.get_with_hash(context.root)
             candidate = self._require(document, chapter_id, candidate_id)
             if candidate.status != "adopted" or not candidate.adoption:
                 raise BusinessRuleError("只有已采纳的候选可以回滚")
@@ -310,7 +327,7 @@ class CandidateService:
                 raise ConflictError("Chapter has changed on disk")
             if record.file_hash != candidate.adoption.after_file_hash:
                 raise ConflictError("采纳后正文又有改动，请到版本快照中回滚")
-            emergence = revert_adoption_for_candidate(
+            emergence, emergence_hash = revert_adoption_with_hash(
                 context.root, candidate_id, "candidate_rolled_back"
             )
             restored = self._versions.rollback(
@@ -325,9 +342,17 @@ class CandidateService:
                 update={"status": "rolled_back", "updated_at": now, "rolled_back_at": now}
             )
             document.candidates[candidate_id] = rolled_back
-            operations = [self._candidates.operation_for(context.root, document)]
+            operations = [
+                self._candidates.operation_for(
+                    context.root, document, expected_before_hash=candidates_hash
+                )
+            ]
             if emergence is not None:
-                operations.append(self._emergence.operation_for(context.root, emergence))
+                operations.append(
+                    self._emergence.operation_for(
+                        context.root, emergence, expected_before_hash=emergence_hash
+                    )
+                )
             JournalStore(context.root, f"candidate-{chapter_id}").execute(operations)
             return CandidateRollbackResult(
                 candidate=rolled_back,
@@ -345,9 +370,19 @@ class CandidateService:
             raise NotFoundError("Candidate not found")
         return candidate
 
-    def _commit(self, context: ProjectContext, document, journal_name: str) -> None:
+    def _commit(
+        self,
+        context: ProjectContext,
+        document,
+        journal_name: str,
+        expected_before_hash: str | None,
+    ) -> None:
         JournalStore(context.root, journal_name).execute(
-            [self._candidates.operation_for(context.root, document)]
+            [
+                self._candidates.operation_for(
+                    context.root, document, expected_before_hash=expected_before_hash
+                )
+            ]
         )
 
 

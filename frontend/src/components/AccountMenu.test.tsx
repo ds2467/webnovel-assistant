@@ -1,0 +1,78 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, expect, it, vi } from "vitest";
+import type { CentralUserView } from "../types/auth";
+
+vi.mock("../api/auth", () => ({
+  changeAccountPassword: vi.fn(),
+  logoutAccount: vi.fn(),
+}));
+
+import { changeAccountPassword } from "../api/auth";
+import { AccountMenu, ForcedPasswordScreen } from "./AccountMenu";
+
+const bootstrap = { startupToken: "startup", csrfToken: "csrf" };
+const user: CentralUserView = {
+  id: "u-1",
+  username: "writer",
+  displayName: "石三",
+  role: "admin",
+  status: "active",
+  mustChangePassword: false,
+  signupSource: "admin",
+  createdAt: "2026-12-23T00:00:00+00:00",
+  lastLoginAt: null,
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+it("test_账号菜单_展示账号标识并可退出登录", async () => {
+  const onLogout = vi.fn();
+  render(<AccountMenu bootstrap={bootstrap} user={user} onUpdated={() => {}} onLogout={onLogout} />);
+  const chip = screen.getByRole("button", { name: /石三/ });
+  expect(chip).toHaveTextContent("管理员");
+  await userEvent.click(chip);
+  expect(screen.getByText("writer")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("menuitem", { name: "退出登录" }));
+  expect(onLogout).toHaveBeenCalled();
+});
+
+it("test_账号菜单_打开改密弹窗并提交新密码", async () => {
+  const updated = { ...user, mustChangePassword: false };
+  const onUpdated = vi.fn();
+  vi.mocked(changeAccountPassword).mockResolvedValue(updated);
+  render(<AccountMenu bootstrap={bootstrap} user={user} onUpdated={onUpdated} onLogout={() => {}} />);
+  await userEvent.click(screen.getByRole("button", { name: /石三/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "修改密码" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("当前密码"), "old-pass-1");
+  await userEvent.type(screen.getByLabelText("新密码"), "new-pass-1");
+  await userEvent.type(screen.getByLabelText("确认新密码"), "new-pass-1");
+  await userEvent.click(screen.getByRole("button", { name: "确认修改" }));
+  expect(changeAccountPassword).toHaveBeenCalledWith(bootstrap, {
+    oldPassword: "old-pass-1",
+    newPassword: "new-pass-1",
+  });
+  expect(onUpdated).toHaveBeenCalledWith(updated);
+});
+
+it("test_强制改密页_提交后回调更新用户并可退出", async () => {
+  const updated = { ...user, mustChangePassword: false };
+  const onChanged = vi.fn();
+  const onLogout = vi.fn();
+  vi.mocked(changeAccountPassword).mockResolvedValue(updated);
+  render(
+    <ForcedPasswordScreen bootstrap={bootstrap} user={user} onChanged={onChanged} onLogout={onLogout} />,
+  );
+  expect(screen.getByRole("heading", { name: "首次登录请修改密码" })).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("当前密码"), "old-pass-1");
+  await userEvent.type(screen.getByLabelText("新密码"), "new-pass-1");
+  await userEvent.type(screen.getByLabelText("确认新密码"), "new-pass-1");
+  await userEvent.click(screen.getByRole("button", { name: "确认修改" }));
+  expect(onChanged).toHaveBeenCalledWith(updated);
+
+  await userEvent.click(screen.getByRole("button", { name: "退出登录" }));
+  expect(onLogout).toHaveBeenCalled();
+});

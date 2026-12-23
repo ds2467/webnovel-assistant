@@ -53,6 +53,8 @@ class ModelConfigView(ContractModel):
     stats: dict = Field(default_factory=dict)
     profiles: list[ModelProfileView] = Field(default_factory=list)
     active_profile_id: str = ""
+    # Client mode only: non-secret summary of the logged-in user's central AI grants.
+    central: dict | None = None
 
 
 class ConnectionCheckResult(ContractModel):

@@ -85,6 +85,7 @@ class CloudSyncConfigRequest(ContractModel):
 class CloudSyncPullRequest(ContractModel):
     destination: str = Field(min_length=1, max_length=1000)
     backup_id: str | None = None
+    one_time_grant: str = Field(min_length=1)
 
 
 class ProjectConfig(ContractModel):

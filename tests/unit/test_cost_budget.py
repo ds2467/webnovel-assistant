@@ -1,6 +1,8 @@
 """AI budget caps: period spend accumulators, warning/exceeded levels, blocking."""
 
 import json
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -206,6 +208,56 @@ def test_gateway_blocks_paid_call_once_budget_reached(tmp_path: Path):
     assert calls["n"] == 1  # transport never called again
     assert service.view(make_context(root)).totals.calls == 1  # blocked call not recorded
     assert gateway.stats.calls == 1
+
+
+def test_concurrent_gateway_calls_serialize_budget_check_and_spend(tmp_path: Path):
+    """Two simultaneous paid calls must not both pass the same budget check."""
+
+    root = tmp_path / "作品"
+    root.mkdir()
+    service = CostLedgerService()
+    service.set_budget(make_context(root), CostBudgetUpdateRequest(daily_limit_cny=0.00001))
+    store = CredentialStore(tmp_path / "llm-race.json")
+    store.save("sk-secret-key", ModelConfig.normalize(
+        "deepseek", "https://api.deepseek.com/v1", "deepseek-chat"
+    ))
+    counter = {"n": 0}
+    counter_lock = threading.Lock()
+
+    def transport(url, headers, body, timeout):
+        with counter_lock:
+            counter["n"] += 1
+        time.sleep(0.15)
+        return ok_payload()
+
+    gateway = ModelGateway(
+        store, transport=transport, backoff=0, sleep=lambda _: None, ledger=service,
+    )
+    call = LLMCallContext(root=root, project_id="p1", operation="draft", chapter_id="c-1")
+    outcomes: list[str] = []
+    outcomes_lock = threading.Lock()
+    barrier = threading.Barrier(3)
+
+    def worker():
+        barrier.wait()
+        try:
+            gateway.generate(LLMRequest(messages=[{"role": "user", "content": "hi"}], call=call))
+            result = "ok"
+        except AIBudgetExceededError:
+            result = "blocked"
+        with outcomes_lock:
+            outcomes.append(result)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    barrier.wait()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert counter["n"] == 1
+    assert sorted(outcomes) == ["blocked", "ok"]
+    assert service.view(make_context(root)).totals.calls == 1
 
 
 def test_gateway_ignores_unreadable_ledger_for_budget_guard(tmp_path: Path):

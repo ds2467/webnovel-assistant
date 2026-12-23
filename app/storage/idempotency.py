@@ -25,9 +25,10 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.models import ConflictError
+from app.models import AuthenticationError, ConflictError
 from app.storage.atomic import atomic_write_text
 from app.storage.local_library import LIBRARY_DIR_NAME, default_app_data_dir
+from app.user_context import get_current_user_id
 
 logger = logging.getLogger("writing_workbench")
 
@@ -46,16 +47,24 @@ class IdempotencyStore:
         app_data_dir: Path | None = None,
         max_entries: int = IDEMPOTENCY_MAX_ENTRIES,
         max_result_chars: int = IDEMPOTENCY_MAX_RESULT_CHARS,
+        per_user: bool = False,
     ):
         base = Path(app_data_dir) if app_data_dir is not None else default_app_data_dir()
-        self._path = base / LIBRARY_DIR_NAME / IDEMPOTENCY_FILE_NAME
+        self._base_root = base
+        self._per_user = per_user
         self._max_entries = max(1, max_entries)
         self._max_result_chars = max(1, max_result_chars)
         self._lock = threading.RLock()
 
     @property
     def path(self) -> Path:
-        return self._path
+        root = self._base_root
+        if self._per_user:
+            user_id = get_current_user_id()
+            if not user_id:
+                raise AuthenticationError("请先登录")
+            root = root / "users" / user_id
+        return root / LIBRARY_DIR_NAME / IDEMPOTENCY_FILE_NAME
 
     def get(self, cache_key: str, fingerprint: str) -> Any | None:
         """Return the decoded result, ``None`` on miss, 409 on key reuse."""
@@ -103,10 +112,11 @@ class IdempotencyStore:
     # -- private -----------------------------------------------------------
 
     def _read_entries(self) -> dict[str, dict]:
-        if not self._path.is_file():
+        path = self.path
+        if not path.is_file():
             return {}
         try:
-            raw = json.loads(self._path.read_text("utf-8"))
+            raw = json.loads(path.read_text("utf-8"))
             entries = raw.get("entries") if isinstance(raw, dict) else None
             if not isinstance(entries, dict):
                 raise ValueError("entries must be an object")
@@ -124,7 +134,7 @@ class IdempotencyStore:
             indent=2,
         ) + "\n"
         atomic_write_text(
-            self._path, payload, "Idempotency cache could not be written"
+            self.path, payload, "Idempotency cache could not be written"
         )
 
     def _encode(self, result: Any) -> dict | None:

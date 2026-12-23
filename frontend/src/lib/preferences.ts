@@ -36,6 +36,27 @@ export function clearPreferenceSink(): void {
   sink = null;
 }
 
+/** 账号切换时清掉上一个账号留在这台电脑浏览器里的界面偏好缓存。 */
+export function resetLocalPreferencesCache(): void {
+  try {
+    const keys: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (
+        key === NAV_COLLAPSED_KEY
+        || key === GUIDE_DISMISSED_KEY
+        || key === "shimo:focus-settings"
+        || (key !== null && key.startsWith(RAIL_WIDTH_PREFIX))
+      ) {
+        keys.push(key);
+      }
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+  } catch {
+    // 缓存不可用时无需清理。
+  }
+}
+
 export function readPreference(key: string): string | null {
   try {
     return window.localStorage.getItem(key);

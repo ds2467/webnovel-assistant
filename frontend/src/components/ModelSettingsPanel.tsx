@@ -171,6 +171,42 @@ export function ModelSettingsPanel({
     }
   };
 
+  // 客户端模式：模型与密钥由中心统一托管，本地只展示当前开通状态和连通性检查。
+  if (config?.provider === "central") {
+    const activeChannels = (config.central?.channels ?? [])
+      .filter((item) => item.status === "active" && item.channelActive);
+    return (
+      <div className="s1-config-box">
+        <p className="s1-hint">
+          当前使用中心共享 AI 服务（{config.keyLabel}）。API Key 只保存在中心服务，本机不保存也不显示密钥。
+        </p>
+        <p className="s1-hint">
+          当前默认模型：{config.model}。申请开通模型、查看月额度与本月用量，请点击右上角账号菜单 →「AI 服务」。
+        </p>
+        <p className="s1-hint">
+          月额度按北京时间每月 1 日 0 点重置；费用为按通道单价计算的预估金额。
+        </p>
+        {activeChannels.length > 0 && (
+          <div className="s1-hint">
+            已开通：{activeChannels.map((item) => item.channelName).join("、")}
+          </div>
+        )}
+        <div className="s1-actions">
+          <button type="button" className="secondary-button" onClick={() => void check()} disabled={checking}>
+            {checking ? "检查中…" : "连通性检查"}
+          </button>
+        </div>
+        {checkResult && (
+          <p className="s1-hint">
+            {checkResult.ok ? `连接正常（${checkResult.latencyMs}ms · ${checkResult.model}）` : checkResult.message}
+          </p>
+        )}
+        {error && <p className="s1-error" role="alert">{error}</p>}
+        <CostLedgerSummary projectId={projectId} api={api} refreshKey={ledgerRefresh} readOnly={readOnly} />
+      </div>
+    );
+  }
+
   const editingProfile = profiles.find((item) => item.id === editingId);
   const isActive = editingProfile?.active ?? editingId === (config?.activeProfileId ?? "default");
   const showsKeyConfigured = editingProfile ? editingProfile.keyConfigured : config?.keyConfigured;
