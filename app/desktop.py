@@ -1,17 +1,24 @@
 """Secure local desktop entry point for the writing workbench."""
 
+import argparse
 import ctypes
+import json
 import os
 import secrets
 import socket
+import subprocess
+import sys
 import threading
 import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
 from typing import Any
 
 import uvicorn
 import webview
 
-from app.bootstrap import create_app, default_project_registry_path
+from app.bootstrap import create_app, default_project_registry_path, get_app_mode
 
 WINDOW_WIDTH = 1440
 WINDOW_HEIGHT = 960
@@ -19,8 +26,121 @@ MIN_WINDOW_WIDTH = 1024
 MIN_WINDOW_HEIGHT = 700
 SERVER_START_TIMEOUT_SECONDS = 10
 SERVER_STOP_TIMEOUT_SECONDS = 5
+CENTRAL_HEALTH_TIMEOUT_SECONDS = 1.0
+CENTRAL_START_TIMEOUT_SECONDS = 12.0
+LOCAL_CENTRAL_HOSTS = {"127.0.0.1", "localhost"}
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 APP_MUTEX_NAME = r"Local\ShimoWritingWorkbench"
 ERROR_ALREADY_EXISTS = 183
+
+
+def central_health_ok(
+    central_url: str, timeout: float = CENTRAL_HEALTH_TIMEOUT_SECONDS
+) -> bool:
+    """Return True only when the configured central service answers its health check."""
+
+    url = (central_url or "").strip().rstrip("/")
+    if not url:
+        return False
+    try:
+        with urllib.request.urlopen(f"{url}/api/central/health", timeout=timeout) as response:
+            if response.status != 200:
+                return False
+            payload = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError):
+        return False
+    data = payload.get("data") if isinstance(payload, dict) else None
+    return isinstance(data, dict) and data.get("status") == "ok"
+
+
+def spawn_local_central(
+    central_url: str, data_dir: Path | None = None
+) -> subprocess.Popen | None:
+    """Start the central service in a background process for a loopback HTTP URL."""
+
+    parsed = urllib.parse.urlsplit((central_url or "").strip())
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "http" or host not in LOCAL_CENTRAL_HOSTS:
+        return None
+    port = parsed.port or 80
+    target_dir = (
+        Path(data_dir)
+        if data_dir is not None
+        else default_project_registry_path().parent / "central"
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    executable = Path(sys.executable)
+    if executable.name.lower() == "pythonw.exe":
+        console_python = executable.with_name("python.exe")
+        if console_python.is_file():
+            executable = console_python
+    command = [
+        str(executable),
+        "-m",
+        "app.serve_central",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "--data-dir",
+        str(target_dir),
+    ]
+    creationflags = 0
+    if os.name == "nt":
+        creationflags = subprocess.CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0)
+    with open(target_dir / "central.log", "ab") as log_file:
+        return subprocess.Popen(
+            command,
+            cwd=str(PROJECT_ROOT),
+            stdin=subprocess.DEVNULL,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            creationflags=creationflags,
+            close_fds=True,
+        )
+
+
+def ensure_central_service(
+    central_url: str, timeout: float = CENTRAL_START_TIMEOUT_SECONDS
+) -> bool:
+    """Reuse a healthy central service or start it locally for loopback URLs."""
+
+    if central_health_ok(central_url):
+        return True
+    process = spawn_local_central(central_url)
+    if process is None:
+        return False
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if central_health_ok(central_url):
+            return True
+        if process.poll() is not None:
+            return False
+        time.sleep(0.1)
+    return central_health_ok(central_url)
+
+
+def parse_launch_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse desktop launch options that select personal or client account mode."""
+
+    parser = argparse.ArgumentParser(prog="shimo-desktop")
+    parser.add_argument(
+        "--app-mode",
+        choices=("personal", "client"),
+        default=None,
+        help="启动模式；未指定时沿用 APP_MODE 环境变量，默认 personal",
+    )
+    parser.add_argument(
+        "--central-url",
+        default=None,
+        help="中心服务地址（客户端模式使用），例如 http://127.0.0.1:8000",
+    )
+    parser.add_argument(
+        "--no-auto-central",
+        action="store_true",
+        help="客户端模式下不自动拉起本机中心服务",
+    )
+    return parser.parse_args(argv)
 
 
 class SingleInstanceGuard:
@@ -123,9 +243,16 @@ class LocalServer:
         self._server.run(sockets=[self._socket])
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Start one writable desktop instance and clean up all process resources."""
 
+    args = parse_launch_args(argv)
+    if args.app_mode:
+        os.environ["APP_MODE"] = args.app_mode
+    if args.central_url:
+        os.environ["SHIMO_CENTRAL_URL"] = args.central_url
+    if get_app_mode() == "client" and not args.no_auto_central:
+        ensure_central_service(os.environ.get("SHIMO_CENTRAL_URL", ""))
     guard = SingleInstanceGuard()
     if not guard.acquire():
         raise SystemExit("已有拾墨工作台在运行，请使用现有窗口。")
