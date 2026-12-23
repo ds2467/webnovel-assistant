@@ -193,7 +193,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
       <div className="project-block">
         <span className="project-seal"><Icon name="book" /></span>
         <div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{props.projectName}</p>
-          <p className="mt-1 text-[11px] tracking-wider text-muted">本地作品书库</p></div>
+          <p className="mt-1 text-[13px] tracking-wider text-muted">本地作品书库</p></div>
         {props.onCollapse && (
           <button type="button" className="workbench-collapse-button" onClick={props.onCollapse}
             aria-label="收起侧边栏" aria-expanded="true" title="收起侧边栏">
@@ -288,7 +288,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                   <span className={`volume-caret ${collapsed ? "" : "is-open"}`} aria-hidden="true">▸</span>
                 </button>
                 <h2 className="volume-title">
-                  {name}
+                  <span className="volume-name">{name}</span>
                   <span className="volume-count">{chapters.length} 章</span>
                 </h2>
                 {canManageVolumes && (

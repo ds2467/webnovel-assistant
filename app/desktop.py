@@ -53,6 +53,15 @@ def central_health_ok(
     return isinstance(data, dict) and data.get("status") == "ok"
 
 
+def central_creationflags() -> int:
+    """Return Windows flags that keep the background central service windowless."""
+
+    if os.name != "nt":
+        return 0
+    # 只使用 CREATE_NO_WINDOW；它若与 DETACHED_PROCESS 同时传入会被 Windows 忽略，进而弹出黑色控制台窗口。
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
 def spawn_local_central(
     central_url: str, data_dir: Path | None = None
 ) -> subprocess.Popen | None:
@@ -71,7 +80,9 @@ def spawn_local_central(
     target_dir.mkdir(parents=True, exist_ok=True)
     executable = Path(sys.executable)
     if executable.name.lower() == "pythonw.exe":
-        console_python = executable.with_name("python.exe")
+        # 优先使用虚拟环境指向的基础解释器，避免经 .venv\Scripts\python.exe 启动器再派生一次控制台进程。
+        base_python = Path(sys.base_prefix) / "python.exe"
+        console_python = base_python if base_python.is_file() else executable.with_name("python.exe")
         if console_python.is_file():
             executable = console_python
     command = [
@@ -85,9 +96,7 @@ def spawn_local_central(
         "--data-dir",
         str(target_dir),
     ]
-    creationflags = 0
-    if os.name == "nt":
-        creationflags = subprocess.CREATE_NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0)
+    creationflags = central_creationflags()
     with open(target_dir / "central.log", "ab") as log_file:
         return subprocess.Popen(
             command,

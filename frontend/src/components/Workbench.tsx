@@ -542,7 +542,7 @@ export function Workbench({
       </div>
       <div className="flex items-center gap-2">
         {accountMenu}
-        <span className="mr-3 hidden text-[11px] tracking-wide text-muted sm:inline">
+        <span className="mr-3 hidden text-[13px] tracking-wide text-muted sm:inline">
           {headerStatus}</span>
         <button type="button" className="save-button" disabled={!selected || editor.readOnly}
           onClick={() => void editor.save()}><Icon name="save" />{editor.status === "saving" ? "保存中" : "保存正文"}

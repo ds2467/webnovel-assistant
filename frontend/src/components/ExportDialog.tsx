@@ -215,7 +215,7 @@ export function ExportDialog({
                 onChange={() => toggleChapter(chapter.id)}
               />
               <span className="min-w-0 flex-1 truncate">{chapter.volume} · {chapter.title}</span>
-              <span className="text-[10px] text-muted">{chapter.wordCount} 字</span>
+              <span className="text-[12px] text-muted">{chapter.wordCount} 字</span>
             </label>
           ))}
         </div>

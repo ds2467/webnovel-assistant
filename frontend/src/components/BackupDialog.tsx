@@ -190,8 +190,8 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
         <span>{target || "点击选择备份存放目录…"}</span>
         <span className="directory-action">选择</span>
       </button>
-      <p className="mt-2 text-[10px] leading-4 text-muted">创建前会保存当前章节。备份包含已落盘的正文、配置、素材和恢复日志，不包含仍在输入法组词中的内容。</p>
-      <p className="mt-2 text-[10px] leading-4 text-muted">
+      <p className="mt-2 text-[12px] leading-4 text-muted">创建前会保存当前章节。备份包含已落盘的正文、配置、素材和恢复日志，不包含仍在输入法组词中的内容。</p>
+      <p className="mt-2 text-[12px] leading-4 text-muted">
         {status?.lastSuccessAt
           ? <>上次成功备份：{formatBackupTime(status.lastSuccessAt)}
               {status.lastTarget && ` · ${status.lastTarget}`}
@@ -201,7 +201,7 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
       {result && (() => {
         const [domainText, rpoText] = faultDomainNotes(result);
         return (
-          <p className="mt-3 text-[11px] leading-5 text-muted">
+          <p className="mt-3 text-[13px] leading-5 text-muted">
             备份编号：<span className="text-ink">{result.backupId}</span>
             <br />时间：{formatBackupTime(result.timestamp)}
             <br />{domainText}
@@ -218,7 +218,7 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
 
       <section className="mt-5 border-t border-line pt-4" aria-label="每日自动备份设置">
         <h4 className="text-xs font-semibold text-ink">每日自动备份</h4>
-        <p className="mt-1 text-[10px] leading-4 text-muted">
+        <p className="mt-1 text-[12px] leading-4 text-muted">
           开启后，每天首次打开作品时自动创建一份全量备份并只保留最近几份，无需手动点击。
         </p>
         <label className="s1-consent mt-2">
@@ -235,7 +235,7 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
               <span>{autoDir || "点击选择自动备份存放目录…"}</span>
               <span className="directory-action">选择</span>
             </button>
-            <p className="mt-1 text-[10px] leading-4 text-muted">
+            <p className="mt-1 text-[12px] leading-4 text-muted">
               实际保存位置：{autoDir ? joinPath(autoDir, "拾墨自动备份") : "（选择目录后显示）"}
             </p>
             <label className="form-label" htmlFor="auto-backup-keep">保留最近份数</label>
@@ -246,10 +246,10 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
           </>
         )}
         {status?.lastAutoDate && (
-          <p className="mt-2 text-[10px] leading-4 text-muted">上次自动备份日期：{status.lastAutoDate}</p>
+          <p className="mt-2 text-[12px] leading-4 text-muted">上次自动备份日期：{status.lastAutoDate}</p>
         )}
         {status?.lastAutoError && (
-          <p className="mt-1 text-[10px] leading-4 text-accent">上次自动备份失败：{status.lastAutoError}</p>
+          <p className="mt-1 text-[12px] leading-4 text-accent">上次自动备份失败：{status.lastAutoError}</p>
         )}
         {autoFeedback && (
           <p className={`modal-feedback ${autoFeedback.tone === "error" ? "is-error" : "is-success"}`}>
@@ -257,7 +257,7 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
           </p>
         )}
         <div className="mt-2 flex justify-end">
-          <button type="button" className="secondary-button h-8 px-3 text-[11px]"
+          <button type="button" className="secondary-button h-8 px-3 text-[13px]"
             disabled={savingAuto || busy} onClick={() => void saveAutoSettings()}>
             {savingAuto ? "保存中…" : "保存自动备份设置"}
           </button>
@@ -353,7 +353,7 @@ function RestoreBackupPanel({ project, api, selectDirectory, onOpenRestored }: {
         <span>{target || "点击选择备份所在目录…"}</span>
         <span className="directory-action">选择</span>
       </button>
-      {target && <button type="button" className="secondary-button mt-2 h-8 text-[11px]" onClick={loadBackups} disabled={busy}>读取备份列表</button>}
+      {target && <button type="button" className="secondary-button mt-2 h-8 text-[13px]" onClick={loadBackups} disabled={busy}>读取备份列表</button>}
       {backups.length > 0 && (
         <div className="mt-2 max-h-36 space-y-1 overflow-auto pr-1">
           {backups.map((backup) => (
@@ -361,7 +361,7 @@ function RestoreBackupPanel({ project, api, selectDirectory, onOpenRestored }: {
               <input type="radio" name="backup" checked={selected === backup.backupId}
                 onChange={() => { setSelected(backup.backupId); setRestoredResult(null); }} />
               <span className="min-w-0 flex-1 truncate">{backup.backupId}</span>
-              <span className="text-[10px] text-muted">{formatBackupTime(backup.timestamp)} · {backup.fileCount} 文件</span>
+              <span className="text-[12px] text-muted">{formatBackupTime(backup.timestamp)} · {backup.fileCount} 文件</span>
             </label>
           ))}
         </div>

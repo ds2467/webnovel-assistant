@@ -71,10 +71,10 @@ export function SnapshotPanel({
       <button type="button" className="primary-button h-9 px-3 text-xs" disabled={loading || readOnly || !reason.trim()}
         onClick={submit}>{loading ? "处理中" : "创建"}</button>
     </div>
-    {error && <p className="mt-2 text-[10px] text-accent">{error}</p>}
+    {error && <p className="mt-2 text-[12px] text-accent">{error}</p>}
     <ul className="mt-3 space-y-1">
       {snapshots.length === 0 && !loading && (
-        <li className="rounded border border-dashed border-line px-3 py-4 text-center text-[10px] text-muted">
+        <li className="rounded border border-dashed border-line px-3 py-4 text-center text-[12px] text-muted">
           暂无快照，创建第一个版本节点。</li>
       )}
       {snapshots.map((snapshot) => (
@@ -90,26 +90,26 @@ export function SnapshotPanel({
                   if (event.key === "Escape") { setRenamingId(null); setNameDraft(""); }
                 }} />
               <div className="flex gap-1">
-                <button type="submit" className="primary-button h-7 px-2 text-[9px]"
+                <button type="submit" className="primary-button h-7 px-2 text-[12px]"
                   disabled={loading || readOnly || !nameDraft.trim()}>保存名称</button>
-                <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+                <button type="button" className="secondary-button h-7 px-2 text-[12px]"
                   onClick={() => { setRenamingId(null); setNameDraft(""); }}>取消</button>
               </div>
             </form>
           ) : (
             <>
               <div className="flex-1 min-w-0">
-                <p className="truncate text-[11px] text-ink" title={snapshot.name || snapshot.reason || "未命名快照"}>
+                <p className="truncate text-[13px] text-ink" title={snapshot.name || snapshot.reason || "未命名快照"}>
                   {snapshot.name || snapshot.reason || "未命名快照"}</p>
-                <p className="text-[9px] text-muted">{formatTime(snapshot.timestamp)}</p>
+                <p className="text-[12px] text-muted">{formatTime(snapshot.timestamp)}</p>
               </div>
               <div className="snapshot-actions flex flex-wrap justify-end gap-1">
                 {onCompare && (
-                  <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+                  <button type="button" className="secondary-button h-7 px-2 text-[12px]"
                     title="与当前已保存版本对比" onClick={() => onCompare(snapshot.snapshotId)}>对比当前</button>
                 )}
                 {onRename && (
-                  <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+                  <button type="button" className="secondary-button h-7 px-2 text-[12px]"
                     disabled={loading || readOnly} title={readOnly ? "只读项目不能修改快照名称" : "重命名这个快照"}
                     onClick={() => startRename(snapshot)}>命名</button>
                 )}
@@ -118,13 +118,13 @@ export function SnapshotPanel({
           )}
           {confirmingId === snapshot.snapshotId ? (
             <div className="flex gap-1">
-              <button type="button" className="primary-button h-7 px-2 text-[9px]" disabled={rollbackDisabled || loading}
+              <button type="button" className="primary-button h-7 px-2 text-[12px]" disabled={rollbackDisabled || loading}
                 onClick={() => { onRollback(snapshot.snapshotId); setConfirmingId(null); }}>确认回滚</button>
-              <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+              <button type="button" className="secondary-button h-7 px-2 text-[12px]"
                 onClick={() => setConfirmingId(null)}>取消</button>
             </div>
           ) : (
-            <button type="button" className="secondary-button h-7 px-2 text-[9px]"
+            <button type="button" className="secondary-button h-7 px-2 text-[12px]"
               disabled={rollbackDisabled} title={rollbackDisabled ? "请先保存或处理冲突后再回滚" : "回滚到该快照"}
               onClick={() => setConfirmingId(snapshot.snapshotId)}>回滚</button>
           )}

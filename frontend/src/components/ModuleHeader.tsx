@@ -30,7 +30,7 @@ export function ModuleHeader({ title, project, onContinue, accountMenu }: Module
             继续写作 · {project.name}
           </button>
         ) : (
-          <span className="mr-1 hidden text-[11px] tracking-wide text-muted sm:inline">
+          <span className="mr-1 hidden text-[13px] tracking-wide text-muted sm:inline">
             {project ? `当前作品：${project.name}` : "尚未打开作品"}
           </span>
         )}

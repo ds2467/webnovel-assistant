@@ -186,6 +186,62 @@ def test_spawn_local_central_launches_serve_central_for_loopback(monkeypatch, tm
     assert (tmp_path / "central.log").is_file()
 
 
+def test_spawn_local_central_prefers_base_console_python_over_venv_launcher(monkeypatch, tmp_path):
+    calls = {}
+
+    class FakePopen:
+        def __init__(self, command, **kwargs):
+            calls["command"] = command
+
+    base_dir = tmp_path / "base"
+    base_dir.mkdir()
+    base_python = base_dir / "python.exe"
+    base_python.write_text("", encoding="utf-8")
+    venv_dir = tmp_path / "venv" / "Scripts"
+    venv_dir.mkdir(parents=True)
+    venv_pythonw = venv_dir / "pythonw.exe"
+    venv_pythonw.write_text("", encoding="utf-8")
+    (venv_dir / "python.exe").write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(desktop.sys, "executable", str(venv_pythonw))
+    monkeypatch.setattr(desktop.sys, "base_prefix", str(base_dir))
+    monkeypatch.setattr(desktop.subprocess, "Popen", FakePopen)
+
+    desktop.spawn_local_central("http://127.0.0.1:8000", tmp_path / "data")
+
+    assert calls["command"][0] == str(base_python)
+
+
+def test_central_creationflags_hides_console_on_windows(monkeypatch):
+    monkeypatch.setattr(desktop.os, "name", "nt")
+
+    flags = desktop.central_creationflags()
+
+    assert flags == getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    assert not (flags & getattr(subprocess, "DETACHED_PROCESS", 0x00000008))
+
+
+def test_central_creationflags_is_zero_off_windows(monkeypatch):
+    monkeypatch.setattr(desktop.os, "name", "posix")
+
+    assert desktop.central_creationflags() == 0
+
+
+def test_spawn_local_central_passes_windowless_flags_to_process(monkeypatch, tmp_path):
+    calls = {}
+
+    class FakePopen:
+        def __init__(self, command, **kwargs):
+            calls["kwargs"] = kwargs
+
+    monkeypatch.setattr(desktop, "central_creationflags", lambda: 0x08000000)
+    monkeypatch.setattr(desktop.subprocess, "Popen", FakePopen)
+
+    desktop.spawn_local_central("http://127.0.0.1:8000", tmp_path)
+
+    assert calls["kwargs"]["creationflags"] == 0x08000000
+
+
 def test_ensure_central_service_reuses_running_service(monkeypatch):
     monkeypatch.setattr(desktop, "central_health_ok", lambda url: True)
     monkeypatch.setattr(
