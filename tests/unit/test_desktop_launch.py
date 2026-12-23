@@ -186,22 +186,23 @@ def test_spawn_local_central_launches_serve_central_for_loopback(monkeypatch, tm
     assert (tmp_path / "central.log").is_file()
 
 
-def test_spawn_local_central_prefers_base_console_python_over_venv_launcher(monkeypatch, tmp_path):
+def test_spawn_local_central_uses_venv_console_python_for_dependencies(monkeypatch, tmp_path):
     calls = {}
 
     class FakePopen:
         def __init__(self, command, **kwargs):
             calls["command"] = command
 
-    base_dir = tmp_path / "base"
-    base_dir.mkdir()
-    base_python = base_dir / "python.exe"
-    base_python.write_text("", encoding="utf-8")
     venv_dir = tmp_path / "venv" / "Scripts"
     venv_dir.mkdir(parents=True)
     venv_pythonw = venv_dir / "pythonw.exe"
     venv_pythonw.write_text("", encoding="utf-8")
-    (venv_dir / "python.exe").write_text("", encoding="utf-8")
+    venv_python = venv_dir / "python.exe"
+    venv_python.write_text("", encoding="utf-8")
+    # 基础解释器缺少 venv 的 site-packages（uvicorn 等），不能替代虚拟环境解释器。
+    base_dir = tmp_path / "base"
+    base_dir.mkdir()
+    (base_dir / "python.exe").write_text("", encoding="utf-8")
 
     monkeypatch.setattr(desktop.sys, "executable", str(venv_pythonw))
     monkeypatch.setattr(desktop.sys, "base_prefix", str(base_dir))
@@ -209,7 +210,7 @@ def test_spawn_local_central_prefers_base_console_python_over_venv_launcher(monk
 
     desktop.spawn_local_central("http://127.0.0.1:8000", tmp_path / "data")
 
-    assert calls["command"][0] == str(base_python)
+    assert calls["command"][0] == str(venv_python)
 
 
 def test_central_creationflags_hides_console_on_windows(monkeypatch):

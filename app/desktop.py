@@ -80,9 +80,9 @@ def spawn_local_central(
     target_dir.mkdir(parents=True, exist_ok=True)
     executable = Path(sys.executable)
     if executable.name.lower() == "pythonw.exe":
-        # 优先使用虚拟环境指向的基础解释器，避免经 .venv\Scripts\python.exe 启动器再派生一次控制台进程。
-        base_python = Path(sys.base_prefix) / "python.exe"
-        console_python = base_python if base_python.is_file() else executable.with_name("python.exe")
+        # 使用同目录的虚拟环境 python.exe（而非基础解释器）：基础解释器看不到 .venv 中安装的 uvicorn 等依赖。
+        # 控制台窗口由 creationflags=CREATE_NO_WINDOW 隐藏，不再叠加 DETACHED_PROCESS。
+        console_python = executable.with_name("python.exe")
         if console_python.is_file():
             executable = console_python
     command = [
