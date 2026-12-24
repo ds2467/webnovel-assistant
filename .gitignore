@@ -38,3 +38,5 @@ client_sessions.json
 client_stats_queue.json
 client_profile.json
 central.log
+
+/release/
