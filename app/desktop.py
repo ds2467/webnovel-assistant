@@ -36,6 +36,8 @@ PROJECT_ROOT = (
     else Path(__file__).resolve().parent.parent
 )
 RUN_CENTRAL_FLAG = "--run-central"
+DEFAULT_APP_MODE = "client"
+DEFAULT_CENTRAL_URL = "http://127.0.0.1:8000"
 APP_MUTEX_NAME = r"Local\ShimoWritingWorkbench"
 ERROR_ALREADY_EXISTS = 183
 
@@ -189,17 +191,22 @@ def parse_launch_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--app-mode",
         choices=("personal", "client"),
         default=None,
-        help="启动模式；未指定时沿用 APP_MODE 环境变量，默认 personal",
+        help="启动模式；未指定时沿用 APP_MODE 环境变量，默认 client（需登录账号）",
     )
     parser.add_argument(
         "--central-url",
         default=None,
-        help="中心服务地址（客户端模式使用），例如 http://127.0.0.1:8000",
+        help=f"中心服务地址（客户端模式使用），默认 {DEFAULT_CENTRAL_URL}",
     )
     parser.add_argument(
         "--no-auto-central",
         action="store_true",
         help="客户端模式下不自动拉起本机中心服务",
+    )
+    parser.add_argument(
+        "--keep-session",
+        action="store_true",
+        help="启动时保留上次登录状态（默认每次启动都需重新登录）",
     )
     return parser.parse_args(argv)
 
@@ -352,16 +359,29 @@ def main(argv: list[str] | None = None) -> None:
     try:
         if args.app_mode:
             os.environ["APP_MODE"] = args.app_mode
-        if args.central_url:
-            os.environ["SHIMO_CENTRAL_URL"] = args.central_url
-        if get_app_mode() == "client" and not args.no_auto_central:
-            ensure_central_service(os.environ.get("SHIMO_CENTRAL_URL", ""))
+        elif not os.environ.get("APP_MODE", "").strip():
+            os.environ["APP_MODE"] = DEFAULT_APP_MODE
+        mode = get_app_mode()
+        if mode == "client":
+            central_url = (
+                args.central_url
+                or os.environ.get("SHIMO_CENTRAL_URL", "").strip()
+                or DEFAULT_CENTRAL_URL
+            )
+            os.environ["SHIMO_CENTRAL_URL"] = central_url
+            if not args.no_auto_central:
+                ensure_central_service(central_url)
         server: LocalServer | None = None
         startup_token = secrets.token_urlsafe(32)
         csrf_token = secrets.token_urlsafe(32)
-        server = LocalServer(
-            create_app(startup_token, csrf_token, default_project_registry_path())
-        )
+        app = create_app(startup_token, csrf_token, default_project_registry_path())
+        if mode == "client" and not args.keep_session:
+            session_service = getattr(
+                getattr(app, "state", None), "client_session_service", None
+            )
+            if session_service is not None:
+                session_service.clear_local_sessions()
+        server = LocalServer(app)
         server.start()
         bridge = ShellBridge(startup_token, csrf_token)
         window = webview.create_window(

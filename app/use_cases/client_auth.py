@@ -324,6 +324,17 @@ class ClientSessionService:
             if sessions.pop(key, None) is not None:
                 self._save(sessions)
 
+    def clear_local_sessions(self) -> None:
+        """Forget every local login session so the app asks for sign-in again.
+
+        Used by the desktop shell so each launch lands on the login page even
+        when the WebView still holds an old session cookie.
+        """
+
+        with self._lock:
+            if self._load():
+                self._save({})
+
     def admin_ticket(self) -> dict:
         record = self._current_record()
         return self._client.admin_ticket(

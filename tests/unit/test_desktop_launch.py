@@ -29,12 +29,13 @@ def test_parse_launch_args_selects_client_mode_and_central_url():
     assert args.no_auto_central is False
 
 
-def test_parse_launch_args_defaults_keep_personal_behavior():
+def test_parse_launch_args_defaults_keep_auto_login_and_personal_flag():
     args = desktop.parse_launch_args([])
 
     assert args.app_mode is None
     assert args.central_url is None
     assert args.no_auto_central is False
+    assert args.keep_session is False
 
 
 def test_main_applies_client_launch_args_before_building_the_app(monkeypatch):
@@ -104,7 +105,140 @@ def test_main_applies_client_launch_args_before_building_the_app(monkeypatch):
     ]
 
 
-def test_main_skips_central_startup_in_personal_mode(monkeypatch):
+def test_main_default_selection_is_login_mode_and_clears_previous_session(monkeypatch):
+    events = []
+    monkeypatch.delenv("APP_MODE", raising=False)
+    monkeypatch.delenv("SHIMO_CENTRAL_URL", raising=False)
+
+    class FakeGuard:
+        def acquire(self):
+            events.append("acquire")
+            return True
+
+        def release(self):
+            events.append("release")
+
+    class FakeSessionService:
+        def clear_local_sessions(self):
+            events.append("clear-sessions")
+
+    class FakeState:
+        client_session_service = FakeSessionService()
+
+    class FakeApp:
+        state = FakeState()
+
+    class FakeServer:
+        url = "http://127.0.0.1:9998"
+
+        def __init__(self, app):
+            events.append(("server", app))
+
+        def start(self):
+            events.append("server.start")
+
+        def stop(self):
+            events.append("server.stop")
+
+    class FakeBridge:
+        def __init__(self, startup_token, csrf_token):
+            pass
+
+        def attach(self, window):
+            events.append("bridge.attach")
+
+    captured = {}
+
+    def fake_create_app(*args):
+        captured["app_mode"] = get_app_mode()
+        captured["central_url"] = desktop.os.environ.get("SHIMO_CENTRAL_URL")
+        events.append("create_app")
+        return FakeApp()
+
+    monkeypatch.setattr(desktop, "SingleInstanceGuard", FakeGuard)
+    monkeypatch.setattr(desktop, "LocalServer", FakeServer)
+    monkeypatch.setattr(desktop, "ShellBridge", FakeBridge)
+    monkeypatch.setattr(desktop, "create_app", fake_create_app)
+    monkeypatch.setattr(
+        desktop, "ensure_central_service", lambda url: events.append(("ensure", url)) or True
+    )
+    monkeypatch.setattr(desktop.webview, "create_window", lambda *args, **kwargs: object())
+    monkeypatch.setattr(desktop.webview, "start", lambda **kwargs: events.append("webview.start"))
+
+    desktop.main([])
+
+    assert captured["app_mode"] == "client"
+    assert captured["central_url"] == "http://127.0.0.1:8000"
+    assert events[:4] == [
+        "acquire",
+        ("ensure", "http://127.0.0.1:8000"),
+        "create_app",
+        "clear-sessions",
+    ]
+    assert events[4][0] == "server"
+    assert events[5:] == [
+        "server.start",
+        "bridge.attach",
+        "webview.start",
+        "server.stop",
+        "release",
+    ]
+
+
+def test_main_keep_session_preserves_previous_login(monkeypatch):
+    events = []
+    monkeypatch.delenv("APP_MODE", raising=False)
+
+    class FakeGuard:
+        def acquire(self):
+            return True
+
+        def release(self):
+            pass
+
+    class FakeSessionService:
+        def clear_local_sessions(self):
+            events.append("clear-sessions")
+
+    class FakeState:
+        client_session_service = FakeSessionService()
+
+    class FakeApp:
+        state = FakeState()
+
+    class FakeServer:
+        url = "http://127.0.0.1:9999"
+
+        def __init__(self, app):
+            pass
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+    class FakeBridge:
+        def __init__(self, startup_token, csrf_token):
+            pass
+
+        def attach(self, window):
+            pass
+
+    monkeypatch.setattr(desktop, "SingleInstanceGuard", FakeGuard)
+    monkeypatch.setattr(desktop, "LocalServer", FakeServer)
+    monkeypatch.setattr(desktop, "ShellBridge", FakeBridge)
+    monkeypatch.setattr(desktop, "create_app", lambda *args: FakeApp())
+    monkeypatch.setattr(desktop, "ensure_central_service", lambda url: True)
+    monkeypatch.setattr(desktop.webview, "create_window", lambda *args, **kwargs: object())
+    monkeypatch.setattr(desktop.webview, "start", lambda **kwargs: None)
+
+    desktop.main(["--keep-session"])
+
+    assert events == []
+
+
+def test_main_skips_central_startup_in_explicit_personal_mode(monkeypatch):
     events = []
     monkeypatch.delenv("APP_MODE", raising=False)
     monkeypatch.delenv("SHIMO_CENTRAL_URL", raising=False)
@@ -145,7 +279,7 @@ def test_main_skips_central_startup_in_personal_mode(monkeypatch):
     monkeypatch.setattr(desktop.webview, "create_window", lambda *args, **kwargs: object())
     monkeypatch.setattr(desktop.webview, "start", lambda **kwargs: None)
 
-    desktop.main([])
+    desktop.main(["--app-mode", "personal"])
 
     assert events == []
 
