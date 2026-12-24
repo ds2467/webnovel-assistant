@@ -41,7 +41,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="ShimoWorkbench",
+    name="ShiMo",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

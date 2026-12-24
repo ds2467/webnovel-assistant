@@ -1,8 +1,8 @@
-"""Build the standalone Windows desktop executable (ShimoWorkbench.exe).
+"""Build the standalone Windows desktop executable (ShiMo.exe).
 
 Steps:
 1. Build the frontend bundle into ``app/static`` (skip with --skip-frontend).
-2. Run PyInstaller with ``shimo_workbench.spec`` to produce ``dist/ShimoWorkbench.exe``.
+2. Run PyInstaller with ``shimo_workbench.spec`` to produce ``dist/ShiMo.exe``.
 
 Usage::
 
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT / "frontend"
 STATIC_INDEX = ROOT / "app" / "static" / "workbench.html"
 SPEC_FILE = ROOT / "shimo_workbench.spec"
-DIST_EXE = ROOT / "dist" / "ShimoWorkbench.exe"
+DIST_EXE = ROOT / "dist" / "ShiMo.exe"
 
 
 def build_frontend() -> None:
