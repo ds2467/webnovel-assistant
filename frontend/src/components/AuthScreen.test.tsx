@@ -34,6 +34,7 @@ function makeStatus(patch: Partial<LocalAuthStatus> = {}): LocalAuthStatus {
     user: null,
     initialized: true,
     registrationMode: "invite",
+    setupAllowed: true,
     centralUrl: "http://central.test",
     centralAvailable: true,
     clientVersion: "2.0.0",
@@ -144,4 +145,40 @@ it("test_中心服务不可用_展示重试入口", async () => {
   expect(screen.getByText(/http:\/\/central\.test/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "重新连接" }));
   expect(onRetryStatus).toHaveBeenCalled();
+});
+
+it("test_独立版首次使用_不展示创建管理员而默认注册普通用户", async () => {
+  const onAuthenticated = vi.fn();
+  const normalUser: CentralUserView = { ...user, role: "user", signupSource: "open" };
+  vi.mocked(registerAccount).mockResolvedValue(normalUser);
+  render(
+    <AuthScreen
+      bootstrap={bootstrap}
+      status={makeStatus({
+        initialized: false,
+        registrationMode: "open",
+        setupAllowed: false,
+      })}
+      onAuthenticated={onAuthenticated}
+      onRetryStatus={() => {}}
+    />,
+  );
+
+  expect(screen.getByRole("heading", { name: "注册账号" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "创建初始管理员" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("邀请码")).not.toBeInTheDocument();
+
+  await userEvent.type(screen.getByLabelText("用户名"), "reader");
+  await userEvent.type(screen.getByLabelText("显示名"), "普通作者");
+  await userEvent.type(screen.getByLabelText("密码"), "reader-pass-1");
+  await userEvent.type(screen.getByLabelText("确认密码"), "reader-pass-1");
+  await userEvent.click(screen.getByRole("button", { name: "注册并登录" }));
+
+  expect(setupAdmin).not.toHaveBeenCalled();
+  expect(registerAccount).toHaveBeenCalledWith(bootstrap, {
+    username: "reader",
+    displayName: "普通作者",
+    password: "reader-pass-1",
+  });
+  expect(onAuthenticated).toHaveBeenCalledWith(normalUser);
 });

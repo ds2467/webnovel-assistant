@@ -169,7 +169,8 @@ export default function AdminApp() {
         const cfg = await getCentralConfig();
         if (cancelled) return;
         setConfig(cfg);
-        if (!cfg.initialized) {
+        // 只有中心服务明确允许时才展示管理员初始化；独立版始终不开放。
+        if (!cfg.initialized && cfg.setupAllowed === true) {
           setPhase("setup");
           return;
         }
@@ -250,7 +251,11 @@ export default function AdminApp() {
       setUser(session.user);
       setPassword("");
       setConfirmPassword("");
-      setConfig({ initialized: true, registrationMode: config?.registrationMode || "invite" });
+      setConfig({
+        initialized: true,
+        registrationMode: config?.registrationMode || "invite",
+        setupAllowed: config?.setupAllowed ?? true,
+      });
       setPhase("ready");
       setNotice("管理员账号已创建");
     } catch (e) {
@@ -347,6 +352,8 @@ export default function AdminApp() {
 
   if (phase === "setup" || phase === "login") {
     const isSetup = phase === "setup";
+    const setupUnavailable = !isSetup && config !== null
+      && !config.initialized && config.setupAllowed !== true;
     return (
       <div className="admin-auth-page">
         <form className="admin-auth-card" onSubmit={isSetup ? handleSetupSubmit : handleLoginSubmit}>
@@ -355,7 +362,9 @@ export default function AdminApp() {
           <p className="admin-muted">
             {isSetup
               ? "首次使用需要先创建管理员账号，之后可在后台开通其他作者账号。"
-              : "使用管理员账号登录，管理账号、邀请码与注册设置。"}
+              : setupUnavailable
+                ? "尚未创建管理员账号。独立版不开放管理员注册，普通用户请直接在客户端注册使用。"
+                : "使用管理员账号登录，管理账号、邀请码与注册设置。"}
           </p>
           {error && <div className="admin-alert admin-alert-error" role="alert">{error}</div>}
           <label htmlFor="admin-username">用户名</label>

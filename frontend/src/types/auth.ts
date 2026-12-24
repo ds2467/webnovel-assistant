@@ -18,6 +18,7 @@ export interface CentralUserView {
 export interface CentralAuthConfig {
   initialized: boolean;
   registrationMode: RegistrationMode;
+  setupAllowed: boolean;
 }
 
 export interface CentralSessionView {
@@ -33,6 +34,7 @@ export interface LocalAuthStatus {
   user: CentralUserView | null;
   initialized: boolean;
   registrationMode: RegistrationMode;
+  setupAllowed: boolean;
   centralUrl: string;
   centralAvailable: boolean;
   clientVersion: string;

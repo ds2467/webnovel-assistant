@@ -49,6 +49,7 @@ def test_spawn_local_central_relaunches_frozen_exe_with_run_central(monkeypatch,
         "8000",
         "--data-dir",
         str(tmp_path / "data"),
+        "--standalone",
     ]
     assert calls["kwargs"]["cwd"] == str(tmp_path / "data")
     assert calls["kwargs"]["stdin"] is subprocess.DEVNULL

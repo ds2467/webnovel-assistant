@@ -80,8 +80,8 @@ def _notify_stats(request: Request, record: dict | None) -> None:
         pass
 
 
-def _central_status(service) -> tuple[bool, bool, str, bool, str, str]:
-    """Return (available, initialized, mode, supported, min_version, upgrade_msg)."""
+def _central_status(service) -> tuple[bool, bool, str, bool, str, str, bool]:
+    """Return (available, initialized, mode, supported, min_version, upgrade_msg, setup_allowed)."""
 
     # Probe config and health/compatibility in parallel: one timeout instead of two.
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -90,7 +90,7 @@ def _central_status(service) -> tuple[bool, bool, str, bool, str, str]:
         try:
             config = config_future.result()
         except WorkbenchError:
-            return False, True, "invite", True, "", ""
+            return False, True, "invite", True, "", "", False
         supported, min_version, message = compat_future.result()
     return (
         True,
@@ -99,6 +99,7 @@ def _central_status(service) -> tuple[bool, bool, str, bool, str, str]:
         supported,
         min_version,
         message,
+        bool(config.get("setupAllowed", False)),
     )
 
 
@@ -112,6 +113,7 @@ def register_local_auth_routes(app: FastAPI) -> None:
                 user=None,
                 initialized=True,
                 registration_mode="invite",
+                setup_allowed=True,
                 central_url="",
                 central_available=True,
                 client_version=APP_VERSION,
@@ -123,13 +125,14 @@ def register_local_auth_routes(app: FastAPI) -> None:
         user = getattr(request.state, "client_user", None)
         if user and user.get("role") == "admin":
             _migrate_if_needed(request, user)
-        available, initialized, mode, supported, min_version, message = _central_status(service)
+        available, initialized, mode, supported, min_version, message, setup_allowed = _central_status(service)
         return success(LocalAuthStatus(
             app_mode="client",
             authenticated=bool(user),
             user=user,
             initialized=initialized,
             registration_mode=mode,
+            setup_allowed=setup_allowed,
             central_url=service.central_url,
             central_available=available,
             client_version=APP_VERSION,

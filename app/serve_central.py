@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import sys
 from pathlib import Path
 
 import uvicorn
@@ -32,15 +33,24 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="可信反向代理 IP/CIDR 列表，逗号分隔；未指定时读取 SHIMO_TRUSTED_PROXIES，仍为空则仅 127.0.0.1/32,::1/128",
     )
+    parser.add_argument(
+        "--standalone",
+        action="store_true",
+        help="独立桌面版本地中心：禁止公开初始化管理员，新库默认开放普通用户注册",
+    )
     args = parser.parse_args(argv)
     trusted = parse_trusted_proxies(args.trusted_proxies)
+    # Packaged executables always run as the standalone distribution edition so
+    # that launching --run-central manually cannot re-enable admin setup.
+    standalone = bool(args.standalone or getattr(sys, "frozen", False))
     app = create_app(
         app_mode="central",
         server_data_dir=Path(args.data_dir),
         proxy_headers=args.proxy_headers,
         trusted_proxies=trusted,
+        central_standalone=standalone,
     )
-    if not is_loopback_ip(args.host) and not app.state.setup_token:
+    if not standalone and not is_loopback_ip(args.host) and not app.state.setup_token:
         logging.getLogger("writing_workbench").warning(
             "中心服务监听非回环地址 %s 且未设置 SHIMO_SETUP_TOKEN；"
             "初始管理员仅允许从本机回环地址创建，公网部署请使用 --proxy-headers 与一次性 SHIMO_SETUP_TOKEN。",

@@ -20,13 +20,21 @@ type AuthMode = "login" | "register" | "setup";
 const INPUT_CLASS = "auth-input";
 const PRIMARY_CLASS = "primary-button auth-submit";
 
+function initialMode(status: LocalAuthStatus): AuthMode {
+  if (!status.initialized) {
+    if (status.setupAllowed === true) return "setup";
+    return status.registrationMode === "closed" ? "login" : "register";
+  }
+  return "login";
+}
+
 export function AuthScreen({
   bootstrap,
   status,
   onAuthenticated,
   onRetryStatus,
 }: AuthScreenProps) {
-  const [mode, setMode] = useState<AuthMode>(status.initialized ? "login" : "setup");
+  const [mode, setMode] = useState<AuthMode>(() => initialMode(status));
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -38,16 +46,17 @@ export function AuthScreen({
   // 中心服务从不可用恢复或初始化状态变化时，自动切到正确表单。
   useEffect(() => {
     if (!status.centralAvailable) return;
-    if (!status.initialized) {
-      setMode("setup");
-      return;
-    }
     setMode((current) => {
-      if (current === "setup") return "login";
+      // 管理员初始化只在中心服务明确允许时展示；独立版不提供管理员注册。
+      if (!status.initialized && status.setupAllowed === true) return "setup";
+      if (current === "setup" && status.setupAllowed !== true) {
+        return status.registrationMode === "closed" ? "login" : "register";
+      }
+      if (status.initialized && current === "setup") return "login";
       if (current === "register" && status.registrationMode === "closed") return "login";
       return current;
     });
-  }, [status.centralAvailable, status.initialized, status.registrationMode]);
+  }, [status.centralAvailable, status.initialized, status.registrationMode, status.setupAllowed]);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
@@ -247,7 +256,7 @@ export function AuthScreen({
           </button>
         </form>
 
-        {mode === "login" && status.initialized && status.registrationMode !== "closed" && (
+        {mode === "login" && status.registrationMode !== "closed" && (
           <div className="auth-switch">
             <span>还没有账号？</span>
             <button type="button" className="auth-link" onClick={() => switchMode("register")}>

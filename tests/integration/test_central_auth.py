@@ -27,7 +27,7 @@ def _setup_admin(client: TestClient) -> dict:
 def test_central_setup_login_logout_and_me(tmp_path: Path) -> None:
     with _central_client(tmp_path) as client:
         config = client.get("/api/central/auth/config").json()["data"]
-        assert config == {"initialized": False, "registrationMode": "invite"}
+        assert config == {"initialized": False, "registrationMode": "invite", "setupAllowed": True}
 
         session = _setup_admin(client)
         assert session["user"]["role"] == "admin"

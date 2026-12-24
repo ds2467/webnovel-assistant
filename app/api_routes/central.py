@@ -124,6 +124,12 @@ def register_central_routes(app: FastAPI) -> None:
     @app.post("/api/central/auth/setup", status_code=201)
     def auth_setup(payload: CentralSetupRequest, request: Request):
         service = request.app.state.central_auth_service
+        if not service.setup_allowed:
+            raise WorkbenchError(
+                "AUTH_SETUP_FORBIDDEN",
+                "独立版不支持创建管理员账号，请直接注册普通用户",
+                403,
+            )
         ip = _client_ip(request)
         service.check_setup_rate_limit(ip)
         setup_token = getattr(request.app.state, "setup_token", "")

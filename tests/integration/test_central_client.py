@@ -32,7 +32,7 @@ def test_central_client_talks_to_real_central_http_service(tmp_path: Path) -> No
             time.sleep(0.05)
         assert server.started, "central test server did not start"
         client = CentralClient(f"http://127.0.0.1:{port}", timeout=5)
-        assert client.config() == {"initialized": False, "registrationMode": "invite"}
+        assert client.config() == {"initialized": False, "registrationMode": "invite", "setupAllowed": True}
 
         session = client.setup(
             {"username": "author", "displayName": "石三", "password": "strong-pass-1"}

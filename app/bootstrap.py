@@ -156,6 +156,7 @@ def create_app(
     proxy_headers: bool | None = None,
     trusted_proxies: list[str] | None = None,
     setup_token: str | None = None,
+    central_standalone: bool = False,
 ) -> FastAPI:
     """Build one application in personal, client or central mode.
 
@@ -198,7 +199,10 @@ def create_app(
         app.state.central_data_dir = data_dir
         central_db = CentralDB(data_dir / "central.db")
         app.state.central_db = central_db
-        app.state.central_auth_service = CentralAuthService(central_db)
+        app.state.central_standalone = bool(central_standalone)
+        app.state.central_auth_service = CentralAuthService(
+            central_db, standalone=central_standalone
+        )
         app.state.central_model_service = CentralModelService(
             central_db, transport=central_model_transport
         )

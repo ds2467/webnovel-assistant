@@ -126,8 +126,12 @@ class CentralTestClientAdapter:
         )
 
 
-def _build_clients(tmp_path: Path):
-    central_app = create_app(app_mode="central", server_data_dir=tmp_path / "central")
+def _build_clients(tmp_path: Path, *, standalone: bool = False):
+    central_app = create_app(
+        app_mode="central",
+        server_data_dir=tmp_path / "central",
+        central_standalone=standalone,
+    )
     central = TestClient(central_app, base_url="http://127.0.0.1")
     client_app = create_app(
         startup_token=STARTUP_TOKEN,
@@ -511,3 +515,38 @@ def test_personal_mode_remains_login_free(tmp_path: Path) -> None:
         assert me.json()["data"] is None
         projects = client.get("/api/v1/projects", headers=BOOTSTRAP_HEADERS)
         assert projects.status_code == 200
+
+
+def test_client_standalone_fresh_install_only_registers_normal_user(tmp_path: Path) -> None:
+    central, client = _build_clients(tmp_path, standalone=True)
+    with central, client:
+        status = client.get("/api/auth/status").json()["data"]
+        assert status["initialized"] is False
+        assert status["registrationMode"] == "open"
+        assert status["setupAllowed"] is False
+
+        blocked = client.post(
+            "/api/auth/setup",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "owner", "displayName": "管理员", "password": "admin-pass-1"},
+        )
+        assert blocked.status_code == 403
+        assert blocked.json()["code"] == "AUTH_SETUP_FORBIDDEN"
+
+        registered = client.post(
+            "/api/auth/register",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "reader", "displayName": "普通作者", "password": "reader-pass-1"},
+        )
+        assert registered.status_code == 201, registered.text
+        assert registered.json()["data"]["role"] == "user"
+        assert registered.json()["data"]["signupSource"] == "open"
+
+        status = client.get("/api/auth/status").json()["data"]
+        assert status["authenticated"] is True
+        assert status["user"]["role"] == "user"
+        assert status["setupAllowed"] is False
+
+        # 普通用户不能进入管理后台或获取后台票据
+        ticket = client.post("/api/auth/admin-ticket", headers=BOOTSTRAP_HEADERS)
+        assert ticket.status_code == 403

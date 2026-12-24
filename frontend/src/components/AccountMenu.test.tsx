@@ -105,3 +105,21 @@ it("test_强制改密页_提交后回调更新用户并可退出", async () => {
   await userEvent.click(screen.getByRole("button", { name: "退出登录" }));
   expect(onLogout).toHaveBeenCalled();
 });
+
+it("test_普通用户账号菜单_不显示管理员标识与管理后台入口", async () => {
+  const writer = { ...user, role: "user" as const, signupSource: "open" as const };
+  render(
+    <AccountMenu
+      bootstrap={bootstrap}
+      user={writer}
+      centralUrl="http://127.0.0.1:8000"
+      onUpdated={() => {}}
+      onLogout={() => {}}
+    />,
+  );
+  const chip = screen.getByRole("button", { name: /石三/ });
+  expect(chip).not.toHaveTextContent("管理员");
+  await userEvent.click(chip);
+  expect(screen.queryByRole("menuitem", { name: "管理后台" })).not.toBeInTheDocument();
+  expect(screen.getByRole("menuitem", { name: "退出登录" })).toBeInTheDocument();
+});

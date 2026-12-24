@@ -154,7 +154,7 @@ const auditEntry: AdminAuditView = {
 };
 
 function mockReadyData() {
-  vi.mocked(getCentralConfig).mockResolvedValue({ initialized: true, registrationMode: "invite" });
+  vi.mocked(getCentralConfig).mockResolvedValue({ initialized: true, registrationMode: "invite", setupAllowed: true });
   vi.mocked(getCentralMe).mockResolvedValue(adminUser);
   vi.mocked(loginCentralAdmin).mockResolvedValue(session);
   vi.mocked(logoutCentralAdmin).mockResolvedValue({ loggedOut: true });
@@ -203,7 +203,7 @@ beforeEach(() => {
 });
 
 it("test_首次初始化管理员后进入概览并展示上报数字", async () => {
-  vi.mocked(getCentralConfig).mockResolvedValue({ initialized: false, registrationMode: "invite" });
+  vi.mocked(getCentralConfig).mockResolvedValue({ initialized: false, registrationMode: "invite", setupAllowed: true });
   vi.mocked(setupCentralAdmin).mockResolvedValue(session);
   render(<AdminApp />);
 
@@ -319,4 +319,17 @@ it("test_普通账号登录后台被拒绝", async () => {
   expect(logoutCentralAdmin).toHaveBeenCalledWith("writer-csrf");
   expect(sessionStorage.getItem("shimo_admin_csrf")).toBeNull();
   expect(screen.queryByRole("heading", { name: "数据概览" })).not.toBeInTheDocument();
+});
+
+it("test_独立版未初始化_管理后台不展示创建管理员表单", async () => {
+  vi.mocked(getCentralConfig).mockResolvedValue({
+    initialized: false,
+    registrationMode: "open",
+    setupAllowed: false,
+  });
+  render(<AdminApp />);
+
+  expect(await screen.findByText(/独立版不开放管理员注册/)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "拾墨 · 管理后台" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "初始化管理员账号" })).not.toBeInTheDocument();
 });

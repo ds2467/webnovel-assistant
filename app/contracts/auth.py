@@ -18,6 +18,7 @@ SignupSource = Literal["admin", "invite", "open"]
 class CentralAuthConfig(ContractModel):
     initialized: bool
     registration_mode: RegistrationMode = "invite"
+    setup_allowed: bool = True
 
 
 class CentralHealthView(ContractModel):
@@ -210,6 +211,7 @@ class LocalAuthStatus(ContractModel):
     user: CentralUserView | None = None
     initialized: bool = True
     registration_mode: RegistrationMode = "invite"
+    setup_allowed: bool = True
     central_url: str = ""
     central_available: bool = True
     client_version: str = ""

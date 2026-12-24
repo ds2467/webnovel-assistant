@@ -137,6 +137,7 @@ def spawn_local_central(
             str(port),
             "--data-dir",
             str(target_dir),
+            "--standalone",
         ]
     else:
         command = [
@@ -149,6 +150,7 @@ def spawn_local_central(
             str(port),
             "--data-dir",
             str(target_dir),
+            "--standalone",
         ]
     creationflags = central_creationflags()
     with open(target_dir / "central.log", "ab") as log_file:

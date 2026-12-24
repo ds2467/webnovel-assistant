@@ -1224,6 +1224,10 @@
         "registrationMode": {
           "annotation": "Literal",
           "required": false
+        },
+        "setupAllowed": {
+          "annotation": "bool",
+          "required": false
         }
       },
       "module": "auth"
@@ -4449,6 +4453,10 @@
         },
         "registrationMode": {
           "annotation": "Literal",
+          "required": false
+        },
+        "setupAllowed": {
+          "annotation": "bool",
           "required": false
         },
         "upgradeMessage": {

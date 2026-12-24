@@ -144,8 +144,9 @@ def _generate_invite_code() -> str:
 class CentralAuthService:
     """All account state transitions for the central service."""
 
-    def __init__(self, db: CentralDB):
+    def __init__(self, db: CentralDB, standalone: bool = False):
         self._db = db
+        self._standalone = bool(standalone)
         self._failure_lock = threading.Lock()
         # Keyed by (username.lower(), ip) and ip alone so either dimension can
         # independently lock out repeated failures (see design §10).
@@ -159,6 +160,17 @@ class CentralAuthService:
 
     # --- configuration / setup -------------------------------------------
 
+    @property
+    def setup_allowed(self) -> bool:
+        """Whether public first-run admin initialization is available.
+
+        The standalone desktop distribution never allows creating an admin
+        account from the client UI; administrators are provisioned explicitly
+        by the maintainer (CLI / server-side setup token).
+        """
+
+        return not self._standalone
+
     def has_admin(self) -> bool:
         with self._db.read() as conn:
             row = conn.execute(
@@ -171,13 +183,20 @@ class CentralAuthService:
             row = conn.execute(
                 "SELECT value FROM app_settings WHERE key = 'registration_mode'"
             ).fetchone()
-        value = row["value"] if row else "invite"
-        return value if value in ("invite", "open", "closed") else "invite"
+        if row:
+            value = row["value"]
+            return value if value in ("invite", "open", "closed") else "invite"
+        # Fresh standalone installs have no admin yet; allow ordinary users to
+        # self-register as role=user without an invitation code.
+        if self._standalone and not self.has_admin():
+            return "open"
+        return "invite"
 
     def config(self) -> CentralAuthConfig:
         return CentralAuthConfig(
             initialized=self.has_admin(),
             registration_mode=self.get_registration_mode(),
+            setup_allowed=self.setup_allowed,
         )
 
     def setup(
@@ -186,6 +205,12 @@ class CentralAuthService:
         user_agent: str = "",
         ip: str = "",
     ) -> CentralSessionView:
+        if self._standalone:
+            raise WorkbenchError(
+                "AUTH_SETUP_FORBIDDEN",
+                "独立版不支持创建管理员账号，请直接注册普通用户",
+                403,
+            )
         username = _validate_username(payload.username)
         display_name = _validate_display_name(payload.display_name)
         password = _validate_password(payload.password)

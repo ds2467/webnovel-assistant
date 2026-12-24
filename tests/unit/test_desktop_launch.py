@@ -305,7 +305,7 @@ def test_spawn_local_central_launches_serve_central_for_loopback(monkeypatch, tm
     assert isinstance(process, FakePopen)
     command = calls["command"]
     assert Path(command[0]).name.lower() in ("python.exe", "python")
-    assert command[1:9] == [
+    assert command[1:10] == [
         "-m",
         "app.serve_central",
         "--host",
@@ -314,6 +314,7 @@ def test_spawn_local_central_launches_serve_central_for_loopback(monkeypatch, tm
         "8000",
         "--data-dir",
         str(tmp_path),
+        "--standalone",
     ]
     assert calls["kwargs"]["cwd"] == str(desktop.PROJECT_ROOT)
     assert calls["kwargs"]["stdin"] is subprocess.DEVNULL
