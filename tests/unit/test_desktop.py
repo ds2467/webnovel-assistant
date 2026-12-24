@@ -79,3 +79,20 @@ def test_directory_selection_before_window_attachment_fails_clearly():
 
     with pytest.raises(RuntimeError, match="not attached"):
         ShellBridge("startup", "csrf").select_directory()
+
+def test_shell_bridge_opens_only_http_links(monkeypatch):
+    """Desktop bridge opens admin links in the system browser without about:blank."""
+    opened: list[str] = []
+    monkeypatch.setattr(
+        "app.desktop.webbrowser.open",
+        lambda url: opened.append(url) or True,
+    )
+    bridge = ShellBridge("startup", "csrf")
+
+    assert bridge.open_external("http://127.0.0.1:8000/admin?ticket=abc") is True
+    assert opened == ["http://127.0.0.1:8000/admin?ticket=abc"]
+
+    for bad in ("about:blank", "javascript:alert(1)", "file:///C:/secret", ""):
+        with pytest.raises(ValueError):
+            bridge.open_external(bad)
+

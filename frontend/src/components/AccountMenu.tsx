@@ -4,6 +4,7 @@ import type { WorkbenchApi } from "../api/client";
 import { ApiError } from "../api/core";
 import type { ShellBootstrap } from "../types";
 import type { CentralUserView } from "../types/auth";
+import type { ShellBridge } from "../shell";
 import { AiServiceDialog } from "./AiServiceDialog";
 
 interface ChangePasswordFormProps {
@@ -160,13 +161,14 @@ interface AccountMenuProps {
   bootstrap: ShellBootstrap;
   user: CentralUserView;
   api?: WorkbenchApi;
+  shell?: ShellBridge;
   centralUrl?: string;
   onUpdated: (user: CentralUserView) => void;
   onLogout: () => void;
 }
 
 export function AccountMenu({
-  bootstrap, user, api, centralUrl, onUpdated, onLogout,
+  bootstrap, user, api, shell, centralUrl, onUpdated, onLogout,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -177,20 +179,24 @@ export function AccountMenu({
   const openAdminConsole = async () => {
     setOpen(false);
     setAdminError("");
-    // Open the tab synchronously from the click gesture to avoid popup blockers,
-    // then navigate with a one-time ticket (falling back to manual login).
-    const tab = window.open("about:blank", "_blank");
-    if (tab) tab.opener = null;
+    let target = adminUrl;
+    let manualLogin = false;
     try {
       const { ticket } = await getAdminTicket(bootstrap);
-      const target = `${adminUrl}?ticket=${encodeURIComponent(ticket)}`;
-      if (tab) tab.location.href = target;
-      else window.open(target, "_blank", "noopener,noreferrer");
+      target = `${adminUrl}?ticket=${encodeURIComponent(ticket)}`;
     } catch {
-      if (tab) tab.location.href = adminUrl;
-      else window.open(adminUrl, "_blank", "noopener,noreferrer");
-      setAdminError("未能获取后台快捷票据，请在后台页面手动登录。");
+      manualLogin = true;
     }
+    // 桌面壳通过原生桥接交给系统浏览器打开 http 链接，避免 window.open("about:blank")
+    // 在 Windows 上触发「需要使用新应用以打开此 about 链接」弹窗。
+    try {
+      const opened = shell ? await shell.openExternal(target) : false;
+      if (!opened) window.open(target, "_blank", "noopener,noreferrer");
+    } catch {
+      manualLogin = true;
+      window.open(adminUrl, "_blank", "noopener,noreferrer");
+    }
+    if (manualLogin) setAdminError("未能获取后台快捷票据，请在后台页面手动登录。");
   };
 
   return (

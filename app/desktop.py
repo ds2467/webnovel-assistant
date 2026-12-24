@@ -12,6 +12,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -247,7 +248,7 @@ class SingleInstanceGuard:
 
 
 class ShellBridge:
-    """Expose only session bootstrap and native directory selection to JavaScript."""
+    """Expose only session bootstrap, directory selection and safe external links."""
 
     def __init__(self, startup_token: str, csrf_token: str):
         self._startup_token = startup_token
@@ -271,6 +272,15 @@ class ShellBridge:
             raise RuntimeError("Desktop window is not attached")
         selected = self._window.create_file_dialog(webview.FOLDER_DIALOG)
         return str(selected[0]) if selected else None
+
+    def open_external(self, url: str) -> bool:
+        """Open an http(s) URL in the system browser without about:blank popups."""
+
+        target = str(url or "").strip()
+        parsed = urllib.parse.urlparse(target)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Only http/https links can be opened externally")
+        return bool(webbrowser.open(parsed.geturl()))
 
 
 class LocalServer:

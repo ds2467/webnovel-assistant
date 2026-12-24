@@ -389,6 +389,7 @@ export default function App() {
       bootstrap={bootstrap}
       user={user}
       api={api}
+      shell={shell ?? undefined}
       centralUrl={authStatus?.centralUrl}
       onUpdated={setUser}
       onLogout={() => void handleLogout()}

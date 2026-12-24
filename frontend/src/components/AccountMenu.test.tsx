@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { CentralUserView } from "../types/auth";
+import type { ShellBridge } from "../shell";
 
 vi.mock("../api/auth", () => ({
   changeAccountPassword: vi.fn(),
@@ -60,13 +61,7 @@ it("test_账号菜单_打开改密弹窗并提交新密码", async () => {
 });
 
 it("test_账号菜单_管理员进入后台使用一次性票据免二次登录", async () => {
-  const opened = { href: "" };
-  const fakeTab = { opener: {} as unknown, location: { href: "" } };
-  Object.defineProperty(fakeTab.location, "href", {
-    set(value: string) { opened.href = value; },
-    get() { return opened.href; },
-  });
-  const openSpy = vi.spyOn(window, "open").mockReturnValue(fakeTab as unknown as Window);
+  const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
   vi.mocked(getAdminTicket).mockResolvedValue({ ticket: "one-time-ticket", expiresIn: 120 });
 
   render(
@@ -82,8 +77,41 @@ it("test_账号菜单_管理员进入后台使用一次性票据免二次登录"
   await userEvent.click(screen.getByRole("menuitem", { name: "管理后台" }));
 
   expect(getAdminTicket).toHaveBeenCalledWith(bootstrap);
-  expect(opened.href).toBe("http://127.0.0.1:8000/admin?ticket=one-time-ticket");
-  expect(fakeTab.opener).toBeNull();
+  await waitFor(() => {
+    expect(openSpy).toHaveBeenCalledWith(
+      "http://127.0.0.1:8000/admin?ticket=one-time-ticket",
+      "_blank",
+      "noopener,noreferrer",
+    );
+  });
+  expect(openSpy).not.toHaveBeenCalledWith("about:blank", "_blank");
+  openSpy.mockRestore();
+});
+
+it("test_账号菜单_桌面壳通过原生桥接打开后台避免about弹窗", async () => {
+  const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+  const shell = { openExternal: vi.fn().mockResolvedValue(true) } as unknown as ShellBridge;
+  vi.mocked(getAdminTicket).mockResolvedValue({ ticket: "one-time-ticket", expiresIn: 120 });
+
+  render(
+    <AccountMenu
+      bootstrap={bootstrap}
+      user={user}
+      shell={shell}
+      centralUrl="http://127.0.0.1:8000/"
+      onUpdated={() => {}}
+      onLogout={() => {}}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: /石三/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "管理后台" }));
+
+  await waitFor(() => {
+    expect(shell.openExternal).toHaveBeenCalledWith(
+      "http://127.0.0.1:8000/admin?ticket=one-time-ticket",
+    );
+  });
+  expect(openSpy).not.toHaveBeenCalled();
   openSpy.mockRestore();
 });
 

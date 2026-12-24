@@ -3,6 +3,7 @@ import type { ShellBootstrap } from "./types";
 interface ShellApi {
   get_bootstrap: () => Promise<ShellBootstrap>;
   select_directory: () => Promise<string | null>;
+  open_external: (url: string) => Promise<boolean>;
 }
 
 declare global {
@@ -13,7 +14,7 @@ declare global {
 
 const SHELL_TIMEOUT_MS = 8000;
 
-/** Wrap only the two explicitly exposed pywebview capabilities. */
+/** Wrap only the explicitly exposed pywebview capabilities. */
 export class ShellBridge {
   constructor(private readonly api: ShellApi) {}
 
@@ -23,6 +24,10 @@ export class ShellBridge {
 
   selectDirectory(): Promise<string | null> {
     return this.api.select_directory();
+  }
+
+  openExternal(url: string): Promise<boolean> {
+    return this.api.open_external(url);
   }
 }
 
