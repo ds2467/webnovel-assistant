@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { getAdminLoginAudit } from "../api/centralAdmin";
 import type { LoginAuditPage } from "../types/admin";
+import { formatTime } from "./format";
 
 const PAGE_SIZE = 50;
 
@@ -18,13 +19,6 @@ const REASON_LABELS: Record<string, string> = {
 function reasonLabel(reason: string): string {
   const key = (reason || "").split(":")[0];
   return REASON_LABELS[key] || reason || "—";
-}
-
-function formatTime(value: string): string {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString("zh-CN", { hour12: false });
 }
 
 interface QueryState {

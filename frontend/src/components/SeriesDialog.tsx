@@ -4,6 +4,7 @@ import type {
   Project, ProjectSummary, SeriesSharedEntryType, SeriesView,
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { messageOf } from "../lib/errors";
 
 const ENTRY_TYPES: { value: SeriesSharedEntryType; label: string }[] = [
   { value: "worldview", label: "世界观" },
@@ -12,10 +13,6 @@ const ENTRY_TYPES: { value: SeriesSharedEntryType; label: string }[] = [
   { value: "relationship", label: "人物关系" },
 ];
 
-function messageOf(caught: unknown, fallback: string): string {
-  if (caught instanceof Error && caught.message) return caught.message;
-  return fallback;
-}
 
 interface SeriesDialogProps {
   api: WorkbenchApi;

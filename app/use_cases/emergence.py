@@ -11,7 +11,6 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.domain.candidates import clean_candidate_text
-from app.domain.context import estimate_tokens
 from app.domain.emergence import (
     EMERGENCE_ADOPT_CONFIRMATION,
     apply_ledger_delta,

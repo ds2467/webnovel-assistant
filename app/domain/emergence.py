@@ -15,7 +15,6 @@ from app.models import (
     EmergenceCollision,
     EmergenceLedgerDelta,
     EmergenceLedgerEntry,
-    EmergenceCharacterState as CharacterState,
 )
 
 

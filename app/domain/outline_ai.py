@@ -8,10 +8,8 @@ scenes; malformed output is rejected rather than shown as a half-outline.
 
 from __future__ import annotations
 
-import json
-import re
-
 from app.domain.context import estimate_tokens, reference_blocks
+from app.domain.json_extract import require_json_output
 from app.models import (
     OUTLINE_SCENE_MAX_BEATS,
     ChapterCard,
@@ -166,9 +164,6 @@ def build_outline_messages(
     ]
 
 
-_FENCE = re.compile(r"```(?:json)?\s*|\s*```", re.IGNORECASE)
-
-
 def parse_outline_scenes(raw: str, limit: int = MAX_SCENES) -> list[OutlineScene]:
     """Parse model JSON into bounded scenes; raise ValueError if unusable.
 
@@ -176,25 +171,7 @@ def parse_outline_scenes(raw: str, limit: int = MAX_SCENES) -> list[OutlineScene
     and surrounding prose. Malformed items are skipped, never fabricated.
     """
 
-    cleaned = _FENCE.sub("", (raw or "").strip()).strip()
-    if not cleaned:
-        raise ValueError("empty outline output")
-    try:
-        payload = json.loads(cleaned)
-    except json.JSONDecodeError:
-        obj_start, obj_end = cleaned.find("{"), cleaned.rfind("}")
-        arr_start, arr_end = cleaned.find("["), cleaned.rfind("]")
-        if obj_start != -1 and obj_end > obj_start and (arr_start == -1 or obj_start < arr_start):
-            start, end = obj_start, obj_end
-        elif arr_start != -1 and arr_end > arr_start:
-            start, end = arr_start, arr_end
-        else:
-            raise ValueError("outline output is not JSON")
-        try:
-            payload = json.loads(cleaned[start:end + 1])
-        except json.JSONDecodeError as exc:
-            raise ValueError("outline output is not valid JSON") from exc
-
+    payload = require_json_output(raw, label="outline")
     items = payload.get("scenes") if isinstance(payload, dict) else payload
     if not isinstance(items, list):
         raise ValueError("outline output has no scenes list")

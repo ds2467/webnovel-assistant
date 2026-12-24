@@ -26,7 +26,7 @@ from app.models import (
     ReviewPackage,
     ReviewNotesImportRequest,
 )
-from app.storage.atomic import AtomicFileWriter, atomic_write_text
+from app.storage.atomic import atomic_write_text
 from app.storage.locks import LockManager
 from app.storage.paths import PathGuard
 from app.storage.repositories import ChapterRepository

@@ -50,7 +50,7 @@ def apply_edit(
     if len(text_operations) != len(provenance_operations):
         raise ValueError("Text and provenance operation counts must match")
 
-    for text_operation, provenance in zip(text_operations, provenance_operations):
+    for text_operation, provenance in zip(text_operations, provenance_operations, strict=True):
         replacement = normalize_text(text_operation.text)
         _validate_operation(text_operation, provenance, replacement, len(current_body))
         new_body = (

@@ -24,7 +24,6 @@ from app.models import (
     RAIL_PREFERENCE_TABS,
     RAIL_WIDTH_MAX,
     RAIL_WIDTH_MIN,
-    ShelfDocument,
     ShelfEntry,
     ShelfStateUpdate,
     UiPreferences,

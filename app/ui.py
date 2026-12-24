@@ -1,5 +1,6 @@
 """Serve the built workbench shell without exposing project data."""
 
+import sys
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -8,7 +9,16 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
 
-UI_ROOT = Path(__file__).resolve().parent / "static"
+def _resolve_ui_root() -> Path:
+    """Locate bundled static assets both from source and from a frozen build."""
+
+    bundle_dir = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and bundle_dir:
+        return Path(bundle_dir) / "app" / "static"
+    return Path(__file__).resolve().parent / "static"
+
+
+UI_ROOT = _resolve_ui_root()
 
 
 def register_ui(app: FastAPI) -> None:

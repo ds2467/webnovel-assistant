@@ -27,9 +27,15 @@ MIN_WINDOW_HEIGHT = 700
 SERVER_START_TIMEOUT_SECONDS = 10
 SERVER_STOP_TIMEOUT_SECONDS = 5
 CENTRAL_HEALTH_TIMEOUT_SECONDS = 1.0
-CENTRAL_START_TIMEOUT_SECONDS = 12.0
+CENTRAL_START_TIMEOUT_SECONDS = 25.0
 LOCAL_CENTRAL_HOSTS = {"127.0.0.1", "localhost"}
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+IS_FROZEN = bool(getattr(sys, "frozen", False))
+PROJECT_ROOT = (
+    Path(sys.executable).resolve().parent
+    if IS_FROZEN
+    else Path(__file__).resolve().parent.parent
+)
+RUN_CENTRAL_FLAG = "--run-central"
 APP_MUTEX_NAME = r"Local\ShimoWritingWorkbench"
 ERROR_ALREADY_EXISTS = 183
 
@@ -67,9 +73,12 @@ def _central_interpreter() -> Path | None:
 
     Packaged executables (e.g. PyInstaller onefile) have ``sys.executable``
     pointing at the app binary, not a Python interpreter, so ``-m`` fails.
-    Allow an explicit override and fall back to the project virtualenv.
+    In that case the exe itself is returned and re-launched with
+    ``--run-central`` (see ``spawn_local_central``).
     """
 
+    if IS_FROZEN:
+        return Path(sys.executable)
     override = os.environ.get("SHIMO_CENTRAL_PYTHON", "").strip()
     if override:
         candidate = Path(override)
@@ -116,22 +125,34 @@ def spawn_local_central(
                 f"cannot start local central: no usable Python interpreter for {sys.executable}\n".encode("utf-8")
             )
         return None
-    command = [
-        str(executable),
-        "-m",
-        "app.serve_central",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        str(port),
-        "--data-dir",
-        str(target_dir),
-    ]
+    if IS_FROZEN:
+        command = [
+            str(executable),
+            RUN_CENTRAL_FLAG,
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--data-dir",
+            str(target_dir),
+        ]
+    else:
+        command = [
+            str(executable),
+            "-m",
+            "app.serve_central",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--data-dir",
+            str(target_dir),
+        ]
     creationflags = central_creationflags()
     with open(target_dir / "central.log", "ab") as log_file:
         return subprocess.Popen(
             command,
-            cwd=str(PROJECT_ROOT),
+            cwd=str(target_dir if IS_FROZEN else PROJECT_ROOT),
             stdin=subprocess.DEVNULL,
             stdout=log_file,
             stderr=subprocess.STDOUT,
@@ -283,15 +304,51 @@ class LocalServer:
         self._server.run(sockets=[self._socket])
 
 
+def _notify_already_running() -> None:
+    """Explain why a second launch exits without starting another window."""
+
+    message = "已有拾墨工作台在运行，请使用现有窗口。"
+    if IS_FROZEN and os.name == "nt":
+        try:
+            ctypes.windll.user32.MessageBoxW(None, message, "拾墨 · 创作工作台", 0x40)
+            return
+        except Exception:  # noqa: BLE001 - notification must never raise
+            pass
+    print(message)
+
+
+def _run_central_cli(argv: list[str]) -> None:
+    """Run the bundled central service inside this executable (frozen builds)."""
+
+    from app.serve_central import main as serve_central_main
+
+    serve_central_main(argv)
+
+
+def _ensure_standard_streams() -> None:
+    """Windowed builds have no console; point sys.stdout/stderr at devnull."""
+
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
+
 def main(argv: list[str] | None = None) -> None:
     """Start one writable desktop instance and clean up all process resources."""
 
-    args = parse_launch_args(argv)
+    _ensure_standard_streams()
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    if RUN_CENTRAL_FLAG in args_list:
+        index = args_list.index(RUN_CENTRAL_FLAG)
+        _run_central_cli(args_list[index + 1:])
+        return
+    args = parse_launch_args(args_list)
     # Acquire the single-instance mutex before spawning the background central
     # service; otherwise two rapid launches can both start one and race on the DB.
     guard = SingleInstanceGuard()
     if not guard.acquire():
-        raise SystemExit("已有拾墨工作台在运行，请使用现有窗口。")
+        _notify_already_running()
+        raise SystemExit(1)
     try:
         if args.app_mode:
             os.environ["APP_MODE"] = args.app_mode
@@ -316,7 +373,15 @@ def main(argv: list[str] | None = None) -> None:
             min_size=(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT),
         )
         bridge.attach(window)
-        webview.start(debug=False)
+        # Persist localStorage/cookies (editor preferences, sidebar state, admin ticket)
+        # across restarts, stored next to the workbench application data.
+        webview_storage = default_project_registry_path().parent / "webview"
+        webview_storage.mkdir(parents=True, exist_ok=True)
+        webview.start(
+            debug=False,
+            private_mode=False,
+            storage_path=str(webview_storage),
+        )
     finally:
         if "server" in locals() and server is not None:
             server.stop()

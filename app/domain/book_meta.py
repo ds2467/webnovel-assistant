@@ -7,10 +7,10 @@ author, never persisted automatically.
 
 from __future__ import annotations
 
-import json
 import re
 
 from app.domain.context import estimate_tokens, reference_blocks
+from app.domain.json_extract import extract_json
 from app.models import (
     BookMetaSuggestion,
     ContextBlock,
@@ -184,22 +184,6 @@ def _strip_fences(raw: str) -> str:
     return text
 
 
-def _extract_json(text: str):
-    try:
-        return json.loads(text)
-    except ValueError:
-        pass
-    for opener, closer in (("{", "}"), ("[", "]")):
-        start = text.find(opener)
-        end = text.rfind(closer)
-        if start != -1 and end > start:
-            try:
-                return json.loads(text[start : end + 1])
-            except ValueError:
-                continue
-    return None
-
-
 def _fallback_lines(raw: str, kind: str) -> list[BookMetaSuggestion]:
     """Accept numbered / bulleted plain-text lists when JSON parsing fails."""
 
@@ -235,7 +219,7 @@ def parse_book_meta_items(
     """Parse model output into suggestions; tolerant of fences and plain lists."""
 
     text = _strip_fences(raw)
-    data = _extract_json(text)
+    data = extract_json(text)
     items: list[BookMetaSuggestion] = []
     raw_items = None
     if isinstance(data, dict) and isinstance(data.get("items"), list):

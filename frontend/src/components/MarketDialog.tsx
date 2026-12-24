@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { MarketPackView, MarketplaceView, PluginPackage } from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
+import { messageOf } from "../lib/errors";
 
 interface MarketDialogProps {
   open: boolean;
@@ -204,9 +205,4 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
       )}
     </ModalWindow>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

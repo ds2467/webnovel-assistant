@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { TrashEntry, TrashRestoreResult } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { messageOf } from "../lib/errors";
 
 interface TrashDialogProps {
   open: boolean;
@@ -154,9 +155,4 @@ function formatTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("zh-CN", { hour12: false });
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   BookMetaGenerateResult,
   BookMetaKind,
@@ -13,6 +13,7 @@ import {
   CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefHasMaterial, briefToPayload,
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
 } from "./CreativeBriefPanel";
+import { messageOf } from "../lib/errors";
 
 interface BookMetaWorkspaceProps {
   api: WorkbenchApi;
@@ -233,9 +234,4 @@ export function BookMetaWorkspace({
       )}
     </section>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

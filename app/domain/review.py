@@ -8,10 +8,10 @@ with bible settings, the chapter card and recent summaries, and returns
 
 from __future__ import annotations
 
-import json
 import re
 
 from app.domain.context import estimate_tokens, reference_blocks
+from app.domain.json_extract import require_json_output
 from app.models import (
     ChapterCard,
     ChapterRecord,
@@ -156,9 +156,6 @@ def build_review_messages(preview: ContextPreview, focus: str = "") -> list[dict
     ]
 
 
-_FENCE = re.compile(r"```(?:json)?\s*|\s*```", re.IGNORECASE)
-
-
 def parse_review_findings(raw: str, limit: int = MAX_FINDINGS) -> list[ReviewFinding]:
     """Parse the model's JSON into bounded findings; raise ValueError if unusable.
 
@@ -167,27 +164,7 @@ def parse_review_findings(raw: str, limit: int = MAX_FINDINGS) -> list[ReviewFin
     than fabricating content.
     """
 
-    cleaned = _FENCE.sub("", (raw or "").strip()).strip()
-    if not cleaned:
-        raise ValueError("empty review output")
-    payload = None
-    try:
-        payload = json.loads(cleaned)
-    except json.JSONDecodeError:
-        # Tolerate surrounding prose: extract the outermost object or array.
-        obj_start, obj_end = cleaned.find("{"), cleaned.rfind("}")
-        arr_start, arr_end = cleaned.find("["), cleaned.rfind("]")
-        if obj_start != -1 and obj_end > obj_start and (arr_start == -1 or obj_start < arr_start):
-            start, end = obj_start, obj_end
-        elif arr_start != -1 and arr_end > arr_start:
-            start, end = arr_start, arr_end
-        else:
-            raise ValueError("review output is not JSON")
-        try:
-            payload = json.loads(cleaned[start:end + 1])
-        except json.JSONDecodeError as exc:
-            raise ValueError("review output is not valid JSON") from exc
-
+    payload = require_json_output(raw, label="review")
     items = payload.get("findings") if isinstance(payload, dict) else payload
     if not isinstance(items, list):
         raise ValueError("review output has no findings list")

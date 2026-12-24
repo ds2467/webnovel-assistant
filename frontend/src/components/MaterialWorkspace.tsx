@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   MaterialRecord, MaterialView, Project, SearchResult, VolumeInfo,
 } from "../types";
+import { messageOf } from "../lib/errors";
 
 interface WorkspaceProps {
   project: Project;
@@ -248,8 +249,4 @@ function MaterialDrawer({ project, api, readOnly }: WorkspaceProps) {
 
 function kindLabel(kind: SearchResult["kind"]): string {
   return { chapter: "章节", material: "素材", setting: "设定" }[kind];
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
 }

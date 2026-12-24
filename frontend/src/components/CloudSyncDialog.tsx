@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { CloudSyncStatus, Project, RestoreResult } from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
+import { messageOf } from "../lib/errors";
 
 interface CloudSyncDialogProps {
   open: boolean;
@@ -152,9 +153,4 @@ export function CloudSyncDialog({
       </div>
     </ModalWindow>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

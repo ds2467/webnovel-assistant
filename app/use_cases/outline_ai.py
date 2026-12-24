@@ -133,7 +133,7 @@ class OutlineAiService:
             ) from exc
 
         notes: list[str] = []
-        record, card, settings, chars, summaries = self._gather(context, payload.chapterId)
+        _, card, settings, _, _ = self._gather(context, payload.chapterId)
         if not settings and not card:
             notes.append("本地设定与章卡较少，细纲主要依据章名与前文摘要，请核对是否符合预期。")
         elif not card:

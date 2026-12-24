@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, ForeshadowEntry, ForeshadowView, Project } from "../types";
 import { ForeshadowTimeline } from "./ForeshadowTimeline";
 import { UndoToast } from "./UndoToast";
+import { messageOf } from "../lib/errors";
 
 interface ForeshadowProps {
   project: Project;
@@ -162,6 +163,3 @@ async function restoreForeshadow(api: WorkbenchApi, projectId: string, entry: Fo
   }
 }
 
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
-}

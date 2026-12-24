@@ -3,19 +3,14 @@
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import json
 import logging
-from pathlib import Path
 import threading
 from uuid import uuid4
 
-from app.domain.provenance import apply_edit, unknown_spans, validate_spans
+from app.domain.provenance import apply_edit, validate_spans
 from app.domain.text import (
     body_hash,
     count_words,
-    file_hash,
-    normalize_text,
-    normalized_file_hash,
     serialize_markdown,
 )
 from app.models import (
@@ -23,16 +18,12 @@ from app.models import (
     RECOVERY_NO_CANDIDATE,
     RECOVERY_SEQUENCE_MISMATCH,
     BusinessRuleError,
-    ChapterMetadata,
     ChapterProvenance,
     ChapterRecord,
     ConflictError,
     EditBatch,
     FileState,
-    HealthIssue,
-    JournalOperation,
     NotFoundError,
-    PathRepairResult,
     ProjectContext,
     RecoveryCandidate,
     RecoveryDataError,
@@ -40,7 +31,6 @@ from app.models import (
     RecoveryReceipt,
     SaveResult,
     TrashEntry,
-    VolumeInfo,
 )
 from app.storage.atomic import AtomicFileWriter
 from app.storage.file_operations import delete_operation
@@ -48,27 +38,19 @@ from app.storage.journal import JournalStore
 from app.storage.locks import LockManager
 from app.storage.outline_repository import ChapterCardRepository, card_relative_path
 from app.storage.paths import PathGuard
-from app.storage.recovery import RecoveryStore, request_fingerprint
+from app.storage.recovery import RecoveryStore
 from app.storage.repositories import (
     ChapterRepository,
     ProvenanceRepository,
-    ProjectRepository,
-    chapter_relative_path,
 )
 from app.storage.writing_stats import WritingStatsStore
 from app.use_cases.bounded_cache import BoundedIdempotencyCache
 from app.use_cases.chapter_support import (
-    CONFLICT_DISPOSE_CONFIRMATION,
-    CONFLICT_RESOLUTION_CONFIRMATION,
-    QUARANTINE_DISPOSE_CONFIRMATION,
     _clean_volume,
     _fingerprint,
 )
 from app.use_cases.conflict_service import ConflictService
 from app.use_cases.volume_service import VolumeService
-
-if False:  # type-checking only; keeps runtime imports minimal
-    from app.use_cases.trash import TrashService
 
 logger = logging.getLogger("writing_workbench")
 
@@ -460,7 +442,8 @@ class ChapterService(VolumeService, ConflictService):
             raise RecoveryDataError(RECOVERY_NO_CANDIDATE, "No recovery candidate is available")
         if candidate.base_file_hash != expected_file_hash:
             raise ConflictError("Recovery base file hash is stale")
-        record = self._chapters.get(context.root, chapter_id)
+        # Validates the chapter still exists before staging the candidate buffer.
+        self._chapters.get(context.root, chapter_id)
         key = (str(context.project_id), chapter_id)
         existing = self._buffers.get(key)
         self._store_buffer(key, EditorBuffer(

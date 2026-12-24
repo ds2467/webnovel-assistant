@@ -160,7 +160,7 @@ class ForeshadowService:
         for entry in entries:
             try:
                 self._validate_entry(context, entry)
-            except (BusinessRuleError, ConflictError, NotFoundError) as exc:
+            except (BusinessRuleError, ConflictError, NotFoundError):
                 issues.append(HealthIssue(
                     severity="error", code="BROKEN_FORESHADOW_REF",
                     message=f"伏笔引用或埋点摘录无效: {entry.id}", entry_id=entry.id,

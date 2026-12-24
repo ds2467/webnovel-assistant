@@ -268,7 +268,7 @@ def _check_paragraphs(text: str) -> list[ComplianceIssue]:
         key = line.strip()
         if len(key) >= 20:
             if key in seen:
-                first_start, first_no = seen[key]
+                _, first_no = seen[key]
                 issues.append(ComplianceIssue(
                     category="paragraph",
                     severity="low",

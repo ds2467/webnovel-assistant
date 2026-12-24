@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, Project, ReviewNote } from "../types";
+import { messageOf } from "../lib/errors";
 
 interface ReviewNotesWorkspaceProps {
   project: Project;
@@ -212,9 +213,4 @@ export function ReviewNotesWorkspace({ project, api, chapter, readOnly }: Review
       </ul>
     )}
   </section>;
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

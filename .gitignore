@@ -13,6 +13,8 @@ htmlcov/
 !.env.example
 *.log
 node_modules/
+/build/
+/dist/
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/

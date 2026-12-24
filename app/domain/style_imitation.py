@@ -8,10 +8,10 @@ in the resulting guide.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
+from app.domain.json_extract import extract_json
 from app.models import StyleDocument, StyleImitationDraft, StylePreset
 
 STYLE_PRESET_IDS: tuple[str, ...] = ("ancient", "urban", "suspense")
@@ -101,33 +101,6 @@ def build_style_imitation_messages(*, label: str, text: str) -> list[dict[str, s
     ]
 
 
-def _strip_fences(raw: str) -> str:
-    text = (raw or "").strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        if lines and lines[0].strip().startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
-    return text
-
-
-def _extract_json(text: str) -> Any:
-    try:
-        return json.loads(text)
-    except ValueError:
-        pass
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end > start:
-        try:
-            return json.loads(text[start:end + 1])
-        except ValueError:
-            pass
-    return None
-
-
 def _clean_text(value: Any, limit: int) -> str:
     text = str(value or "").strip()
     text = re.sub(r"\s+", " ", text)
@@ -152,7 +125,7 @@ def parse_style_imitation(
 ) -> StyleImitationDraft:
     """Parse model output into a bounded draft; raise ValueError if unusable."""
 
-    data = _extract_json(_strip_fences(raw))
+    data = extract_json(raw)
     if not isinstance(data, dict):
         raise ValueError("style imitation response is not a JSON object")
     draft = StyleImitationDraft(

@@ -1,4 +1,4 @@
-"""Core error types, base contract model and shared enums."""
+"""Core error types, base contract model and shared enums for the workbench API."""
 
 from __future__ import annotations
 
@@ -6,22 +6,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
-
-"""Strict API and domain contracts shared by S0 services."""
-
-from datetime import datetime, timezone
-from enum import Enum
-from pathlib import Path
-from typing import Literal
-from uuid import UUID
-
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-from pydantic.alias_generators import to_camel
-
 
 CURRENT_SCHEMA_VERSION = 2
 

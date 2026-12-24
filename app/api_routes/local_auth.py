@@ -8,7 +8,6 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.api_common import (
-    require_bootstrap_token,
     require_bootstrap_write,
     require_startup_token,
     require_write,

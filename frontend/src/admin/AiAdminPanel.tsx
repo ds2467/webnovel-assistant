@@ -22,6 +22,7 @@ import type {
   ModelProvider,
 } from "../types/admin";
 import type { ModelGrantStatus } from "../types/aiService";
+import { formatNumber, formatTime } from "./format";
 
 const PROVIDER_OPTIONS: Array<{ value: ModelProvider; label: string }> = [
   { value: "deepseek", label: "DeepSeek" },
@@ -37,16 +38,6 @@ function formatQuota(value: number | null): string {
   return `¥${value.toFixed(2)}`;
 }
 
-function formatTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString("zh-CN", { hour12: false });
-}
-
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("zh-CN").format(value || 0);
-}
 
 function grantKey(userId: string, channelId: string): string {
   return `${userId}:${channelId}`;

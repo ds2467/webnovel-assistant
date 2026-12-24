@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   ContextPreview, CreativeGenerateResult, CreativeStudioDraft,
   CreativeStudioGenerateResult, ModelConfigView, OutlineDocument,
@@ -10,6 +10,7 @@ import {
   briefReferenceSelection, loadPreviewWithSelection,
   type CreativeBriefValue,
 } from "./CreativeBriefPanel";
+import { messageOf } from "../lib/errors";
 
 interface OutlineGeneratorProps {
   api: WorkbenchApi;
@@ -97,11 +98,6 @@ export function parseOutlineCandidate(text: string): OutlineDocument | null {
   return { volumes };
 }
 
-function messageOf(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError && caught.message) return caught.message;
-  if (caught instanceof Error && caught.message) return caught.message;
-  return fallback;
-}
 
 /** AI 大纲生成器：既可用于当前作品，也可用于独立灵感草稿。 */
 export function OutlineGenerator({

@@ -15,7 +15,6 @@ from app.models import (
     BookTemplateApplyRequest,
     BookTemplateApplyResult,
     BookTemplateCreateRequest,
-    BookTemplateLibraryDocument,
     BookTemplateUpdateRequest,
     BusinessRuleError,
     NotFoundError,

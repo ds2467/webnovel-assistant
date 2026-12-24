@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from app.domain.style import style_source_hash
 from app.models import (
-    BannedTerm,
     ChapterCard,
     ChapterRecord,
     ContextBlock,

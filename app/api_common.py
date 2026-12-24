@@ -9,7 +9,6 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
-from starlette import status
 
 from app.models import AuthenticationError, ChapterRecord, WorkbenchError
 

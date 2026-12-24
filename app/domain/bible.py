@@ -175,6 +175,11 @@ def _parse_entry(lines: list[str], start: int) -> tuple[SettingEntry, int]:
         entry = SettingEntry.model_validate(payload)
     except (yaml.YAMLError, ValueError) as exc:
         raise ValueError(f"Invalid setting block for {heading_id}: {exc}") from exc
+    if entry.type.value != heading_type:
+        raise ValueError(
+            f"Entry {heading_id} heading type '{heading_type}' does not match "
+            f"setting type '{entry.type.value}'"
+        )
     entry.heading_id = heading_id
     entry.heading_name = heading_name
     entry.body = body

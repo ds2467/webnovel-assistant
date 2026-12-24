@@ -8,7 +8,7 @@ import re
 import tempfile
 from uuid import uuid4
 
-from app.domain.text import file_hash, hash_bytes
+from app.domain.text import file_hash
 from app.models import (
     ConflictError,
     FileState,

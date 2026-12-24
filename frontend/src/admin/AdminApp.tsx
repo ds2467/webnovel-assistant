@@ -28,6 +28,7 @@ import type {
   RegistrationSettingsView,
 } from "../types/admin";
 import { AiAdminPanel } from "./AiAdminPanel";
+import { formatNumber, formatTime } from "./format";
 import { LoginAuditPanel } from "./LoginAuditPanel";
 
 const CSRF_STORAGE_KEY = "shimo_admin_csrf";
@@ -102,16 +103,6 @@ function errorMessage(error: unknown): string {
   return "操作失败，请稍后重试";
 }
 
-function formatTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString("zh-CN", { hour12: false });
-}
-
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("zh-CN").format(value || 0);
-}
 
 export default function AdminApp() {
   const [phase, setPhase] = useState<Phase>("loading");

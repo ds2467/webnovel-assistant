@@ -7,11 +7,11 @@ library and never touches any project manuscript.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 
 from app.domain.context import estimate_tokens
+from app.domain.json_extract import extract_json
 from app.domain.text import body_hash, normalize_text
 from app.models import (
     BOOK_ANALYSIS_MAX_CHARS,
@@ -205,21 +205,6 @@ def _strip_fences(raw: str) -> str:
     return text
 
 
-def _extract_json(text: str):
-    try:
-        return json.loads(text)
-    except ValueError:
-        pass
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end > start:
-        try:
-            return json.loads(text[start:end + 1])
-        except ValueError:
-            return None
-    return None
-
-
 def _text_field(data: dict, *names: str, limit: int = 2000) -> str:
     for name in names:
         value = data.get(name)
@@ -258,7 +243,7 @@ def parse_analysis_report(raw: str) -> BookAnalysisReport:
     """Parse the model's JSON report; tolerate fences and reject empty output."""
 
     text = _strip_fences(raw)
-    data = _extract_json(text)
+    data = extract_json(text)
     if not isinstance(data, dict):
         raise ValueError("Analysis report must be a JSON object")
 

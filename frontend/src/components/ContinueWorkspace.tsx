@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   ChapterMetadata,
   ContextPreview,
@@ -8,6 +8,7 @@ import type {
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { messageOf } from "../lib/errors";
 
 interface ContinueWorkspaceProps {
   projectId: string;
@@ -168,7 +169,3 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
   );
 }
 
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
-}

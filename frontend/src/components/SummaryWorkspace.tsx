@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, Project, SummaryKind, SummaryView } from "../types";
+import { messageOf } from "../lib/errors";
 
 interface SummaryProps {
   project: Project;
@@ -96,6 +97,3 @@ function originLabel(origin: SummaryView["item"]["origin"]): string {
   return { local: "本地生成", semantic: "语义润色", manual: "人工版本" }[origin];
 }
 
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
-}

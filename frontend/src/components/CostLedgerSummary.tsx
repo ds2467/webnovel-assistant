@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { CostLedgerOperation, CostLedgerView } from "../types";
+import { messageOf } from "../lib/errors";
 
 interface CostLedgerSummaryProps {
   projectId?: string;
@@ -214,9 +215,4 @@ function parseLimit(raw: string): number | null | undefined {
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
   return parsed;
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

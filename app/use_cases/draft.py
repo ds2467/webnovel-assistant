@@ -9,7 +9,6 @@ same explicit, reversible operations the author already trusts.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 
 from app.domain.context import assemble_context, render_messages
 from app.domain.creative_brief import compose_prompt_instruction
@@ -29,7 +28,7 @@ from app.storage.bible_repository import BibleRepository
 from app.storage.outline_repository import ChapterCardRepository
 from app.storage.repositories import ChapterRepository
 from app.storage.style_profile import StyleProfileRepository
-from app.storage.summaries import SummaryDocument, SummaryRepository
+from app.storage.summaries import SummaryRepository
 from app.use_cases.candidates import CandidateService
 from app.use_cases.execution import IdempotentExecutor, request_fingerprint
 from app.use_cases.reference import reference_kwargs

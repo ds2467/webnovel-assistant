@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   BookAnalysisConvertTarget, BookAnalysisRecord, BookTemplate, ContextPreview, ModelConfigView, Project,
 } from "../types";
 import { Icon } from "./Icon";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { ModuleHeader } from "./ModuleHeader";
+import { messageOf } from "../lib/errors";
+import { readTextFile } from "../lib/files";
 
 interface AnalysisModuleProps {
   api: WorkbenchApi;
@@ -17,16 +19,6 @@ interface AnalysisModuleProps {
 }
 
 const MAX_ANALYSIS_CHARS = 1_500_000;
-
-async function readTextFile(file: File): Promise<string> {
-  if (typeof file.text === "function") return file.text();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.readAsText(file);
-  });
-}
 
 function formatTime(value: string): string {
   const date = new Date(value);
@@ -671,10 +663,4 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
       </div>
     </div>
   );
-}
-
-function messageOf(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError && caught.message) return caught.message;
-  if (caught instanceof Error && caught.message) return caught.message;
-  return fallback;
 }

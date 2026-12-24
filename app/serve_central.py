@@ -12,7 +12,7 @@ from app.bootstrap import create_app, default_project_registry_path
 from app.central_proxy import is_loopback_ip, parse_trusted_proxies, proxy_headers_enabled
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="拾墨中心账号服务")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
@@ -32,7 +32,7 @@ def main() -> None:
         default=None,
         help="可信反向代理 IP/CIDR 列表，逗号分隔；未指定时读取 SHIMO_TRUSTED_PROXIES，仍为空则仅 127.0.0.1/32,::1/128",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     trusted = parse_trusted_proxies(args.trusted_proxies)
     app = create_app(
         app_mode="central",

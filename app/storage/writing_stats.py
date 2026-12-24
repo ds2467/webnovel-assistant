@@ -83,7 +83,6 @@ def build_writing_stats(root: Path) -> WritingStats:
     records = ChapterRepository().list(root)
     days = WritingStatsStore().load_days(root)
     local_today = datetime.now().astimezone().date()
-    today_key = local_today.isoformat()
 
     def words_on(day: date) -> int:
         return max(0, int((days.get(day.isoformat()) or {}).get("words", 0)))

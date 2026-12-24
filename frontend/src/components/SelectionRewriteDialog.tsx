@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   ChapterMetadata,
   ContextPreview,
@@ -12,6 +12,7 @@ import type {
 import { ModalWindow } from "./ModalWindow";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { messageOf } from "../lib/errors";
 
 export interface SelectionTarget {
   start: number;
@@ -264,9 +265,4 @@ export function SelectionRewriteDialog({
       </div>
     </ModalWindow>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

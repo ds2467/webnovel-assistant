@@ -1,7 +1,6 @@
 """Dependency-free DOCX and EPUB manuscript renderers."""
 
 from dataclasses import dataclass
-import hashlib
 from html import escape as html_escape
 import io
 from uuid import NAMESPACE_URL, uuid5

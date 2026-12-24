@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Literal
-from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import JSONResponse, Response
-from starlette import status
+from fastapi.responses import Response
 
 from app.api_common import (
     EmptyRequest,

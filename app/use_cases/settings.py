@@ -184,7 +184,7 @@ class SettingService:
                 ]
             )
         current_hash = self._source_hash(document)
-        for kind, relative in DERIVATIVE_PATHS.items():
+        for relative in DERIVATIVE_PATHS.values():
             source_hash = self._read_derivative_hash(context, relative)
             if source_hash and source_hash != current_hash:
                 issues.append(

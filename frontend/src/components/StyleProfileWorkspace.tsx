@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   BannedTerm,
   FilterPreviewResult,
@@ -10,6 +10,7 @@ import type {
   StyleProfileView,
   StyleSample,
 } from "../types";
+import { messageOf } from "../lib/errors";
 
 interface StyleProfileProps {
   project: Project;
@@ -368,6 +369,3 @@ function formatCount(value: number): string {
   return value >= 10000 ? `${(value / 10000).toFixed(1)} 万` : String(value);
 }
 
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
-}

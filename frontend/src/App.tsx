@@ -20,6 +20,7 @@ import type {
   ShellBootstrap,
 } from "./types";
 import type { CentralUserView, LocalAuthStatus } from "./types/auth";
+import { messageOf } from "./lib/errors";
 
 /**
  * Studio shell: global module rail (作品 / 创意 / 提示词 / 知识卡) + one stage.
@@ -442,11 +443,4 @@ export default function App() {
       </div>
     </div>
   );
-}
-
-/** Backend/network error → short user-facing message (same convention as dialogs). */
-function messageOf(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError && caught.message) return caught.message;
-  if (caught instanceof Error && caught.message) return caught.message;
-  return fallback;
 }

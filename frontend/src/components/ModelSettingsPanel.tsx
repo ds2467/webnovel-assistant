@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { ConnectionCheckResult, ModelConfigView } from "../types";
 import { CostLedgerSummary } from "./CostLedgerSummary";
+import { messageOf } from "../lib/errors";
 
 interface ModelSettingsPanelProps {
   api: WorkbenchApi;
@@ -268,9 +269,4 @@ export function ModelSettingsPanel({
       <CostLedgerSummary projectId={projectId} api={api} refreshKey={ledgerRefresh} readOnly={readOnly} />
     </div>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

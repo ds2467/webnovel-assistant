@@ -5,6 +5,7 @@ import type { ShellBridge } from "../shell";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
 import type { OpenWorkResult } from "./NewWorkDialog";
+import { readTextFile } from "../lib/files";
 
 interface ImportTxtDialogProps {
   open: boolean;
@@ -26,16 +27,6 @@ const FORMAT_LABELS: Record<DocumentImportPreview["format"], string> = {
   markdown: "Markdown",
   docx: "DOCX",
 };
-
-async function readTextFile(file: File): Promise<string> {
-  if (typeof file.text === "function") return file.text();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("read failed"));
-    reader.readAsText(file);
-  });
-}
 
 async function readBase64File(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

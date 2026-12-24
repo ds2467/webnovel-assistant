@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   ChapterMetadata,
   EmergenceCharacterState,
@@ -10,6 +10,7 @@ import type {
   Project,
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { messageOf } from "../lib/errors";
 
 interface EmergencePanelProps {
   open: boolean;
@@ -37,9 +38,6 @@ function emptyLedgerRow(chapterNo: number): EmergenceLedgerEntry {
   };
 }
 
-function messageOf(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
-}
 
 /** 世界涌现工作台：角色三要件、公开账本、四阶段预览与显式采纳。 */
 export function EmergencePanel({

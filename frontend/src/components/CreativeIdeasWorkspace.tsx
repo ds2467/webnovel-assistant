@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   ContextPreview, CreativeGenerateResult, CreativeKind, CreativeStudioDraft,
   CreativeStudioGenerateResult, CreativeSuggestion, ModelConfigView, NameMatch,
@@ -9,6 +9,7 @@ import {
   CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefHasMaterial, briefToPayload,
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
 } from "./CreativeBriefPanel";
+import { messageOf } from "../lib/errors";
 
 interface CreativeIdeasWorkspaceProps {
   api: WorkbenchApi;
@@ -438,10 +439,4 @@ export function CreativeIdeasWorkspace({
       )}
     </section>
   );
-}
-
-function messageOf(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError && caught.message) return caught.message;
-  if (caught instanceof Error && caught.message) return caught.message;
-  return fallback;
 }

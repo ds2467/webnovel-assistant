@@ -12,7 +12,6 @@ from app.models import (
     ProjectContext,
     ProjectMetadataUpdate,
     SeriesCreateRequest,
-    SeriesLibraryDocument,
     SeriesMember,
     SeriesRecord,
     SeriesSharedEntry,

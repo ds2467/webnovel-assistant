@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { ModelMineView, UserModelChannelView } from "../types/aiService";
+import { messageOf } from "../lib/errors";
 
 const STATUS_LABELS: Record<string, string> = {
   active: "已开通",
@@ -41,10 +42,6 @@ function channelStatusText(channel: UserModelChannelView): string {
   return STATUS_LABELS[channel.status] || channel.status;
 }
 
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError || error instanceof Error) return error.message || fallback;
-  return fallback;
-}
 
 /**
  * Local author-facing AI service panel (client mode): browse shared model

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { Project, SubmissionDocument, SubmissionRecord, SubmissionStatus } from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
+import { messageOf } from "../lib/errors";
 
 export const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
   preparing: "准备中",
@@ -315,9 +316,4 @@ export function SubmissionDialog({
       </div>
     </ModalWindow>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

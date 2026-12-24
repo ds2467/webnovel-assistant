@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { Project, PromptCard } from "../types";
 import { Icon } from "./Icon";
 import { MarketDialog } from "./MarketDialog";
 import { ModuleHeader } from "./ModuleHeader";
+import { messageOf } from "../lib/errors";
+import { sortByUpdated } from "../lib/sort";
 
 interface PromptModuleProps {
   api: WorkbenchApi;
@@ -20,10 +22,6 @@ interface PromptDraft {
 }
 
 const EMPTY_DRAFT: PromptDraft = { title: "", category: "", content: "" };
-
-function sortByUpdated(items: PromptCard[]): PromptCard[] {
-  return [...items].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-}
 
 function draftOf(item: PromptCard): PromptDraft {
   return { title: item.title, category: item.category, content: item.content };
@@ -291,9 +289,4 @@ export function PromptModule({ api, project, onContinue, accountMenu }: PromptMo
         onLibraryChanged={() => { void load(); setNotice("模板库已更新，列表已刷新。"); }} />
     </div>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

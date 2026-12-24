@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { KnowledgeCard, Project } from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
 import { ModuleHeader } from "./ModuleHeader";
+import { messageOf } from "../lib/errors";
+import { sortByUpdated } from "../lib/sort";
 
 interface KnowledgeModuleProps {
   api: WorkbenchApi;
@@ -20,10 +22,6 @@ interface CardDraft {
 }
 
 const EMPTY_DRAFT: CardDraft = { title: "", tag: "", content: "" };
-
-function sortByUpdated(items: KnowledgeCard[]): KnowledgeCard[] {
-  return [...items].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-}
 
 function formatCardDate(iso: string): string {
   const date = new Date(iso);
@@ -211,9 +209,4 @@ export function KnowledgeModule({ api, project, onContinue, accountMenu }: Knowl
       )}
     </div>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

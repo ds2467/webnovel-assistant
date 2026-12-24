@@ -6,9 +6,9 @@ materials, existing metadata; no chapter prose) and return advisory items only.
 
 from __future__ import annotations
 
-import json
 import re
 
+from app.domain.json_extract import extract_json
 from app.models import ContextPreview, CreativeSuggestion
 
 DEFAULT_COUNTS = {"opening": 3, "golden_finger": 4, "names": 12, "outline": 2}
@@ -89,22 +89,6 @@ def _strip_fences(raw: str) -> str:
     return text
 
 
-def _extract_json(text: str):
-    try:
-        return json.loads(text)
-    except ValueError:
-        pass
-    for opener, closer in (("{", "}"), ("[", "]")):
-        start = text.find(opener)
-        end = text.rfind(closer)
-        if start != -1 and end > start:
-            try:
-                return json.loads(text[start:end + 1])
-            except ValueError:
-                continue
-    return None
-
-
 def _fallback_items(raw: str, kind: str) -> list[CreativeSuggestion]:
     if kind == "outline":
         cleaned = raw.strip()
@@ -147,7 +131,7 @@ def parse_creative_items(raw: str, *, kind: str, count: int) -> list[CreativeSug
     """Parse JSON items, tolerating fences and numbered plain-text fallbacks."""
 
     text = _strip_fences(raw)
-    data = _extract_json(text)
+    data = extract_json(text)
     items: list[CreativeSuggestion] = []
     raw_items = None
     if isinstance(data, dict) and isinstance(data.get("items"), list):

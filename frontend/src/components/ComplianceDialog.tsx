@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, ComplianceCheckResult, ComplianceIssue, FormatResult } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { messageOf } from "../lib/errors";
 
 interface ComplianceDialogProps {
   projectId: string;
@@ -198,9 +199,4 @@ export function ComplianceDialog({
       </div>
     </ModalWindow>
   );
-}
-
-function messageOf(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message || fallback;
-  return error instanceof Error ? error.message || fallback : fallback;
 }

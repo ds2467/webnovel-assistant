@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, type WorkbenchApi } from "../api/client";
+import { type WorkbenchApi } from "../api/client";
 import type {
   BookMetaKind,
   ContextPreview,
@@ -17,6 +17,7 @@ import {
 import { OutlineEditor } from "./OutlinePanel";
 import { OutlineGenerator } from "./OutlineGenerator";
 import { TYPE_LABELS } from "./BiblePanel";
+import { messageOf } from "../lib/errors";
 
 interface StudioDraftProps {
   draft: CreativeStudioDraft;
@@ -27,11 +28,6 @@ const ENTRY_TYPES: SettingEntryType[] = [
   "worldview", "storyline", "ending", "character", "relationship", "timeline", "rule",
 ];
 
-function messageOf(caught: unknown, fallback: string): string {
-  if (caught instanceof ApiError && caught.message) return caught.message;
-  if (caught instanceof Error && caught.message) return caught.message;
-  return fallback;
-}
 
 /** Standalone outline tool: edits the scratchpad outline, never touches a project. */
 export function StandaloneOutlineWorkspace({
