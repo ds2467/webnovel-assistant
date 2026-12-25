@@ -511,6 +511,7 @@ def test_disable_thinking_flag_is_stored_and_sent_upstream(tmp_path: Path) -> No
         )
         assert test.status_code == 200 and test.json()["data"]["ok"] is True
         assert transport.calls[-1]["body"]["thinking"] == {"type": "disabled"}
+        assert transport.calls[-1]["body"]["max_tokens"] == 64
 
         client.post(
             "/api/central/models/requests",

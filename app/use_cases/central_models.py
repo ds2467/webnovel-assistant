@@ -285,7 +285,9 @@ class CentralModelService:
                 channel,
                 [{"role": "user", "content": "只回复一个字：好"}],
                 temperature=0.0,
-                max_tokens=8,
+                # 64（而非 8）给部分模型关闭思考后残留的一两个思考 token 留余量，
+                # 避免探测误报“空内容”。
+                max_tokens=64,
                 max_attempts=1,
             )
             return ModelChannelTestResult(
