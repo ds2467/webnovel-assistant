@@ -5,6 +5,7 @@ import type {
   ContextPreview, Project,
 } from "../types";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { HintTip } from "./HintTip";
 
 interface ConsistencyProps {
   project: Project;
@@ -98,7 +99,7 @@ export function ConsistencyWorkspace({ project, api, chapter, readOnly = false }
 
   return <section className="s1-section">
     <div className="s1-section-heading"><div><h4>一致性检查（规则 + AI 复核）</h4>
-      <p className="s1-hint">四类输入齐全时才列可疑点；规则检查不写入审稿目录，AI 复核只读并需逐次确认发送上下文。</p></div>
+      <p className="s1-hint"><HintTip>四类输入齐全时才列可疑点；规则检查不写入审稿目录，AI 复核只读并需逐次确认发送上下文。</HintTip></p></div>
       <div className="s1-actions">
         <button type="button" className="secondary-button" disabled={busy || aiBusy || !chapter}
           onClick={() => void run(chapter?.id)}>检查本章</button>
@@ -112,7 +113,7 @@ export function ConsistencyWorkspace({ project, api, chapter, readOnly = false }
 
     <div className="s1-ai-review" aria-label="AI 一致性复核">
       <div className="s1-section-heading"><div><h5>AI 一致性复核（可选）</h5>
-        <p className="s1-hint">对照设定、章卡、伏笔与摘要复核语义可疑点；只报可疑、不改写正文，也不替代规则检查。</p></div>
+        <p className="s1-hint"><HintTip>对照设定、章卡、伏笔与摘要复核语义可疑点；只报可疑、不改写正文，也不替代规则检查。</HintTip></p></div>
         <div className="s1-actions">
           <button type="button" className="secondary-button"
             disabled={busy || aiBusy || !chapter || readOnly}
@@ -237,6 +238,6 @@ function ConsistencyAiResultView({ result }: { result: ConsistencyAiCheckResult 
         ))}
       </ul>}
     {result.note && <p className="s1-hint">{result.note}</p>}
-    <p className="s1-hint">以上只为可疑点，不构成结论；正文未被修改，请以原文为准核对。</p>
+    <p className="s1-hint"><HintTip>以上只为可疑点，不构成结论；正文未被修改，请以原文为准核对。</HintTip></p>
   </div>;
 }

@@ -5,6 +5,7 @@ import type {
   CreativeStudioGenerateResult, CreativeSuggestion, ModelConfigView, NameMatch,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import {
   CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefHasMaterial, briefToPayload,
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
@@ -297,16 +298,18 @@ export function CreativeIdeasWorkspace({
         projectId={isStandalone ? undefined : (projectId ?? undefined)} ledgerRefresh={ledgerNonce} />}
 
       <p className="s1-hint">
-        {kind === "opening" && (isStandalone
-          ? "根据灵感草稿写出 3 个约 250–400 字的开篇候选；不写入任何作品正文。"
-          : "根据作品现状、大纲与设定写出 3 个约 250–400 字的开篇候选；不写入正文，不建立候选。")}
-        {kind === "golden_finger" && "生成带明确限制与冲突的可延续金手指 / 脑洞方案；只作参考，采用前请核对现有设定。"}
-        {kind === "names" && (isStandalone
-          ? "根据灵感草稿和你的要求起名；可对照灵感设定查重，再把满意的名字存入灵感角色或词条。"
-          : "根据作品设定和你的要求起名；可先查重，再把满意的名字显式写入角色库或词条库。")}
-        {isStandalone
-          ? "只携带灵感草稿中的想法、大纲与设定，不包含任何作品正文。"
-          : "只携带作品现状、大纲与设定，不包含任何章节正文。"}
+        <HintTip>
+          {kind === "opening" && (isStandalone
+            ? "根据灵感草稿写出 3 个约 250–400 字的开篇候选；不写入任何作品正文。"
+            : "根据作品现状、大纲与设定写出 3 个约 250–400 字的开篇候选；不写入正文，不建立候选。")}
+          {kind === "golden_finger" && "生成带明确限制与冲突的可延续金手指 / 脑洞方案；只作参考，采用前请核对现有设定。"}
+          {kind === "names" && (isStandalone
+            ? "根据灵感草稿和你的要求起名；可对照灵感设定查重，再把满意的名字存入灵感角色或词条。"
+            : "根据作品设定和你的要求起名；可先查重，再把满意的名字显式写入角色库或词条库。")}
+          {isStandalone
+            ? "只携带灵感草稿中的想法、大纲与设定，不包含任何作品正文。"
+            : "只携带作品现状、大纲与设定，不包含任何章节正文。"}
+        </HintTip>
       </p>
 
       <details className="s1-context-block" open>

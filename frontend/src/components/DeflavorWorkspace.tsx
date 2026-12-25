@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { messageOf } from "../lib/errors";
 
@@ -96,7 +97,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
       {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
-        <p className="s1-hint">去味会携带本章整章正文与风格参数（可逐块核对）；改写只进候选，采纳前正文不变。单次上限 6000 字。</p>
+        <p className="s1-hint"><HintTip>去味会携带本章整章正文与风格参数（可逐块核对）；改写只进候选，采纳前正文不变。单次上限 6000 字。</HintTip></p>
         <div className="s1-context-list" aria-label="去味上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
             <details key={block.key} className="s1-context-block">
@@ -145,7 +146,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
           提交前过滤：发现 {result.filteredHits.length} 处禁用词（{result.filteredHits.map((h) => h.term).join("、")}）。采纳前请人工核对。
         </p>}
         {result.note && <p className="s1-hint">{result.note}</p>}
-        <p className="s1-hint">去味改写已存入「候选」面板；采纳时选「替换正文」即可整章替换，采纳前正文不变，采纳后可回滚。</p>
+        <p className="s1-hint"><HintTip>去味改写已存入「候选」面板；采纳时选「替换正文」即可整章替换，采纳前正文不变，采纳后可回滚。</HintTip></p>
       </div>}
     </section>
   );

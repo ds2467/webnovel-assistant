@@ -1,4 +1,5 @@
 import type { CreativeStudioDraft } from "../types";
+import { HintTip } from "./HintTip";
 
 interface CreativeStudioDraftPanelProps {
   draft: CreativeStudioDraft;
@@ -30,7 +31,7 @@ export function CreativeStudioDraftPanel({
         <span className="s1-hint">{formatSavedAt(updatedAt)}</span>
       </div>
       <p className="s1-hint">
-        有想法随时写在这里。下面所有创意工具都会参考这份草稿；没有打开作品也能直接用。
+        <HintTip>有想法随时写在这里。下面所有创意工具都会参考这份草稿；没有打开作品也能直接用。</HintTip>
       </p>
       <label>灵感与想法
         <textarea aria-label="灵感与想法" value={draft.idea} rows={4} maxLength={6000}
@@ -58,7 +59,7 @@ export function CreativeStudioDraftPanel({
         <button type="button" className="primary-button" disabled={saving} onClick={onSave}>
           {saving ? "保存中…" : "保存灵感草稿"}
         </button>
-        <span className="s1-hint">大纲、细纲和设定可在下方对应工具里继续补充。</span>
+        <span className="s1-hint"><HintTip>大纲、细纲和设定可在下方对应工具里继续补充。</HintTip></span>
       </div>
       {error && <p className="s1-error" role="alert">{error}</p>}
       {notice && <p className="library-status" role="status">{notice}</p>}

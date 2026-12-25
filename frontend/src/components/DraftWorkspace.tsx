@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { messageOf } from "../lib/errors";
 
@@ -100,7 +101,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
       {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
-        <p className="s1-hint">以下内容会发送给模型；正文原稿不会外发。你也可以在「风格」页签补充风格样本与禁用词。</p>
+        <p className="s1-hint"><HintTip>以下内容会发送给模型；正文原稿不会外发。你也可以在「风格」页签补充风格样本与禁用词。</HintTip></p>
         <div className="s1-context-list" aria-label="上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
             <details key={block.key} className="s1-context-block">
@@ -150,7 +151,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
           提交前过滤：发现 {result.filteredHits.length} 处禁用词（{result.filteredHits.map((h) => h.term).join("、")}）。采纳前请人工核对。
         </p>}
         {result.note && <p className="s1-hint">{result.note}</p>}
-        <p className="s1-hint">草稿已存入「候选」面板，可查看差异、采纳或忽略；采纳前正文不会被修改。</p>
+        <p className="s1-hint"><HintTip>草稿已存入「候选」面板，可查看差异、采纳或忽略；采纳前正文不会被修改。</HintTip></p>
       </div>}
     </section>
   );

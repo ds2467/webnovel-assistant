@@ -10,6 +10,7 @@ import type {
   SettingEntryType,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import {
   CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefToPayload,
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
@@ -61,7 +62,7 @@ export function StandaloneOutlineWorkspace({
         <h4>大纲（独立灵感）</h4>
       </div>
       <p className="s1-hint">
-        这里的大纲只保存在独立灵感草稿中，不依附任何作品；之后可用于书名、简介、细纲与开篇生成。
+        <HintTip>这里的大纲只保存在独立灵感草稿中，不依附任何作品；之后可用于书名、简介、细纲与开篇生成。</HintTip>
       </p>
       {api && (
         <div className="outline-tabs" role="tablist" aria-label="灵感大纲编辑方式">
@@ -145,7 +146,7 @@ export function StandaloneBibleWorkspace({ draft, onSaveDraft }: StudioDraftProp
         <h4>圣经 / 设定（独立灵感）</h4>
       </div>
       <p className="s1-hint">
-        小说雏形阶段的角色、世界观、规则等都记在这里；角色库和词条库会作为创意工具与细纲的参考上下文。
+        <HintTip>小说雏形阶段的角色、世界观、规则等都记在这里；角色库和词条库会作为创意工具与细纲的参考上下文。</HintTip>
       </p>
       <div className="bible-create">
         <select aria-label="灵感条目类型" value={type}
@@ -339,7 +340,7 @@ export function StandaloneDetailedOutlineWorkspace({
       {showConfig && <ModelSettingsPanel api={api} readOnly={false} config={config}
         onConfigChange={setConfig} />}
       <p className="s1-hint">
-        基于灵感草稿、大纲与设定生成分场细纲，不涉及任何作品正文；采用前可先核对上下文。
+        <HintTip>基于灵感草稿、大纲与设定生成分场细纲，不涉及任何作品正文；采用前可先核对上下文。</HintTip>
       </p>
       {chapters.length > 0 ? (
         <label>目标章节
@@ -541,7 +542,7 @@ export function CreativeStudioMetaWorkspace({
           onClick={() => { setKind("synopsis"); setResult(null); setNotice(""); setError(""); }}>简介</button>
       </div>
       <p className="s1-hint">
-        只携带灵感草稿中的想法、大纲与设定（不含任何作品正文）；结果仅作候选，采用后写入灵感草稿。
+        <HintTip>只携带灵感草稿中的想法、大纲与设定（不含任何作品正文）；结果仅作候选，采用后写入灵感草稿。</HintTip>
       </p>
       <details className="s1-context-block" open>
         <summary>将发送的上下文（{preview?.totalChars ?? 0} 字 / 约 {preview?.estimatedPromptTokens ?? 0} token）</summary>

@@ -9,6 +9,7 @@ import type {
   ProjectSummary,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import {
   CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefHasMaterial, briefToPayload,
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
@@ -160,7 +161,7 @@ export function BookMetaWorkspace({
       </div>
 
       <p className="s1-hint">
-        生成只携带作品现状、大纲与设定（不含任何章节正文），可逐块核对；结果仅作候选，点「采用」才会写入作品信息。
+        <HintTip>生成只携带作品现状、大纲与设定（不含任何章节正文），可逐块核对；结果仅作候选，点「采用」才会写入作品信息。</HintTip>
       </p>
       <details className="s1-context-block" open>
         <summary>将发送的上下文（{preview?.totalChars ?? 0} 字 / 约 {preview?.estimatedPromptTokens ?? 0} token）</summary>

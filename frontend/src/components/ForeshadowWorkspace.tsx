@@ -4,6 +4,7 @@ import type { ChapterMetadata, ForeshadowEntry, ForeshadowView, Project } from "
 import { ForeshadowTimeline } from "./ForeshadowTimeline";
 import { UndoToast } from "./UndoToast";
 import { messageOf } from "../lib/errors";
+import { HintTip } from "./HintTip";
 
 interface ForeshadowProps {
   project: Project;
@@ -97,7 +98,7 @@ export function ForeshadowWorkspace({ project, api, chapter, readOnly }: Foresha
       setUndoBusy(false);
     }
   };
-  return <section className="s1-section"><h4>伏笔台账</h4><p className="s1-hint">埋点摘录必须能在所选章节的同一段落反查；回收以当前选中章为准。</p>
+  return <section className="s1-section"><h4>伏笔台账</h4><p className="s1-hint"><HintTip>埋点摘录必须能在所选章节的同一段落反查；回收以当前选中章为准。</HintTip></p>
     <div className="s1-foreshadow-form"><select aria-label="伏笔类型" value={type} onChange={(e) => setType(e.target.value)}>
       {["事件", "人物", "物品", "地点", "其他"].map((value) => <option key={value}>{value}</option>)}</select>
       <input aria-label="预计回收章" type="number" min="1" placeholder="预计回收章（可选）"

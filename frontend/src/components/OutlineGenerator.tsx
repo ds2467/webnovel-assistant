@@ -5,6 +5,7 @@ import type {
   CreativeStudioGenerateResult, ModelConfigView, OutlineDocument,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import {
   CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefToPayload,
   briefReferenceSelection, loadPreviewWithSelection,
@@ -238,8 +239,7 @@ export function OutlineGenerator({
         />
       )}
       <p className="s1-hint">
-        结合提示词模板、类型/风格/简介、核心指令、补充信息与关联知识卡生成整书大纲候选；
-        结果只作参考，确认后才会写入大纲编辑区。
+        <HintTip>结合提示词模板、类型/风格/简介、核心指令、补充信息与关联知识卡生成整书大纲候选；结果只作参考，确认后才会写入大纲编辑区。</HintTip>
       </p>
       <details className="s1-context-block" open>
         <summary>将发送的上下文（{preview?.totalChars ?? 0} 字 / 约 {preview?.estimatedPromptTokens ?? 0} token）</summary>

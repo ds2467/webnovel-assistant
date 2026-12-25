@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { messageOf } from "../lib/errors";
 
@@ -104,7 +105,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
       {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
-        <p className="s1-hint">续写会携带正文结尾节选与上下文（可逐块核对）；生成结果只进候选，采纳前正文不变。{chapter.wordCount === 0 ? "本章尚无正文，将按章卡与设定续写。" : ""}</p>
+        <p className="s1-hint"><HintTip>续写会携带正文结尾节选与上下文（可逐块核对）；生成结果只进候选，采纳前正文不变。{chapter.wordCount === 0 ? "本章尚无正文，将按章卡与设定续写。" : ""}</HintTip></p>
         <div className="s1-context-list" aria-label="续写上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
             <details key={block.key} className="s1-context-block">
@@ -163,7 +164,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
           提交前过滤：发现 {result.filteredHits.length} 处禁用词（{result.filteredHits.map((h) => h.term).join("、")}）。采纳前请人工核对。
         </p>}
         {result.note && <p className="s1-hint">{result.note}</p>}
-        <p className="s1-hint">续写已存入「候选」面板；采纳时选「追加到末尾」即可接到正文结尾，采纳前正文不会被修改。</p>
+        <p className="s1-hint"><HintTip>续写已存入「候选」面板；采纳时选「追加到末尾」即可接到正文结尾，采纳前正文不会被修改。</HintTip></p>
       </div>}
     </section>
   );

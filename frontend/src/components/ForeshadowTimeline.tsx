@@ -1,4 +1,5 @@
 import type { ChapterMetadata, ForeshadowView } from "../types";
+import { HintTip } from "./HintTip";
 
 interface ForeshadowTimelineProps {
   items: ForeshadowView[];
@@ -29,7 +30,7 @@ export function ForeshadowTimeline({ items, chapters }: ForeshadowTimelineProps)
     <section className="foreshadow-timeline" aria-label="伏笔时间线">
       <div className="foreshadow-timeline-head">
         <h5>伏笔时间线</h5>
-        <span className="s1-hint">按埋点章节顺序查看回收位置与预计回收章</span>
+        <span className="s1-hint"><HintTip>按埋点章节顺序查看回收位置与预计回收章</HintTip></span>
       </div>
       <ol className="foreshadow-timeline-list">
         {ordered.map((view) => {

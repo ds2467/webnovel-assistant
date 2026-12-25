@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { PromptCard } from "../types";
+import { HintTip } from "./HintTip";
 
 export interface PromptTemplateSelection {
   templateTitle: string;
@@ -74,7 +75,7 @@ export function PromptTemplatePicker({
               <button type="button" className="link-button" disabled={disabled} onClick={clear}>移除</button>
             </>
           ) : (
-            <span className="s1-hint">{hint ?? "提示词模板库：选择一个模板作为核心指令，也可不选直接填写。"}</span>
+            <span className="s1-hint"><HintTip label="模板说明">{hint ?? "提示词模板库：选择一个模板作为核心指令，也可不选直接填写。"}</HintTip></span>
           )}
         </div>
         <button type="button" className="secondary-button" disabled={disabled} aria-expanded={open}

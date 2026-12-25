@@ -7,6 +7,7 @@ import type {
   ReviewResult,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { messageOf } from "../lib/errors";
 
@@ -93,7 +94,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
       {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
-        <p className="s1-hint">审查会携带本章正文与设定、章卡、前文摘要；只列出可疑点，不判错误，不改写正文。</p>
+        <p className="s1-hint"><HintTip>审查会携带本章正文与设定、章卡、前文摘要；只列出可疑点，不判错误，不改写正文。</HintTip></p>
         <div className="s1-context-list" aria-label="审查上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
             <details key={block.key} className="s1-context-block">
@@ -157,7 +158,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
             ))}
           </ul>}
         {result.note && <p className="s1-hint">{result.note}</p>}
-        <p className="s1-hint">以上只为可疑点，不构成结论；正文未被修改，请以原文为准核对。</p>
+        <p className="s1-hint"><HintTip>以上只为可疑点，不构成结论；正文未被修改，请以原文为准核对。</HintTip></p>
       </div>}
     </section>
   );

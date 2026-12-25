@@ -563,6 +563,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-style-samples pre { @apply mt-1 whitespace-pre-wrap break-words font-manuscript text-[13px] leading-5 text-ink/75; }
   /* 2.0 A11 candidate draft */
   .s1-config-box { @apply space-y-3 rounded border border-line/70 bg-white/40 p-4; }
+  /* 右栏说明文字：默认收成「说明」小标签，悬停/聚焦时再浮出完整内容 */
+  .hint-tip { @apply relative inline-flex items-center align-middle; }
+  .hint-tip-trigger { @apply inline-flex cursor-help items-center rounded-full border border-line/80 bg-white/60 px-1.5 py-0.5 text-[11px] leading-none text-muted transition hover:border-accent/50 hover:text-accent; }
+  .hint-tip-bubble { @apply pointer-events-none invisible absolute left-0 top-full z-50 mt-1 w-64 max-w-[min(18rem,80vw)] whitespace-normal rounded-md border border-line bg-paper px-3 py-2 text-left text-xs font-normal leading-5 text-ink opacity-0 shadow-lg transition; }
+  .hint-tip:hover .hint-tip-bubble,
+  .hint-tip:focus-within .hint-tip-bubble { @apply visible opacity-100; }
   .s1-config-box label, .s1-section > label { @apply block space-y-1 text-[13px] text-muted; }
   .s1-context-list { @apply max-h-56 space-y-2 overflow-y-auto rounded border border-line/70 bg-white/40 p-3; }
   .s1-context-block { @apply rounded border border-line/60 px-3 py-2; }

@@ -7,6 +7,7 @@ import type {
   OutlineResult,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { HintTip } from "./HintTip";
 import {
   CreativeBriefPanel, EMPTY_CREATIVE_BRIEF, briefToPayload,
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
@@ -104,7 +105,7 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
       {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
-        <p className="s1-hint">细纲依据章卡、设定与前文摘要生成分场推进方案，不携带本章正文；结果只作写作参考，不改动正文或章卡。</p>
+        <p className="s1-hint"><HintTip>细纲依据章卡、设定与前文摘要生成分场推进方案，不携带本章正文；结果只作写作参考，不改动正文或章卡。</HintTip></p>
         <div className="s1-context-list" aria-label="细纲上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
             <details key={block.key} className="s1-context-block">

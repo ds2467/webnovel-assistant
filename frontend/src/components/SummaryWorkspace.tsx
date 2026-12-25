@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { type WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, Project, SummaryKind, SummaryView } from "../types";
 import { messageOf } from "../lib/errors";
+import { HintTip } from "./HintTip";
 
 interface SummaryProps {
   project: Project;
@@ -49,7 +50,7 @@ export function SummaryWorkspace({ project, api, chapter, readOnly }: SummaryPro
     finally { setBusy(false); }
   };
   return <section className="s1-section"><div className="s1-section-heading"><div><h4>摘要回看</h4>
-    <p className="s1-hint">本地 TextRank；正文变化只标过期，人工版不会被自动覆盖。</p></div>
+    <p className="s1-hint"><HintTip>本地 TextRank；正文变化只标过期，人工版不会被自动覆盖。</HintTip></p></div>
     <div className="s1-actions"><button type="button" className="secondary-button" disabled={busy || !chapter || readOnly}
       onClick={() => void generate("chapter")}>生成本章</button><button type="button" className="secondary-button"
       disabled={busy || !chapter || readOnly} onClick={() => void generate("volume")}>生成本卷</button>

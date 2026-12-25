@@ -11,6 +11,7 @@ import type {
   StyleSample,
 } from "../types";
 import { messageOf } from "../lib/errors";
+import { HintTip } from "./HintTip";
 
 interface StyleProfileProps {
   project: Project;
@@ -138,7 +139,7 @@ export function StyleProfileWorkspace({ project, api, readOnly }: StyleProfilePr
   const imitations = view ? Object.values(view.document.imitations ?? {}).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
 
   return <section className="s1-section"><h4>风格档案</h4>
-    <p className="s1-hint">本地确定性统计，不调用模型、不改动正文。样本与禁用词供后续草稿生成引用。</p>
+    <p className="s1-hint"><HintTip>本地确定性统计，不调用模型、不改动正文。样本与禁用词供后续草稿生成引用。</HintTip></p>
     {error && <p className="bible-error" role="alert">{error}</p>}
     {!view && !error && <p className="s1-empty">正在读取风格档案…</p>}
     {view && <>
@@ -254,7 +255,7 @@ function SamplePanel({ items, readOnly, busy, label, text, confirming, onLabel, 
   onConfirm: (v: string) => void; onRemove: (id: string) => void;
 }) {
   return <div className="s1-style-block"><h5>风格样本 <em>{items.length} 段</em></h5>
-    <p className="s1-hint">从已定稿正文里挑出最能代表你笔法的段落，粘贴进来。参数只从这些样本统计。</p>
+    <p className="s1-hint"><HintTip>从已定稿正文里挑出最能代表你笔法的段落，粘贴进来。参数只从这些样本统计。</HintTip></p>
     <div className="s1-style-inline"><input aria-label="样本名称" placeholder="样本名称，如「雨夜对白」" value={label} disabled={readOnly} onChange={(e) => onLabel(e.target.value)} />
       <button type="button" className="secondary-button" disabled={readOnly || busy || !label.trim() || !text.trim()} onClick={onAdd}>加入样本</button></div>
     <textarea aria-label="样本正文" placeholder="粘贴代表性段落" value={text} disabled={readOnly} onChange={(e) => onText(e.target.value)} />
@@ -288,8 +289,7 @@ function ImitationPanel({
   return <div className="s1-style-block s1-style-imitation">
     <h5>参考文风提取 <em>{items.length} 份</em></h5>
     <p className="s1-hint">
-      粘贴一段想借鉴笔法的参考文本，交给模型提炼叙述、句式、用词、对白等风格特征。
-      只保存提炼出的风格特征，不保存参考原文、不摘抄原句、不指向现实作家；保存后可在「选区改写 → 文风转换」中选用。
+      <HintTip>粘贴一段想借鉴笔法的参考文本，交给模型提炼叙述、句式、用词、对白等风格特征。只保存提炼出的风格特征，不保存参考原文、不摘抄原句、不指向现实作家；保存后可在「选区改写 → 文风转换」中选用。</HintTip>
     </p>
     {presets.length > 0 && <p className="s1-hint">内置文风预设：{presets.map((item) => item.label).join("、")}（无需提取即可直接使用）。</p>}
     <div className="s1-style-inline">
@@ -345,7 +345,7 @@ function FilterPanel({ text, result, busy, onText, onPreview }: {
   onText: (v: string) => void; onPreview: () => void;
 }) {
   return <div className="s1-style-block"><h5>提交前过滤</h5>
-    <p className="s1-hint">粘贴草稿，逐处标出命中的禁用词。只检查，不改写、不落盘。</p>
+    <p className="s1-hint"><HintTip>粘贴草稿，逐处标出命中的禁用词。只检查，不改写、不落盘。</HintTip></p>
     <textarea aria-label="待过滤文本" placeholder="粘贴要检查的文本" value={text} onChange={(e) => onText(e.target.value)} />
     <button type="button" className="primary-button" disabled={busy || !text.trim()} onClick={onPreview}>开始过滤</button>
     {result && <div className="s1-filter-result" role="status">

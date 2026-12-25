@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { type WorkbenchApi } from "../api/client";
 import type { ConnectionCheckResult, ModelConfigView } from "../types";
 import { CostLedgerSummary } from "./CostLedgerSummary";
+import { HintTip } from "./HintTip";
 import { messageOf } from "../lib/errors";
 
 interface ModelSettingsPanelProps {
@@ -246,7 +247,7 @@ export function ModelSettingsPanel({
 
   return (
     <div className="s1-config-box">
-      <p className="s1-hint">密钥只保存在本机应用数据目录，不进书库、不进备份、不进日志。支持保存多套配置并随时切换，本机模型可选择 Ollama 预设。</p>
+      <p className="s1-hint"><HintTip>密钥只保存在本机应用数据目录，不进书库、不进备份、不进日志。支持保存多套配置并随时切换，本机模型可选择 Ollama 预设。</HintTip></p>
       <label>配置档案
         <select aria-label="配置档案" value={editingId}
           onChange={(event) => pickProfile(event.target.value)}>

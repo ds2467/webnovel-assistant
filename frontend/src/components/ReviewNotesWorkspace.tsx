@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { type WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, Project, ReviewNote } from "../types";
 import { messageOf } from "../lib/errors";
+import { HintTip } from "./HintTip";
 
 interface ReviewNotesWorkspaceProps {
   project: Project;
@@ -142,7 +143,7 @@ export function ReviewNotesWorkspace({ project, api, chapter, readOnly }: Review
 
   return <section className="s1-section">
     <h4>协作审稿批注</h4>
-    <p className="s1-hint">批注保存在作品「06-审稿」目录，可导出审稿包发给合作者，再导入对方返回的审稿包合并；重复批注会自动跳过。</p>
+    <p className="s1-hint"><HintTip>批注保存在作品「06-审稿」目录，可导出审稿包发给合作者，再导入对方返回的审稿包合并；重复批注会自动跳过。</HintTip></p>
     <div className="review-note-form">
       <label>章节
         <select aria-label="批注章节" value={chapterId}

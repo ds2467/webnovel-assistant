@@ -4,6 +4,7 @@ import type {
   ContextPreview, CreativeBibleEntry, CreativeBriefFields, KnowledgeCard,
   PromptCard, ReferenceSelection, SettingEntryType,
 } from "../types";
+import { HintTip } from "./HintTip";
 
 export interface CreativeBriefValue {
   instruction: string;
@@ -292,7 +293,7 @@ export function CreativeBriefPanel({
     <div className="creative-brief">
       <div className="creative-brief-head">
         <strong>创作要求</strong>
-        <span className="s1-hint">可选填；填得越具体，结果越贴近你的想法</span>
+        <span className="s1-hint"><HintTip label="填写说明">可选填；填得越具体，结果越贴近你的想法</HintTip></span>
         <button type="button" className="link-button" onClick={clearOptional}>清空扩展项</button>
       </div>
 
@@ -305,7 +306,7 @@ export function CreativeBriefPanel({
                 <button type="button" className="link-button" onClick={clearTemplate}>移除</button>
               </>
             ) : (
-              <span className="s1-hint">提示词模板库：选择现成模板作为核心指令，也可完全不选直接填写。</span>
+              <span className="s1-hint"><HintTip label="模板说明">提示词模板库：选择现成模板作为核心指令，也可完全不选直接填写。</HintTip></span>
             )}
           </div>
           <button type="button" className="secondary-button"
@@ -556,7 +557,7 @@ export function CreativeBriefPanel({
             {showCards ? "收起知识卡" : `选择知识卡（${cards.length}）`}
           </button>
         </div>
-        {knowledgeHint && <p className="s1-hint">{knowledgeHint}</p>}
+        {knowledgeHint && <p className="s1-hint"><HintTip label="发送说明">{knowledgeHint}</HintTip></p>}
         {selectedCards.length > 0 && (
           <div className="creative-quick-row">
             {selectedCards.map((card) => (

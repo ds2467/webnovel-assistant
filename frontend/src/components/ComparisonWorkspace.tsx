@@ -9,6 +9,7 @@ import type {
   Snapshot,
   VersionComparison,
 } from "../types";
+import { HintTip } from "./HintTip";
 
 interface ComparisonProps {
   project: Project;
@@ -54,7 +55,7 @@ export function ComparisonWorkspace({
   };
 
   return <section className="s1-section"><h4>两版对比</h4>
-    <p className="s1-hint">仅比较快照与磁盘已保存正文，不读取未保存内容，不自动合并。</p>
+    <p className="s1-hint"><HintTip>仅比较快照与磁盘已保存正文，不读取未保存内容，不自动合并。</HintTip></p>
     <div className="s1-compare-controls">
       <SnapshotSelect label="左侧快照" value={leftId} snapshots={snapshots}
         onChange={(value) => { setLeftId(value); setResult(null); }} />
