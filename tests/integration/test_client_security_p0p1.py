@@ -143,14 +143,14 @@ def test_client_preferred_channel_and_gateway_payload(tmp_path: Path) -> None:
             "X-CSRF-Token": admin["csrfToken"],
         }
         channels = []
-        for name in ("通道甲", "通道乙"):
+        for name, model in (("通道甲", "deepseek-chat"), ("通道乙", "glm-5-3-flash")):
             channels.append(
                 central.post(
                     "/api/central/admin/models",
                     headers=headers,
                     json={
                         "name": name, "provider": "deepseek",
-                        "baseUrl": "https://api.example.test/v1", "model": "deepseek-chat",
+                        "baseUrl": "https://api.example.test/v1", "model": model,
                         "apiKey": "sk-test", "active": True,
                     },
                 ).json()["data"]
@@ -183,6 +183,11 @@ def test_client_preferred_channel_and_gateway_payload(tmp_path: Path) -> None:
         assert client.get(
             "/api/v1/model/config", headers=BOOTSTRAP_HEADERS
         ).json()["data"]["activeProfileId"] == channels[1]["id"]
+        selected_config = client.get(
+            "/api/v1/model/config", headers=BOOTSTRAP_HEADERS
+        ).json()["data"]
+        assert selected_config["model"] == "glm-5-3-flash"
+        assert selected_config["activeProfileId"] == channels[1]["id"]
 
         invalid = client.put(
             "/api/v1/ai/service/channel",

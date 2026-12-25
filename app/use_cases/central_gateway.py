@@ -46,13 +46,24 @@ class CentralGatewayClient:
             and item.get("status") == "active"
             and item.get("channelActive", True)
         ]
+        preferred = self._sessions.preferred_channel_id()
+        current = next(
+            (
+                item for item in active
+                if preferred and str(item.get("channelId") or "") == preferred
+            ),
+            None,
+        )
+        if current is None and active:
+            current = active[0]
+        active_id = str(current.get("channelId") or "") if current else ""
         pending = [
             item for item in channels
             if isinstance(item, dict) and item.get("status") == "pending"
         ]
-        if active:
+        if active and current is not None:
             label = f"已开通 {len(active)} 个模型"
-            model = str(active[0].get("model") or "中心 AI 模型")
+            model = str(current.get("model") or "中心 AI 模型")
         elif pending:
             label = f"{len(pending)} 个模型申请待审批"
             model = "等待管理员审批"
@@ -74,7 +85,7 @@ class CentralGatewayClient:
             "keyConfigured": True,
             "keyLabel": label,
             "profiles": [],
-            "activeProfileId": self._sessions.preferred_channel_id(),
+            "activeProfileId": active_id,
             "central": central,
         }
 

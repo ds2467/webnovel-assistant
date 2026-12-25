@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
 import type { ModelConfigView } from "../types";
@@ -72,4 +73,53 @@ it("test_模型设置_中心态不展示本地Key表单并提示AI服务入口",
   expect(screen.queryByRole("button", { name: /保存/ })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "连通性检查" })).toBeInTheDocument();
   expect(screen.getByTestId("ledger")).toBeInTheDocument();
+});
+
+it("test_模型设置_中心态可在写作页直接切换模型通道", async () => {
+  const secondChannel = {
+    ...centralConfig.central!.channels[0],
+    channelId: "c2",
+    channelName: "GLM-5.3-Flash",
+    model: "glm-5-3-flash-260828",
+    monthlyQuota: 50,
+    remainingQuota: 49,
+  };
+  const config: ModelConfigView = {
+    ...centralConfig,
+    model: "deepseek-chat",
+    activeProfileId: "c1",
+    central: {
+      ...centralConfig.central!,
+      activeCount: 2,
+      channels: [centralConfig.central!.channels[0], secondChannel],
+    },
+  };
+  const nextConfig: ModelConfigView = {
+    ...config,
+    model: secondChannel.model,
+    activeProfileId: "c2",
+  };
+  const api = {
+    setAiServiceChannel: vi.fn().mockResolvedValue({ channelId: "c2" }),
+    getModelConfig: vi.fn().mockResolvedValue(nextConfig),
+    checkModelConnection: vi.fn(),
+  } as unknown as WorkbenchApi;
+  const onConfigChange = vi.fn();
+  const user = userEvent.setup();
+  render(
+    <ModelSettingsPanel
+      api={api}
+      readOnly={false}
+      config={config}
+      onConfigChange={onConfigChange}
+    />,
+  );
+
+  const select = screen.getByLabelText("模型通道") as HTMLSelectElement;
+  expect(select.value).toBe("c1");
+  await user.selectOptions(select, "c2");
+
+  await waitFor(() => expect(api.setAiServiceChannel).toHaveBeenCalledWith("c2"));
+  await waitFor(() => expect(onConfigChange).toHaveBeenCalledWith(nextConfig));
+  expect(screen.getByRole("status")).toHaveTextContent(/已切换当前使用的模型：GLM-5.3-Flash/);
 });
