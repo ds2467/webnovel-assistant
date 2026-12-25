@@ -176,7 +176,6 @@ export function ModelSettingsPanel({
     if (readOnly || busy || !channelId || typeof api.setAiServiceChannel !== "function") return;
     const picked = (config?.central?.channels ?? []).find((item) => item.channelId === channelId);
     setBusy(true);
-    setNotice("");
     setError("");
     try {
       const next = await api.setAiServiceChannel(channelId);
@@ -198,7 +197,6 @@ export function ModelSettingsPanel({
           activeProfileId: chosen,
         });
       }
-      setNotice(`已切换当前使用的模型${picked ? `：${picked.channelName}` : ""}，下一次生成立即生效。`);
     } catch (err) {
       setError(messageOf(err, "切换模型失败。"));
     } finally {
@@ -206,7 +204,10 @@ export function ModelSettingsPanel({
     }
   };
 
-  // 客户端模式：模型与密钥由中心统一托管，本地只展示当前开通状态和连通性检查。
+  // 去掉模型名称中括号内的说明，只保留简短展示名。
+  const shortModelName = (name: string) => name.replace(/[（(][^（）()]*[）)]/g, "").trim() || name;
+
+  // 客户端模式：模型与密钥由中心统一托管，本地只保留下拉框用于切换已开通的模型。
   if (config?.provider === "central") {
     const activeChannels = (config.central?.channels ?? [])
       .filter((item) => item.status === "active" && item.channelActive);
@@ -215,60 +216,22 @@ export function ModelSettingsPanel({
     const selectedChannelId = selectedChannel?.channelId ?? "";
     return (
       <div className="s1-config-box">
-        <p className="s1-hint">
-          当前使用中心共享 AI 服务（{config.keyLabel}）。API Key 只保存在中心服务，本机不保存也不显示密钥。
-        </p>
         {activeChannels.length > 0 ? (
-          <label>当前使用的模型
-            <select
-              aria-label="模型通道"
-              value={selectedChannelId}
-              disabled={busy || readOnly}
-              onChange={(event) => void switchCentralChannel(event.target.value)}
-            >
-              {activeChannels.map((item) => (
-                <option key={item.channelId} value={item.channelId}>
-                  {item.channelName}（{item.model}）
-                </option>
-              ))}
-            </select>
-          </label>
+          <select
+            className="model-channel-select"
+            aria-label="模型通道"
+            value={selectedChannelId}
+            disabled={busy || readOnly}
+            onChange={(event) => void switchCentralChannel(event.target.value)}
+          >
+            {activeChannels.map((item) => (
+              <option key={item.channelId} value={item.channelId}>
+                {shortModelName(item.channelName)}
+              </option>
+            ))}
+          </select>
         ) : (
-          <p className="s1-hint">
-            当前默认模型：{config.model}。
-          </p>
-        )}
-        {selectedChannel && (
-          <p className="s1-hint">
-            当前通道：{selectedChannel.channelName}（{selectedChannel.model}），
-            本月已用 ¥{(selectedChannel.monthCost || 0).toFixed(2)}
-            {selectedChannel.remainingQuota !== null
-              ? `，剩余额度 ¥${selectedChannel.remainingQuota.toFixed(2)}`
-              : "，不限额（按实际计费）"}
-            。可随时按需要切换，切换后下一次生成立即生效。
-          </p>
-        )}
-        <p className="s1-hint">
-          申请开通模型、查看月额度与本月用量，请点击右上角账号菜单 →「AI 服务」。
-        </p>
-        <p className="s1-hint">
-          月额度按北京时间每月 1 日 0 点重置；费用为按通道单价计算的预估金额。
-        </p>
-        {activeChannels.length > 0 && (
-          <div className="s1-hint">
-            已开通：{activeChannels.map((item) => item.channelName).join("、")}
-          </div>
-        )}
-        {notice && <p className="s1-hint" role="status">{notice}</p>}
-        <div className="s1-actions">
-          <button type="button" className="secondary-button" onClick={() => void check()} disabled={checking}>
-            {checking ? "检查中…" : "连通性检查"}
-          </button>
-        </div>
-        {checkResult && (
-          <p className="s1-hint">
-            {checkResult.ok ? `连接正常（${checkResult.latencyMs}ms · ${checkResult.model}）` : checkResult.message}
-          </p>
+          <p className="s1-hint">暂未开通模型</p>
         )}
         {error && <p className="s1-error" role="alert">{error}</p>}
         <CostLedgerSummary projectId={projectId} api={api} refreshKey={ledgerRefresh} readOnly={readOnly} />

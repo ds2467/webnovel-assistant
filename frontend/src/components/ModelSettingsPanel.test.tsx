@@ -52,9 +52,9 @@ const centralConfig: ModelConfigView = {
   },
 };
 
-it("test_模型设置_中心态不展示本地Key表单并提示AI服务入口", () => {
+it("test_模型设置_中心态只保留模型下拉框且不展示本地Key表单", () => {
   const api = {
-    checkModelConnection: vi.fn().mockResolvedValue({ ok: true, latencyMs: 12, model: "deepseek-chat", message: "" }),
+    checkModelConnection: vi.fn(),
   } as unknown as WorkbenchApi;
   render(
     <ModelSettingsPanel
@@ -65,13 +65,15 @@ it("test_模型设置_中心态不展示本地Key表单并提示AI服务入口",
     />,
   );
 
-  expect(screen.getByText(/当前使用中心共享 AI 服务/)).toBeInTheDocument();
-  expect(screen.getByText(/API Key 只保存在中心服务/)).toBeInTheDocument();
-  expect(screen.getByText(/月额度按北京时间每月 1 日 0 点重置/)).toBeInTheDocument();
-  expect(screen.getByText(/已开通：DeepSeek 共享通道/)).toBeInTheDocument();
+  const select = screen.getByLabelText("模型通道");
+  expect(select).toBeInTheDocument();
+  expect(screen.queryByText(/当前使用中心共享 AI 服务/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/API Key 只保存在中心服务/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/月额度按北京时间每月 1 日 0 点重置/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/已开通：/)).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /保存/ })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "连通性检查" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "连通性检查" })).not.toBeInTheDocument();
   expect(screen.getByTestId("ledger")).toBeInTheDocument();
 });
 
@@ -79,7 +81,7 @@ it("test_模型设置_中心态可在写作页直接切换模型通道", async (
   const secondChannel = {
     ...centralConfig.central!.channels[0],
     channelId: "c2",
-    channelName: "GLM-5.3-Flash",
+    channelName: "GLM-5.3-Flash（glm-5-3-flash-260828）",
     model: "glm-5-3-flash-260828",
     monthlyQuota: 50,
     remainingQuota: 49,
@@ -117,9 +119,9 @@ it("test_模型设置_中心态可在写作页直接切换模型通道", async (
 
   const select = screen.getByLabelText("模型通道") as HTMLSelectElement;
   expect(select.value).toBe("c1");
+  expect(screen.getByRole("option", { name: "GLM-5.3-Flash" })).toBeInTheDocument();
   await user.selectOptions(select, "c2");
 
   await waitFor(() => expect(api.setAiServiceChannel).toHaveBeenCalledWith("c2"));
   await waitFor(() => expect(onConfigChange).toHaveBeenCalledWith(nextConfig));
-  expect(screen.getByRole("status")).toHaveTextContent(/已切换当前使用的模型：GLM-5.3-Flash/);
 });
