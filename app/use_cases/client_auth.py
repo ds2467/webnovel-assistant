@@ -31,6 +31,10 @@ REMOTE_CHECK_MAX_COOLDOWN_SECONDS = 300.0
 # service stays unreachable longer than this since the last confirmed login,
 # the local session is invalidated and the user must sign in again.
 OFFLINE_GRACE_SECONDS = 24 * 3600
+# ``lastOnlineAt`` only needs minute-level accuracy for the 24h offline grace;
+# rewriting the private session file on every API request made module switches
+# rewrite the file (and spawn icacls) dozens of times per click.
+ONLINE_STAMP_INTERVAL_SECONDS = 60.0
 
 
 def _utc_now() -> datetime:
@@ -299,15 +303,24 @@ class ClientSessionService:
             self.invalidate(local_token)
             return None
         key = _hash_token(local_token or "")
-        now_iso = _iso(_utc_now())
+        now = _utc_now()
         with self._lock:
             sessions = self._load()
             current = sessions.get(key)
             if isinstance(current, dict):
-                changed = current.get("lastOnlineAt") != now_iso
-                current["lastOnlineAt"] = now_iso
+                changed = False
                 if remote != record.get("user"):
                     current["user"] = remote
+                    changed = True
+                try:
+                    last_online = _parse(str(current.get("lastOnlineAt") or ""))
+                except (TypeError, ValueError):
+                    last_online = None
+                if (
+                    last_online is None
+                    or (now - last_online).total_seconds() >= ONLINE_STAMP_INTERVAL_SECONDS
+                ):
+                    current["lastOnlineAt"] = _iso(now)
                     changed = True
                 if changed:
                     sessions[key] = current

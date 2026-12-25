@@ -120,6 +120,20 @@ def _fsync_directory(directory: Path) -> None:
             raise
 
 
+def _hidden_console_flags() -> int:
+    """Windows flag that keeps console child processes from flashing a black window.
+
+    The packaged desktop app runs without a console; spawning ``icacls`` without
+    this flag makes Windows allocate a fresh console window for the child, which
+    briefly appears and disappears on every private-file write (e.g. every
+    session refresh triggered by switching modules).
+    """
+
+    if os.name != "nt":
+        return 0
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
 def harden_private_file(path: Path) -> None:
     """Best-effort restrict a secret-bearing file to the current OS user."""
 
@@ -135,6 +149,7 @@ def harden_private_file(path: Path) -> None:
                     f"{os.environ.get('USERNAME', '*SID')}:(F)",
                 ],
                 check=False, capture_output=True, timeout=10,
+                creationflags=_hidden_console_flags(),
             )
         except (OSError, subprocess.SubprocessError):
             pass
