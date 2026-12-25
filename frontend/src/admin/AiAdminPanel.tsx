@@ -73,6 +73,7 @@ export function AiAdminPanel({
   const [priceIn, setPriceIn] = useState("");
   const [priceOut, setPriceOut] = useState("");
   const [active, setActive] = useState(true);
+  const [disableThinking, setDisableThinking] = useState(false);
   const [testingId, setTestingId] = useState("");
   const [testResults, setTestResults] = useState<Record<string, ModelChannelTestResult>>({});
 
@@ -157,6 +158,7 @@ export function AiAdminPanel({
     setPriceIn("");
     setPriceOut("");
     setActive(true);
+    setDisableThinking(false);
     setLocalError("");
     setFormOpen(true);
   }
@@ -171,6 +173,7 @@ export function AiAdminPanel({
     setPriceIn(channel.priceIn === null ? "" : String(channel.priceIn));
     setPriceOut(channel.priceOut === null ? "" : String(channel.priceOut));
     setActive(channel.active);
+    setDisableThinking(Boolean(channel.disableThinking));
     setLocalError("");
     setFormOpen(true);
   }
@@ -205,6 +208,7 @@ export function AiAdminPanel({
       active,
       priceIn: priceInValue,
       priceOut: priceOutValue,
+      disableThinking,
     };
     const ok = await runAction(
       () => (editId
@@ -431,6 +435,11 @@ export function AiAdminPanel({
               <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
               启用通道
             </label>
+            <label className="admin-check">
+              <input type="checkbox" checked={disableThinking}
+                onChange={(e) => setDisableThinking(e.target.checked)} />
+              关闭深度思考（仅支持 thinking 开关的模型，如方舟 DeepSeek / GLM / 豆包 Seed）
+            </label>
             <div className="admin-form-span admin-actions-row">
               <button type="submit" className="admin-btn admin-btn-primary" disabled={busy}>
                 {editId ? "保存通道" : "创建通道"}
@@ -466,6 +475,9 @@ export function AiAdminPanel({
                     <td>
                       <div>{channel.provider}</div>
                       <div className="admin-muted">{channel.model}</div>
+                      {channel.disableThinking && (
+                        <div className="admin-muted admin-small">已关闭深度思考</div>
+                      )}
                     </td>
                     <td className="admin-small">{channel.baseUrl}</td>
                     <td>{channel.keyConfigured ? channel.keyHint : "未配置"}</td>

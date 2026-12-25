@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS model_channels (
   active INTEGER NOT NULL DEFAULT 1,
   price_in REAL,
   price_out REAL,
+  disable_thinking INTEGER NOT NULL DEFAULT 0,
   updated_by TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
@@ -171,10 +172,23 @@ class CentralDB:
             connection = self._connect()
             try:
                 connection.executescript(SCHEMA)
-                connection.execute("PRAGMA user_version = 3")
+                self._migrate(connection)
+                connection.execute("PRAGMA user_version = 4")
             finally:
                 connection.close()
             harden_private_file(self.path)
+
+    def _migrate(self, connection: sqlite3.Connection) -> None:
+        """Add columns introduced after a database was first created."""
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(model_channels)")
+        }
+        if "disable_thinking" not in columns:
+            connection.execute(
+                "ALTER TABLE model_channels "
+                "ADD COLUMN disable_thinking INTEGER NOT NULL DEFAULT 0"
+            )
 
     @contextmanager
     def read(self):

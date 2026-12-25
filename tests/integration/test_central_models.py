@@ -491,3 +491,85 @@ def test_same_user_concurrent_calls_are_serialized_by_quota(tmp_path: Path) -> N
         assert report["summary"]["calls"] == 1
         assert report["summary"]["cost"] == 1.0
         assert report["summary"]["cost"] <= 1.0
+
+
+def test_disable_thinking_flag_is_stored_and_sent_upstream(tmp_path: Path) -> None:
+    _app, client, transport = _build(tmp_path)
+    with client:
+        admin = _setup(client)
+        writer_user = _create_user(client, admin)
+        writer = _login(client)
+        channel = _create_channel(client, admin, disableThinking=True)
+        assert channel["disableThinking"] is True
+        listing = client.get("/api/central/admin/models", headers=_bearer(admin)).json()["data"]
+        assert listing[0]["disableThinking"] is True
+
+        # 测试连接与正式调用都会携带关闭思考的开关
+        test = client.post(
+            f"/api/central/admin/models/{channel['id']}/test",
+            headers=_admin_headers(admin),
+        )
+        assert test.status_code == 200 and test.json()["data"]["ok"] is True
+        assert transport.calls[-1]["body"]["thinking"] == {"type": "disabled"}
+
+        client.post(
+            "/api/central/models/requests",
+            headers=_admin_headers(writer),
+            json={"channelId": channel["id"]},
+        )
+        client.post(
+            f"/api/central/admin/model-requests/{writer_user['id']}/{channel['id']}/approve",
+            headers=_admin_headers(admin),
+            json={"monthlyQuota": 100.0},
+        )
+        paid = client.post(
+            "/api/central/ai/generate",
+            headers=_admin_headers(writer),
+            json={"messages": [{"role": "user", "content": "写一段"}]},
+        )
+        assert paid.status_code == 200, paid.text
+        assert transport.calls[-1]["body"]["thinking"] == {"type": "disabled"}
+
+        # 关闭开关后不再发送 thinking 字段
+        patched = client.patch(
+            f"/api/central/admin/models/{channel['id']}",
+            headers=_admin_headers(admin),
+            json={"disableThinking": False},
+        )
+        assert patched.status_code == 200, patched.text
+        assert patched.json()["data"]["disableThinking"] is False
+        again = client.post(
+            "/api/central/ai/generate",
+            headers=_admin_headers(writer),
+            json={"messages": [{"role": "user", "content": "再写一段"}]},
+        )
+        assert again.status_code == 200, again.text
+        assert "thinking" not in transport.calls[-1]["body"]
+
+        # 默认新建的通道不关闭思考
+        other = _create_channel(client, admin, name="默认通道")
+        assert other["disableThinking"] is False
+
+
+def test_legacy_central_db_gains_disable_thinking_column(tmp_path: Path) -> None:
+    import sqlite3
+
+    from app.storage.central_db import CentralDB
+
+    path = tmp_path / "legacy.db"
+    con = sqlite3.connect(str(path))
+    con.execute("CREATE TABLE model_channels (id TEXT PRIMARY KEY, name TEXT NOT NULL)")
+    con.execute("INSERT INTO model_channels (id, name) VALUES ('mc-1', '旧通道')")
+    con.commit()
+    con.close()
+
+    db = CentralDB(path)
+    with db.read() as conn:
+        columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(model_channels)")
+        }
+        row = conn.execute(
+            "SELECT disable_thinking FROM model_channels WHERE id = 'mc-1'"
+        ).fetchone()
+    assert "disable_thinking" in columns
+    assert row["disable_thinking"] == 0

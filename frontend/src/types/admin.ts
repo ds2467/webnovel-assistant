@@ -130,6 +130,7 @@ export interface ModelChannelView {
   active: boolean;
   priceIn: number | null;
   priceOut: number | null;
+  disableThinking: boolean;
   updatedBy: string;
   updatedAt: string;
 }
@@ -143,6 +144,7 @@ export interface ModelChannelCreatePayload {
   active?: boolean;
   priceIn?: number | null;
   priceOut?: number | null;
+  disableThinking?: boolean;
 }
 
 export interface ModelChannelUpdatePayload {
@@ -154,6 +156,7 @@ export interface ModelChannelUpdatePayload {
   active?: boolean;
   priceIn?: number | null;
   priceOut?: number | null;
+  disableThinking?: boolean;
 }
 
 export interface ModelChannelTestResult {
