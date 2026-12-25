@@ -4,29 +4,30 @@ import { expect, it, vi } from "vitest";
 import type { RailTab } from "../useAssistantRail";
 import { AssistantActionBar } from "./AssistantActionBar";
 
-const tabs: readonly RailTab[] = ["materials", "continue", "review", "outline", "deflavor", "draft"];
+const tabs: readonly RailTab[] = ["materials", "continue", "review", "deflavor", "draft"];
 
-it("test_顶部动作条_六枚药丸按固定顺序渲染且只有当前工作面选中", () => {
+it("test_顶部动作条_五枚药丸按固定顺序渲染且只有当前工作面选中", () => {
   render(<AssistantActionBar tabs={tabs} active="review" open onSelect={() => {}} />);
   const bar = screen.getByRole("tablist", { name: "AI 动作" });
   expect(within(bar).getAllByRole("tab").map((el) => el.textContent))
-    .toEqual(["查", "续写", "审查", "细纲", "去味", "AI 助手"]);
+    .toEqual(["查", "续写", "审查", "去味", "AI 助手"]);
   expect(within(bar).getByRole("tab", { name: "审查" })).toHaveAttribute("aria-selected", "true");
   expect(within(bar).getByRole("tab", { name: "审查" })).toHaveAttribute("aria-controls", "assistant-rail-panel");
-  for (const label of ["查", "续写", "细纲", "去味", "AI 助手"]) {
+  for (const label of ["查", "续写", "去味", "AI 助手"]) {
     expect(within(bar).getByRole("tab", { name: label })).toHaveAttribute("aria-selected", "false");
   }
+  expect(within(bar).queryByRole("tab", { name: "细纲" })).not.toBeInTheDocument();
 });
 
 it("test_顶部动作条_点击药丸请求切换对应工作面", async () => {
   const onSelect = vi.fn();
   render(<AssistantActionBar tabs={tabs} active="materials" open onSelect={onSelect} />);
-  for (const [label, tab] of [["续写", "continue"], ["审查", "review"], ["细纲", "outline"],
+  for (const [label, tab] of [["续写", "continue"], ["审查", "review"],
     ["去味", "deflavor"], ["AI 助手", "draft"], ["查", "materials"]] as const) {
     await userEvent.click(screen.getByRole("tab", { name: label }));
     expect(onSelect).toHaveBeenLastCalledWith(tab);
   }
-  expect(onSelect).toHaveBeenCalledTimes(6);
+  expect(onSelect).toHaveBeenCalledTimes(5);
 });
 
 it("test_右栏收起_药丸保留但都不显示选中态", async () => {

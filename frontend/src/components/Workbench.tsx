@@ -29,6 +29,7 @@ import { Icon } from "./Icon";
 import { OutlinePanel } from "./OutlinePanel";
 import { S1ToolsPanel } from "./S1ToolsPanel";
 import { SelectionRewriteDialog, type SelectionTarget } from "./SelectionRewriteDialog";
+import { ShortcutHelp } from "./ShortcutHelp";
 import { StatusSidebar } from "./StatusSidebar";
 import { SubmissionDialog } from "./SubmissionDialog";
 import { WorkbenchMoreMenu } from "./WorkbenchMoreMenu";
@@ -121,7 +122,6 @@ export function Workbench({
       ...(RELEASE_SCOPE.tools.materials ? ["materials" as const] : []),
       ...(RELEASE_SCOPE.tools.continue ? ["continue" as const] : []),
       ...(RELEASE_SCOPE.tools.review ? ["review" as const] : []),
-      ...(RELEASE_SCOPE.tools.outline ? ["outline" as const] : []),
       ...(RELEASE_SCOPE.tools.deflavor ? ["deflavor" as const] : []),
       ...(RELEASE_SCOPE.tools.draft ? ["draft" as const] : []),
     ]),
@@ -529,8 +529,6 @@ export function Workbench({
         <span className="text-sm font-semibold tracking-[0.16em]">拾墨</span><span className="header-divider" />
         <span className="max-w-64 truncate text-xs text-muted">{project.name}</span></div>
       <div className="header-acts">
-        {RELEASE_SCOPE.outline && <button type="button" className="header-act"
-          onClick={() => setOutlineOpen(true)}>章卡</button>}
         <button type="button" className="header-act" onClick={() => setStatsOpen(true)}>写作统计</button>
         <button type="button" className="header-act" disabled={!selected}
           onClick={() => openCompliance("check")}>合规排版</button>
@@ -775,6 +773,7 @@ export function Workbench({
           0, editor.body.length, editor.body, formatted, "一键排版前",
         )} />
     )}
+    {!focusMode && <ShortcutHelp />}
     <CommandPalette open={paletteOpen} commands={paletteCommands}
       onClose={() => setPaletteOpen(false)} />
   </div>;

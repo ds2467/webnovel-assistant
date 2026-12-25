@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { changeAccountPassword, getAdminTicket } from "../api/auth";
 import type { WorkbenchApi } from "../api/client";
 import { ApiError } from "../api/core";
@@ -174,7 +174,24 @@ export function AccountMenu({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [adminError, setAdminError] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
   const adminUrl = centralUrl ? `${centralUrl.replace(/\/+$/, "")}/admin` : "";
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   const openAdminConsole = async () => {
     setOpen(false);
@@ -200,7 +217,7 @@ export function AccountMenu({
   };
 
   return (
-    <div className="account-menu">
+    <div className="account-menu" ref={rootRef}>
       <button
         type="button"
         className="account-chip"

@@ -56,7 +56,7 @@ interface Harness {
 function renderRail(h: Harness = {}) {
   const tabs: readonly RailTab[] = h.withDraft === false
     ? ["materials"]
-    : ["materials", "continue", "review", "outline", "deflavor", "draft"];
+    : ["materials", "continue", "review", "deflavor", "draft"];
   const railTab = h.railTab ?? "materials";
   return render(<StatusSidebar
     status="clean" message=""
@@ -119,11 +119,10 @@ it("test_审查页签_挂载 AI 审查工作面", async () => {
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
-it("test_细纲页签_挂载细纲工作面且不弹窗", async () => {
-  renderRail({ railTab: "outline" });
-  expect(screen.getByRole("heading", { name: /细纲 · 雨夜/ })).toBeInTheDocument();
-  expect(await screen.findByLabelText("确认发送细纲上下文")).toBeInTheDocument();
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+it("test_快捷键说明_不再固定在右栏底部", () => {
+  renderRail({ railTab: "materials" });
+  expect(screen.queryByText("失焦保存 · 30 秒空闲自动保存")).not.toBeInTheDocument();
+  expect(screen.queryByText("立即保存")).not.toBeInTheDocument();
 });
 
 it("test_去味页签_挂载去味工作面且不弹窗", async () => {

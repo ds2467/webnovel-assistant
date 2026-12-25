@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
-import type { Project } from "../types";
+import type { MemoItem, Project } from "../types";
 import { ModalWindow } from "./ModalWindow";
 
 interface MemoPanelProps {
@@ -12,15 +12,36 @@ interface MemoPanelProps {
   onSaved?: (content: string) => void;
 }
 
-/** 作者备忘录：独立本地文件，保存后随 AI 上下文一起发送。 */
+const FALLBACK_MEMO: MemoItem = {
+  id: "memo-default",
+  title: "默认备忘录",
+  content: "",
+  updatedAt: "",
+};
+
+/** 作者备忘录：支持多份备忘录，用下拉框切换；保存后随 AI 上下文一起发送。 */
 export function MemoPanel({ open, onClose, project, api, readOnly = false, onSaved }: MemoPanelProps) {
+  const [items, setItems] = useState<MemoItem[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  const [savedTitle, setSavedTitle] = useState("");
   const [savedContent, setSavedContent] = useState("");
   const [sourceHash, setSourceHash] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const pickItem = (item: MemoItem | null) => {
+    setSelectedId(item?.id ?? "");
+    setTitle(item?.title ?? "");
+    setContent(item?.content ?? "");
+    setSavedTitle(item?.title ?? "");
+    setSavedContent(item?.content ?? "");
+    setConfirmDelete(false);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -28,12 +49,19 @@ export function MemoPanel({ open, onClose, project, api, readOnly = false, onSav
     setLoading(true);
     setError("");
     setNotice("");
-    api.getMemo(project.projectId)
+    setConfirmDelete(false);
+    const load = typeof api.getMemos === "function"
+      ? api.getMemos(project.projectId)
+      : api.getMemo(project.projectId).then((doc) => ({
+        items: [{ ...FALLBACK_MEMO, content: doc.content }],
+        sourceHash: doc.sourceHash,
+      }));
+    load
       .then((doc) => {
         if (cancelled) return;
-        setContent(doc.content);
-        setSavedContent(doc.content);
+        setItems(doc.items);
         setSourceHash(doc.sourceHash);
+        pickItem(doc.items[0] ?? null);
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof ApiError ? err.message : "备忘录读取失败。");
@@ -44,18 +72,37 @@ export function MemoPanel({ open, onClose, project, api, readOnly = false, onSav
     return () => { cancelled = true; };
   }, [open, api, project.projectId]);
 
+  const dirty = title !== savedTitle || content !== savedContent;
+
+  const switchMemo = (memoId: string) => {
+    if (memoId === selectedId) return;
+    if (dirty) {
+      setError("当前备忘录有未保存的修改，请先保存后再切换。");
+      return;
+    }
+    const target = items.find((item) => item.id === memoId) ?? null;
+    setError("");
+    setNotice("");
+    pickItem(target);
+  };
+
   const save = async () => {
-    if (readOnly || busy) return;
+    if (readOnly || busy || !selectedId) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const doc = await api.updateMemo(project.projectId, content, sourceHash || null);
-      setContent(doc.content);
-      setSavedContent(doc.content);
+      const doc = await api.updateMemoItem(project.projectId, selectedId, {
+        title,
+        content,
+        sourceHash: sourceHash || null,
+      });
+      setItems(doc.items);
       setSourceHash(doc.sourceHash);
+      const saved = doc.items.find((item) => item.id === selectedId);
+      pickItem(saved ?? doc.items[0] ?? null);
       setNotice("备忘录已保存，后续 AI 生成会自动参考这里的内容。");
-      onSaved?.(doc.content);
+      onSaved?.(saved?.content ?? "");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "备忘录保存失败。");
     } finally {
@@ -63,13 +110,102 @@ export function MemoPanel({ open, onClose, project, api, readOnly = false, onSav
     }
   };
 
+  const createMemo = async () => {
+    if (readOnly || busy) return;
+    if (dirty) {
+      setError("当前备忘录有未保存的修改，请先保存后再新建。");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const doc = await api.createMemo(project.projectId, {
+        title: `备忘录 ${items.length + 1}`,
+        content: "",
+        sourceHash: sourceHash || null,
+      });
+      setItems(doc.items);
+      setSourceHash(doc.sourceHash);
+      pickItem(doc.items[doc.items.length - 1] ?? null);
+      setNotice("已新建备忘录，填写标题和内容后记得保存。");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "新建备忘录失败。");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeMemo = async () => {
+    if (readOnly || busy || !selectedId) return;
+    if (items.length <= 1) {
+      setError("至少保留一个备忘录。");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const doc = await api.deleteMemo(project.projectId, selectedId, sourceHash || null);
+      setItems(doc.items);
+      setSourceHash(doc.sourceHash);
+      pickItem(doc.items[0] ?? null);
+      setNotice("备忘录已删除。");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "删除备忘录失败。");
+      setConfirmDelete(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!open) return null;
-  const dirty = content !== savedContent;
 
   return (
     <ModalWindow label="备忘录" title="备忘录" panelClassName="bible-panel memo-panel" onClose={onClose}>
-      <p className="modal-subtitle">记录写作时的临时提醒、伏笔和注意事项；保存为本地文件，只在你确认发送 AI 上下文时随请求发送。</p>
+      <p className="modal-subtitle">支持保存多份备忘录，用下拉框切换；保存为本地文件，只在你确认发送 AI 上下文时随请求发送。</p>
       {readOnly && <p className="bible-readonly">项目处于只读保护状态，备忘录暂不可修改。</p>}
+      <div className="memo-toolbar">
+        <label className="memo-select-label">当前备忘录
+          <select
+            aria-label="选择备忘录"
+            value={selectedId}
+            disabled={loading || busy}
+            onChange={(event) => switchMemo(event.target.value)}
+          >
+            {items.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.title || "未命名备忘录"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="memo-toolbar-actions">
+          <button type="button" className="secondary-button" disabled={loading || busy || readOnly}
+            onClick={() => void createMemo()}>新建备忘录</button>
+          {confirmDelete ? (
+            <>
+              <button type="button" className="danger-button" disabled={busy || readOnly}
+                onClick={() => void removeMemo()}>确认删除</button>
+              <button type="button" className="link-button" onClick={() => setConfirmDelete(false)}>取消</button>
+            </>
+          ) : (
+            <button type="button" className="link-button" disabled={loading || busy || readOnly || items.length <= 1}
+              title={items.length <= 1 ? "至少保留一个备忘录" : "删除当前备忘录"}
+              onClick={() => setConfirmDelete(true)}>删除备忘录</button>
+          )}
+        </div>
+      </div>
+      <label className="card-field"><span>备忘录标题</span>
+        <input
+          aria-label="备忘录标题"
+          value={title}
+          maxLength={100}
+          placeholder="例如：伏笔提醒"
+          disabled={loading || readOnly}
+          onChange={(event) => { setTitle(event.target.value); setNotice(""); }}
+        />
+      </label>
       <textarea
         aria-label="备忘录内容"
         className="memo-textarea"

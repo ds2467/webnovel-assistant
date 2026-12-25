@@ -166,6 +166,30 @@ def register_settings_routes(app: FastAPI) -> None:
         result = request.app.state.memo_service.update(context, payload)
         return success(result)
 
+    @app.get("/api/v1/projects/{project_id}/memos")
+    def list_memos(project_id: str, request: Request):
+        require_startup_token(request)
+        context = project_context(request, project_id)
+        return success(request.app.state.memo_service.list_items(context))
+
+    @app.post("/api/v1/projects/{project_id}/memos", status_code=201)
+    def create_memo(project_id: str, payload: MemoCreateRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.memo_service.create(context, payload))
+
+    @app.put("/api/v1/projects/{project_id}/memos/{memo_id}")
+    def update_memo_item(project_id: str, memo_id: str, payload: MemoItemUpdateRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.memo_service.update_item(context, memo_id, payload))
+
+    @app.delete("/api/v1/projects/{project_id}/memos/{memo_id}")
+    def delete_memo_item(project_id: str, memo_id: str, payload: MemoDeleteRequest, request: Request):
+        require_write(request)
+        context = project_context(request, project_id, write=True)
+        return success(request.app.state.memo_service.delete_item(context, memo_id, payload))
+
     @app.get("/api/v1/projects/{project_id}/emergence")
     def get_emergence(project_id: str, request: Request):
         require_startup_token(request)

@@ -123,6 +123,37 @@ class MemoUpdateRequest(ContractModel):
     source_hash: str | None = None
 
 
+class MemoItem(ContractModel):
+    """One named memo inside the project memo list."""
+
+    id: str
+    title: str = ""
+    content: str = ""
+    updated_at: str = ""
+
+
+class MemoListDocument(ContractModel):
+    items: list[MemoItem] = Field(default_factory=list)
+    source_hash: str = ""
+
+
+class MemoCreateRequest(ContractModel):
+    title: str = Field(default="", max_length=100)
+    content: str = Field(default="", max_length=50000)
+    source_hash: str | None = None
+
+
+class MemoItemUpdateRequest(ContractModel):
+    title: str | None = Field(default=None, max_length=100)
+    content: str = Field(default="", max_length=50000)
+    source_hash: str | None = None
+
+
+class MemoDeleteRequest(ContractModel):
+    confirmation: str = Field(min_length=1)
+    source_hash: str | None = None
+
+
 # --------------------------------------------------------------------------- #
 # World emergence: character goals/plans/secrets, public ledger and previews
 # --------------------------------------------------------------------------- #
@@ -875,6 +906,11 @@ __all__ = [
     "SettingEntryDeleteRequest",
     "MemoDocument",
     "MemoUpdateRequest",
+    "MemoItem",
+    "MemoListDocument",
+    "MemoCreateRequest",
+    "MemoItemUpdateRequest",
+    "MemoDeleteRequest",
     "EmergenceLedgerKind",
     "EmergenceLedgerStatus",
     "EmergenceDeltaOp",

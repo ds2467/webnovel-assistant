@@ -29,19 +29,18 @@ it("test_宿主划分_右栏与弹窗互补且互不重叠", () => {
   expect(TOOL_TABS.every(([, , , host]) => host === "rail" || host === "dialog")).toBe(true);
 });
 
-it("test_助手槽六页签_查续写审查细纲去味与AI助手并存于右栏", () => {
-  // 规划硬约束：右栏 = AI 主场。「查」「续写」「审查」「细纲」「去味」「AI 助手」六页签并存，
-  // 草稿与 AI 动作不进「数据与回看」弹窗，兑现“打字不弹窗、AI 建议一律进右栏”。
-  expect(RAIL_TOOLS).toEqual(["materials", "continue", "review", "outline", "deflavor", "draft"]);
+it("test_助手槽五页签_查续写审查去味与AI助手并存于右栏", () => {
+  // 右栏 = AI 主场；续写/审查/去味/AI 助手与「查」并存。
+  // 细纲已合并进左侧栏「大纲与章卡」弹窗，不再占用右栏页签。
+  expect(RAIL_TOOLS).toEqual(["materials", "continue", "review", "deflavor", "draft"]);
   expect(DIALOG_TOOLS).not.toContain("draft");
   expect(DIALOG_TOOLS).not.toContain("continue");
   expect(DIALOG_TOOLS).not.toContain("review");
-  expect(DIALOG_TOOLS).not.toContain("outline");
   expect(DIALOG_TOOLS).not.toContain("deflavor");
+  expect(ENABLED_TOOLS).not.toContain("outline");
   expect(toolLabel("materials")).toBe("查");
   expect(toolLabel("continue")).toBe("续写");
   expect(toolLabel("review")).toBe("审查");
-  expect(toolLabel("outline")).toBe("细纲");
   expect(toolLabel("deflavor")).toBe("去味");
   expect(toolLabel("draft")).toBe("AI 助手");
 });

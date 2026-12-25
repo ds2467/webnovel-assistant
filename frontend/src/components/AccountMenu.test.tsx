@@ -30,6 +30,21 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+it("test_账号菜单_点击页面其他位置或按Esc自动收起", async () => {
+  render(<AccountMenu bootstrap={bootstrap} user={user} onUpdated={() => {}} onLogout={() => {}} />);
+  const chip = screen.getByRole("button", { name: /石三/ });
+  await userEvent.click(chip);
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+
+  await userEvent.click(document.body);
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+  await userEvent.click(chip);
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+});
+
 it("test_账号菜单_展示账号标识并可退出登录", async () => {
   const onLogout = vi.fn();
   render(<AccountMenu bootstrap={bootstrap} user={user} onUpdated={() => {}} onLogout={onLogout} />);

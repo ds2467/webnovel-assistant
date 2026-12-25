@@ -325,6 +325,18 @@ export interface MemoDocument {
   sourceHash: string;
 }
 
+export interface MemoItem {
+  id: string;
+  title: string;
+  content: string;
+  updatedAt: string;
+}
+
+export interface MemoListDocument {
+  items: MemoItem[];
+  sourceHash: string;
+}
+
 export interface DerivativeInfo {
   path: string;
   kind: string;

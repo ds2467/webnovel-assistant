@@ -97,6 +97,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .memo-textarea { @apply mt-3 h-64 w-full resize-none rounded-lg border border-line bg-white/60 p-3 text-xs leading-6 text-ink outline-none transition focus:border-accent; }
   .memo-actions { @apply mt-3 flex items-center justify-between gap-3; }
   .memo-hint { @apply text-[12px] text-muted; }
+  .memo-toolbar { @apply mt-3 flex flex-wrap items-end justify-between gap-2; }
+  .memo-select-label { @apply flex min-w-0 flex-1 flex-col gap-1 text-[12px] text-muted; }
+  .memo-select-label select { @apply w-full rounded border border-line bg-white/70 px-2 py-1.5 text-sm text-ink outline-none focus:border-accent; }
+  .memo-toolbar-actions { @apply flex items-center gap-2; }
   .bible-readonly, .bible-notice { @apply mt-2 text-[13px] leading-5 text-muted; }
   .bible-notice { @apply text-[#4f7a58]; }
   .workbench-rail { @apply flex h-full w-[56px] shrink-0 flex-col items-center gap-1 overflow-y-auto pb-4 pt-4; }
@@ -264,6 +268,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .shortcut-note p:first-child { @apply mb-1 flex items-center gap-1; }
   .shortcut-note kbd { @apply rounded border border-line bg-paper px-1 py-0.5 font-sans text-[12px]; }
   .shortcut-note p span:last-child { @apply ml-2; }
+  .shortcut-help { @apply fixed bottom-3 left-3 z-40 text-xs text-muted; }
+  .shortcut-help-toggle { @apply inline-flex items-center gap-1 rounded-full border border-line/70 bg-white/70 px-2 py-1 text-[11px] leading-none text-muted opacity-70 shadow-sm backdrop-blur transition hover:opacity-100; }
+  .shortcut-help-toggle kbd { @apply rounded border border-line bg-paper px-1 py-0.5 font-sans text-[11px]; }
+  .shortcut-help .shortcut-help-popover { @apply absolute bottom-full left-0 mb-2 w-56 rounded-lg border border-line bg-paper p-3 text-left text-[13px] leading-5 text-muted shadow-lg; }
 
   .opening-shell { @apply grid min-h-screen grid-cols-[1.1fr_1fr] bg-paper; }
   .opening-intro { @apply relative flex flex-col justify-center overflow-hidden bg-ink px-[10%] py-16 text-paper; background-image: radial-gradient(circle at 85% 15%, rgba(162,77,56,.3), transparent 35%), linear-gradient(145deg, transparent 60%, rgba(255,255,255,.025)); }

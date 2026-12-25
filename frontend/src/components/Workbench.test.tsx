@@ -66,6 +66,28 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
     getMemo: vi.fn().mockResolvedValue({ content: "", sourceHash: "" }),
     updateMemo: vi.fn().mockImplementation((_projectId: string, content: string) =>
       Promise.resolve({ content, sourceHash: "memo-hash" })),
+    getMemos: vi.fn().mockResolvedValue({
+      items: [{ id: "memo-default", title: "默认备忘录", content: "", updatedAt: "" }],
+      sourceHash: "",
+    }),
+    createMemo: vi.fn().mockImplementation((_projectId: string, payload: { title: string; content?: string }) =>
+      Promise.resolve({
+        items: [
+          { id: "memo-default", title: "默认备忘录", content: "", updatedAt: "" },
+          { id: "memo-2", title: payload.title, content: payload.content ?? "", updatedAt: "" },
+        ],
+        sourceHash: "memo-hash",
+      })),
+    updateMemoItem: vi.fn().mockImplementation((
+      _projectId: string, memoId: string, payload: { title?: string; content: string },
+    ) => Promise.resolve({
+      items: [{ id: memoId, title: payload.title ?? "默认备忘录", content: payload.content, updatedAt: "" }],
+      sourceHash: "memo-hash",
+    })),
+    deleteMemo: vi.fn().mockResolvedValue({
+      items: [{ id: "memo-default", title: "默认备忘录", content: "", updatedAt: "" }],
+      sourceHash: "memo-hash",
+    }),
     getBible: vi.fn().mockResolvedValue({
       entries: [
         { id: "s-1", type: "character", name: "沈砚", aliases: ["阿砚"], fields: {}, refs: [], body: "冷静的捕快" },
@@ -343,7 +365,7 @@ describe("Workbench", () => {
     expect(screen.getByRole("button", { name: /作品设定/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /大纲与章卡/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /查设定/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "章卡" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "章卡" })).not.toBeInTheDocument();
     await waitFor(() => expect(api.listSnapshots).toHaveBeenCalledWith("project-1", "c-1"));
 
     const menu = await openMoreMenu();
@@ -458,8 +480,9 @@ describe("Workbench", () => {
     const textarea = within(dialog).getByLabelText("备忘录内容");
     await userEvent.type(textarea, "本章别让女二暴露身份");
     await userEvent.click(within(dialog).getByRole("button", { name: "保存备忘录" }));
-    await waitFor(() => expect(api.updateMemo).toHaveBeenCalledWith(
-      "project-1", "本章别让女二暴露身份", null,
+    await waitFor(() => expect(api.updateMemoItem).toHaveBeenCalledWith(
+      "project-1", "memo-default",
+      { title: "默认备忘录", content: "本章别让女二暴露身份", sourceHash: null },
     ));
     expect(await within(dialog).findByText(/已保存/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));

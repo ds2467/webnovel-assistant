@@ -4749,10 +4749,91 @@
       },
       "module": "settings"
     },
+    "MemoCreateRequest": {
+      "fields": {
+        "content": {
+          "annotation": "str",
+          "required": false
+        },
+        "sourceHash": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "title": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "settings"
+    },
+    "MemoDeleteRequest": {
+      "fields": {
+        "confirmation": {
+          "annotation": "str",
+          "required": true
+        },
+        "sourceHash": {
+          "annotation": "str | None",
+          "required": false
+        }
+      },
+      "module": "settings"
+    },
     "MemoDocument": {
       "fields": {
         "content": {
           "annotation": "str",
+          "required": false
+        },
+        "sourceHash": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "settings"
+    },
+    "MemoItem": {
+      "fields": {
+        "content": {
+          "annotation": "str",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "title": {
+          "annotation": "str",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "settings"
+    },
+    "MemoItemUpdateRequest": {
+      "fields": {
+        "content": {
+          "annotation": "str",
+          "required": false
+        },
+        "sourceHash": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "title": {
+          "annotation": "str | None",
+          "required": false
+        }
+      },
+      "module": "settings"
+    },
+    "MemoListDocument": {
+      "fields": {
+        "items": {
+          "annotation": "list",
           "required": false
         },
         "sourceHash": {

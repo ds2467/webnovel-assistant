@@ -1,6 +1,7 @@
 import type {
   BibleDocumentResponse,
   MemoDocument,
+  MemoListDocument,
   ChapterCard,
   ColdStartApplyResult,
   ColdStartPick,
@@ -27,6 +28,48 @@ export const settingsMethods = {
   // S1: bible single-source setting domain
   getMemo(this: ApiRuntime, projectId: string): Promise<MemoDocument> {
     return this.request(`/api/v1/projects/${projectId}/memo`);
+  },
+
+  getMemos(this: ApiRuntime, projectId: string): Promise<MemoListDocument> {
+    return this.request(`/api/v1/projects/${projectId}/memos`);
+  },
+
+  createMemo(this: ApiRuntime,
+    projectId: string,
+    payload: { title: string; content?: string; sourceHash?: string | null },
+  ): Promise<MemoListDocument> {
+    return this.request(
+      `/api/v1/projects/${projectId}/memos`,
+      { method: "POST", body: JSON.stringify(payload) },
+      true,
+    );
+  },
+
+  updateMemoItem(this: ApiRuntime,
+    projectId: string,
+    memoId: string,
+    payload: { title?: string; content: string; sourceHash?: string | null },
+  ): Promise<MemoListDocument> {
+    return this.request(
+      `/api/v1/projects/${projectId}/memos/${encodeURIComponent(memoId)}`,
+      { method: "PUT", body: JSON.stringify(payload) },
+      true,
+    );
+  },
+
+  deleteMemo(this: ApiRuntime,
+    projectId: string,
+    memoId: string,
+    sourceHash: string | null,
+  ): Promise<MemoListDocument> {
+    return this.request(
+      `/api/v1/projects/${projectId}/memos/${encodeURIComponent(memoId)}`,
+      {
+        method: "DELETE",
+        body: JSON.stringify({ confirmation: "确认删除", sourceHash }),
+      },
+      true,
+    );
   },
 
   getEmergence(this: ApiRuntime, projectId: string): Promise<EmergenceView> {

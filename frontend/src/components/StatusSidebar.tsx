@@ -9,7 +9,6 @@ import { DeflavorWorkspace } from "./DeflavorWorkspace";
 import { DraftWorkspace } from "./DraftWorkspace";
 import { Icon } from "./Icon";
 import { MaterialWorkspace } from "./MaterialWorkspace";
-import { OutlineWorkspace } from "./OutlineWorkspace";
 import { ReviewWorkspace } from "./ReviewWorkspace";
 
 interface StatusSidebarProps {
@@ -101,10 +100,6 @@ export const StatusSidebar = memo(function StatusSidebar(props: StatusSidebarPro
                 <ReviewWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
                   api={props.api!} readOnly={!!props.readOnly} active={active === "review"} />
               </div>
-              <div className="rail-query" hidden={active !== "outline"}>
-                <OutlineWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
-                  api={props.api!} readOnly={!!props.readOnly} active={active === "outline"} />
-              </div>
               <div className="rail-query" hidden={active !== "deflavor"}>
                 <DeflavorWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
                   api={props.api!} readOnly={!!props.readOnly} active={active === "deflavor"} />
@@ -143,13 +138,6 @@ export const StatusSidebar = memo(function StatusSidebar(props: StatusSidebarPro
             <span className={warning ? "bg-accent" : "bg-[#6e8973]"} />
             {warning ? "自动写入保护已启用" : "恢复日志与 Markdown 存储正常"}</div>
         </section>
-        <div className="mt-auto px-5 pb-6">
-          <div className="shortcut-note"><p><kbd>Ctrl</kbd><span>+</span><kbd>S</kbd><span>立即保存</span></p>
-            <p><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span>命令面板</span></p>
-            <p><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>F</kbd><span>专注写作</span></p>
-            <p><kbd>Alt</kbd><span>+</span><kbd>↑</kbd><span>/</span><kbd>↓</kbd><span>切换章节</span></p>
-            <p>失焦保存 · 30 秒空闲自动保存</p></div>
-        </div>
       </div>
     </aside>
   );
