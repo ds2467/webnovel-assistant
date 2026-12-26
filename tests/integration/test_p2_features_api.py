@@ -292,7 +292,8 @@ def test_builtin_prompts_seed_and_restore_without_overwriting_edits(
     client: TestClient, auth_headers
 ):
     initial = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
-    assert len(initial) == 8 and all(item["builtin"] for item in initial)
+    expected_count = len(initial)
+    assert expected_count == 19 and all(item["builtin"] for item in initial)
     first, second = initial[0], initial[1]
 
     edited = client.put(
@@ -305,13 +306,13 @@ def test_builtin_prompts_seed_and_restore_without_overwriting_edits(
         headers=auth_headers, json={"confirmation": "确认删除"},
     )
     assert deleted.status_code == 204, deleted.text
-    assert len(client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]) == 7
+    assert len(client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]) == expected_count - 1
 
     restored = client.post("/api/v1/library/prompts/builtin", headers=auth_headers)
     assert restored.status_code == 200, restored.text
     items = restored.json()["data"]
     by_id = {item["id"]: item for item in items}
-    assert len(items) == 8 and second["id"] in by_id
+    assert len(items) == expected_count and second["id"] in by_id
     assert by_id[first["id"]]["title"] == "我改过的标题"  # user edits are preserved
 
     # Once prompts.json exists, even an empty user list is not reseeded automatically.

@@ -4,12 +4,16 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.domain.prompt_templates import builtin_prompt_cards
+
+BUILTIN_PROMPT_COUNT = len(builtin_prompt_cards())
+
 
 def test_prompt_lifecycle_persists_to_app_data(client: TestClient, auth_headers, tmp_path: Path):
     empty = client.get("/api/v1/library/prompts", headers=auth_headers)
     assert empty.status_code == 200, empty.text
     seeded = empty.json()["data"]
-    assert len(seeded) == 8 and all(item["builtin"] for item in seeded)
+    assert len(seeded) == BUILTIN_PROMPT_COUNT and all(item["builtin"] for item in seeded)
 
     created = client.post(
         "/api/v1/library/prompts",
@@ -51,7 +55,7 @@ def test_prompt_lifecycle_persists_to_app_data(client: TestClient, auth_headers,
     )
     assert deleted.status_code == 204, deleted.text
     remaining = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
-    assert len(remaining) == 8 and all(item["builtin"] for item in remaining)
+    assert len(remaining) == BUILTIN_PROMPT_COUNT and all(item["builtin"] for item in remaining)
 
     missing = client.put(
         "/api/v1/library/prompts/prompt-00000000000000000000000000000000",

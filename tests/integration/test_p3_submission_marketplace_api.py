@@ -87,7 +87,10 @@ def test_marketplace_builtin_install_uninstall_and_custom_package_flow(
     assert initial.status_code == 200, initial.text
     view = initial.json()["data"]
     ids = {pack["id"] for pack in view["packs"]}
-    assert {"suspense-starter", "romance-beats", "submission-kit"} <= ids
+    assert {
+        "suspense-starter", "romance-beats", "submission-kit",
+        "male-lead-pitfalls", "pacing-opening", "core-loop-curve", "male-lead-romance",
+    } <= ids
     assert all(pack["builtin"] for pack in view["packs"])
     assert view["installedCount"] == 0
 
@@ -183,3 +186,32 @@ def test_marketplace_builtin_install_uninstall_and_custom_package_flow(
     assert all(
         item["id"] != "my-local-pack" for item in removed_package.json()["data"]["packs"]
     )
+
+
+def test_builtin_methodology_packs_are_complete_and_installable(
+    client: TestClient, auth_headers
+):
+    view = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
+    packs = {pack["id"]: pack for pack in view["packs"]}
+    expected = {
+        "male-lead-pitfalls": ("男频毒点避雷包", 2, 10),
+        "pacing-opening": ("番茄节奏与开篇包", 3, 12),
+        "core-loop-curve": ("核心循环与情绪折线包", 2, 11),
+        "male-lead-romance": ("男频情感线包", 2, 16),
+    }
+    for pack_id, (name, prompt_count, card_count) in expected.items():
+        pack = packs[pack_id]
+        assert pack["name"] == name and pack["builtin"] is True
+        assert pack["promptCount"] == prompt_count and pack["cardCount"] == card_count
+
+    result = client.post(
+        "/api/v1/marketplace/packs/male-lead-pitfalls/install", headers=auth_headers
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["data"]["promptsAdded"] == 2
+    assert result.json()["data"]["cardsAdded"] == 10
+    cards = client.get("/api/v1/library/knowledge-cards", headers=auth_headers).json()["data"]
+    titles = {item["title"] for item in cards}
+    assert "男频四大红线" in titles and "毒点自检清单" in titles
+    prompts = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
+    assert any(item["title"] == "毒点专项审稿" for item in prompts)
