@@ -114,9 +114,10 @@ def ensure_builtin_library(store: LocalLibraryStore) -> None:
 
     with _LOCK:
         document = store.load_marketplace()
+        state = store.load_state()
         changed = _prune_stale_installed(store, document)
         installed_ids = {record.pack_id for record in document.installed}
-        disabled = set(document.disabled_builtin)
+        disabled = set(state.disabled_builtin)
         now = datetime.now(timezone.utc)
         for pack in builtin_packs():
             if pack.id in installed_ids or pack.id in disabled:

@@ -155,8 +155,12 @@ class MarketplaceService:
                 pack_id=pack.id, name=pack.name, version=pack.version,
                 installed_at=now, prompt_ids=prompt_ids, card_ids=card_ids,
             ))
-            if pack_id in document.disabled_builtin:
-                document.disabled_builtin = [item for item in document.disabled_builtin if item != pack_id]
+            state = self._store.load_state()
+            if pack_id in state.disabled_builtin:
+                state = state.model_copy(update={
+                    "disabled_builtin": [item for item in state.disabled_builtin if item != pack_id],
+                })
+                self._store.save_state(state)
             self._store.save_marketplace(document)
             return PluginInstallResult(
                 pack_id=pack.id, prompts_added=prompts_added,
@@ -186,9 +190,14 @@ class MarketplaceService:
                 knowledge_doc.items = remaining_cards
                 self._store.save_knowledge(knowledge_doc)
             document.installed = [item for item in document.installed if item.pack_id != pack_id]
-            if any(item.id == pack_id for item in builtin_packs()) and pack_id not in document.disabled_builtin:
+            if any(item.id == pack_id for item in builtin_packs()):
                 # 作者主动卸载的内置包不再自动装回，可在市场里重新安装。
-                document.disabled_builtin.append(pack_id)
+                state = self._store.load_state()
+                if pack_id not in state.disabled_builtin:
+                    state = state.model_copy(update={
+                        "disabled_builtin": [*state.disabled_builtin, pack_id],
+                    })
+                    self._store.save_state(state)
             self._store.save_marketplace(document)
             return PluginUninstallResult(
                 pack_id=pack_id, prompts_removed=prompts_removed, cards_removed=cards_removed,

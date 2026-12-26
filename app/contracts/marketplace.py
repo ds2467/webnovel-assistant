@@ -71,8 +71,6 @@ class MarketplaceDocument(ContractModel):
     schema_version: int = 1
     packages: list[PluginPackage] = Field(default_factory=list)
     installed: list[InstalledPackRecord] = Field(default_factory=list)
-    # 作者主动卸载的内置包 ID：不再自动装回，除非在本页重新安装。
-    disabled_builtin: list[str] = Field(default_factory=list)
 
 
 class MarketPackView(ContractModel):

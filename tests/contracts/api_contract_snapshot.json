@@ -4417,6 +4417,23 @@
       },
       "module": "studio"
     },
+    "LibraryLocalState": {
+      "fields": {
+        "disabledBuiltin": {
+          "annotation": "list",
+          "required": false
+        },
+        "removedBuiltinIds": {
+          "annotation": "list",
+          "required": false
+        },
+        "schemaVersion": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "studio"
+    },
     "LocalAuthStatus": {
       "fields": {
         "appMode": {
@@ -4587,10 +4604,6 @@
     },
     "MarketplaceDocument": {
       "fields": {
-        "disabledBuiltin": {
-          "annotation": "list",
-          "required": false
-        },
         "installed": {
           "annotation": "list",
           "required": false
@@ -5718,10 +5731,6 @@
     "PromptLibraryDocument": {
       "fields": {
         "items": {
-          "annotation": "list",
-          "required": false
-        },
-        "removedBuiltinIds": {
           "annotation": "list",
           "required": false
         },

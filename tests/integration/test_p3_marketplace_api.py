@@ -6,6 +6,8 @@ from uuid import NAMESPACE_URL, uuid5
 
 from fastapi.testclient import TestClient
 
+from app.domain.prompt_templates import builtin_prompt_cards
+
 
 def delete_with_body(client: TestClient, url: str, headers: dict[str, str], confirmation: str):
     return client.request("DELETE", url, headers=headers, json={"confirmation": confirmation})
@@ -219,3 +221,76 @@ def test_legacy_account_is_backfilled_and_retired_pack_items_are_pruned(
     view = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
     assert {pack["id"] for pack in view["packs"]} == BUILTIN_PACK_IDS
     assert view["installedCount"] == 6
+
+
+def test_library_state_lives_in_sidecar_so_old_clients_can_still_read(
+    client: TestClient, auth_headers, tmp_path: Path
+):
+    """提示词/市场文件保持旧版形状（旧客户端 extra="forbid" 也能读），新状态另存 sidecar。"""
+    library = tmp_path / "app-data" / "library"
+    prompts = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
+    builtin = next(item for item in prompts if item["builtin"])
+    deleted = client.request(
+        "DELETE", f"/api/v1/library/prompts/{builtin['id']}",
+        headers=auth_headers, json={"confirmation": "确认删除"},
+    )
+    assert deleted.status_code == 204, deleted.text
+    uninstalled = delete_with_body(
+        client, "/api/v1/marketplace/packs/romance-beats", auth_headers, "确认删除",
+    )
+    assert uninstalled.status_code == 200, uninstalled.text
+
+    prompts_raw = json.loads((library / "prompts.json").read_text("utf-8"))
+    market_raw = json.loads((library / "marketplace.json").read_text("utf-8"))
+    assert set(prompts_raw) == {"schemaVersion", "items"}
+    assert set(market_raw) == {"schemaVersion", "packages", "installed"}
+    assert all(set(item) == {"id", "title", "category", "content", "builtin", "updatedAt"}
+               for item in prompts_raw["items"])
+    state_raw = json.loads((library / "library-state.json").read_text("utf-8"))
+    assert builtin["id"] in state_raw["removedBuiltinIds"]
+    assert "romance-beats" in state_raw["disabledBuiltin"]
+
+    # 记忆生效：删掉的内置词不复活、卸载的内置包不自动装回
+    prompts_again = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
+    assert all(item["id"] != builtin["id"] for item in prompts_again)
+    view = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
+    assert next(pack for pack in view["packs"] if pack["id"] == "romance-beats")["installed"] is False
+
+
+def test_legacy_inline_state_fields_are_migrated_to_sidecar(
+    client: TestClient, auth_headers, tmp_path: Path
+):
+    """过渡版本内联写进 prompts/marketplace 的状态字段会被搬进 sidecar，文件恢复旧版形状。"""
+    library = tmp_path / "app-data" / "library"
+    library.mkdir(parents=True, exist_ok=True)
+    removed_id = builtin_prompt_cards()[0].id
+    (library / "prompts.json").write_text(json.dumps({
+        "schemaVersion": 1,
+        "items": [],
+        "removedBuiltinIds": [removed_id],
+    }, ensure_ascii=False), "utf-8")
+    (library / "marketplace.json").write_text(json.dumps({
+        "schemaVersion": 1,
+        "packages": [],
+        "installed": [],
+        "disabledBuiltin": ["romance-beats"],
+    }, ensure_ascii=False), "utf-8")
+
+    prompts = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
+    prompt_ids = {item["id"] for item in prompts}
+    assert removed_id not in prompt_ids
+    # 18 条内置（删掉 1 条）+ 13 条包内提示词 − 被卸载的 romance-beats 包内 2 条
+    assert len(prompts) == (len(builtin_prompt_cards()) - 1) + 13 - 2
+
+    view = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
+    installed = {pack["id"] for pack in view["packs"] if pack["installed"]}
+    assert "romance-beats" not in installed
+    assert installed == BUILTIN_PACK_IDS - {"romance-beats"}
+
+    assert set(json.loads((library / "prompts.json").read_text("utf-8"))) == {"schemaVersion", "items"}
+    assert set(json.loads((library / "marketplace.json").read_text("utf-8"))) == {
+        "schemaVersion", "packages", "installed",
+    }
+    state_raw = json.loads((library / "library-state.json").read_text("utf-8"))
+    assert state_raw["removedBuiltinIds"] == [removed_id]
+    assert state_raw["disabledBuiltin"] == ["romance-beats"]

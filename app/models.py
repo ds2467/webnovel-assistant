@@ -310,6 +310,7 @@ __all__ = [
     "KnowledgeCardInput",
     "PromptLibraryDocument",
     "KnowledgeLibraryDocument",
+    "LibraryLocalState",
     "RAIL_PREFERENCE_TABS",
     "RAIL_WIDTH_MIN",
     "RAIL_WIDTH_MAX",

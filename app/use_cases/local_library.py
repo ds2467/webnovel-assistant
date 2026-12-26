@@ -64,14 +64,15 @@ class LocalLibraryService:
 
         with self._lock:
             ensure_builtin_library(self._store)
+            state = self._store.load_state()
+            if state.removed_builtin_ids:
+                state = state.model_copy(update={"removed_builtin_ids": []})
+                self._store.save_state(state)
             document = self._load_prompt_document()
             existing = {item.id for item in document.items}
             added = [card for card in builtin_prompt_cards() if card.id not in existing]
-            changed = bool(added) or bool(document.removed_builtin_ids)
             if added:
                 document.items.extend(added)
-            document.removed_builtin_ids = []
-            if changed:
                 self._store.save_prompts(document)
             return _newest_first(document.items)
 
@@ -80,14 +81,14 @@ class LocalLibraryService:
 
         Old accounts already own a prompts file, so new built-ins added in later
         versions would otherwise never show up. Built-ins the author explicitly
-        deleted are remembered in ``removed_builtin_ids`` and stay deleted until
-        they choose 「恢复内置模板」.
+        deleted are remembered in ``library-state.json`` (removedBuiltinIds) and
+        stay deleted until they choose 「恢复内置模板」.
         """
 
         exists = self._store.prompts_path.exists()
         document = self._store.load_prompts()
+        removed = set(self._store.load_state().removed_builtin_ids)
         present = {item.id for item in document.items}
-        removed = set(document.removed_builtin_ids)
         missing = [card for card in builtin_prompt_cards() if card.id not in present and card.id not in removed]
         if missing:
             document.items.extend(missing)
@@ -136,8 +137,13 @@ class LocalLibraryService:
             if target is None:
                 raise NotFoundError("提示词不存在或已被删除")
             document.items = [item for item in document.items if item.id != prompt_id]
-            if target.builtin and prompt_id not in document.removed_builtin_ids:
-                document.removed_builtin_ids.append(prompt_id)
+            if target.builtin:
+                state = self._store.load_state()
+                if prompt_id not in state.removed_builtin_ids:
+                    state = state.model_copy(update={
+                        "removed_builtin_ids": [*state.removed_builtin_ids, prompt_id],
+                    })
+                    self._store.save_state(state)
             self._store.save_prompts(document)
 
     # --- knowledge cards -------------------------------------------------

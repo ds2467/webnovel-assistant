@@ -23,6 +23,13 @@ interface CardDraft {
 
 const EMPTY_DRAFT: CardDraft = { title: "", tag: "", content: "" };
 
+const ALL_TAG = "全部";
+const UNCATEGORIZED_TAG = "未分类";
+
+function tagOf(item: KnowledgeCard): string {
+  return item.tag.trim() || UNCATEGORIZED_TAG;
+}
+
 function formatCardDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -38,6 +45,7 @@ export function KnowledgeModule({ api, project, onContinue, accountMenu }: Knowl
   const [items, setItems] = useState<KnowledgeCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
+  const [activeTag, setActiveTag] = useState<string>(ALL_TAG);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CardDraft>(EMPTY_DRAFT);
@@ -62,12 +70,57 @@ export function KnowledgeModule({ api, project, onContinue, accountMenu }: Knowl
     void load();
   }, [load]);
 
+  // 标签分类：按每个标签的卡片数量从多到少排列，未分类永远放最后。
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+      const tag = tagOf(item);
+      counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => {
+      if (a[0] === UNCATEGORIZED_TAG) return 1;
+      if (b[0] === UNCATEGORIZED_TAG) return -1;
+      return b[1] - a[1] || a[0].localeCompare(b[0], "zh-CN");
+    });
+  }, [items]);
+
+  // 当前选中的标签被删空或改名后，自动回到「全部」，避免停在空列表上。
+  useEffect(() => {
+    if (activeTag !== ALL_TAG && !tagCounts.some(([tag]) => tag === activeTag)) {
+      setActiveTag(ALL_TAG);
+    }
+  }, [activeTag, tagCounts]);
+
+  const filtering = activeTag !== ALL_TAG || query.trim() !== "";
+
   const filtered = useMemo(() => {
     const keyword = query.trim().toLowerCase();
-    if (!keyword) return items;
-    return items.filter((item) =>
-      `${item.title}\n${item.tag}\n${item.content}`.toLowerCase().includes(keyword));
-  }, [items, query]);
+    return items.filter((item) => {
+      if (activeTag !== ALL_TAG && tagOf(item) !== activeTag) return false;
+      if (!keyword) return true;
+      return `${item.title}\n${item.tag}\n${item.content}`.toLowerCase().includes(keyword);
+    });
+  }, [items, query, activeTag]);
+
+  // 按标签分组展示：分组顺序跟随标签栏，组内保持「最近更新在前」。
+  const groups = useMemo(() => {
+    const buckets = new Map<string, KnowledgeCard[]>();
+    for (const item of filtered) {
+      const tag = tagOf(item);
+      const bucket = buckets.get(tag);
+      if (bucket) bucket.push(item);
+      else buckets.set(tag, [item]);
+    }
+    return tagCounts
+      .map(([tag]) => tag)
+      .filter((tag) => buckets.has(tag))
+      .map((tag) => ({ tag, cards: buckets.get(tag)! }));
+  }, [filtered, tagCounts]);
+
+  const clearFilters = () => {
+    setActiveTag(ALL_TAG);
+    setQuery("");
+  };
 
   const openNew = () => {
     setEditingId(null);
@@ -140,6 +193,27 @@ export function KnowledgeModule({ api, project, onContinue, accountMenu }: Knowl
           </div>
 
           {pageError && <p role="alert" className="form-error">{pageError}</p>}
+          {!loading && items.length > 0 && (
+            <div className="knowledge-tag-bar" role="group" aria-label="按标签筛选知识卡">
+              <button type="button" className={`knowledge-tag-chip${activeTag === ALL_TAG ? " is-active" : ""}`}
+                aria-pressed={activeTag === ALL_TAG} onClick={() => setActiveTag(ALL_TAG)}>
+                全部<span>{items.length}</span>
+              </button>
+              {tagCounts.map(([tag, count]) => (
+                <button key={tag} type="button"
+                  className={`knowledge-tag-chip${activeTag === tag ? " is-active" : ""}`}
+                  aria-pressed={activeTag === tag} onClick={() => setActiveTag(tag)}>
+                  {tag}<span>{count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {!loading && items.length > 0 && filtering && (
+            <p className="knowledge-filter-hint" role="status">
+              找到 {filtered.length} 张知识卡
+              <button type="button" className="knowledge-filter-clear" onClick={clearFilters}>清除筛选</button>
+            </p>
+          )}
           {loading ? (
             <p className="library-placeholder">正在读取本机知识卡…</p>
           ) : items.length === 0 ? (
@@ -156,26 +230,34 @@ export function KnowledgeModule({ api, project, onContinue, accountMenu }: Knowl
           ) : filtered.length === 0 ? (
             <p className="library-empty-list mt-6">没有匹配的知识卡</p>
           ) : (
-            <div className="cards-grid">
-              {filtered.map((item) => (
-                <article key={item.id} className="knowledge-card">
-                  <header>
-                    <span className="knowledge-tag">{item.tag || "未分类"}</span>
-                    <span className="knowledge-date">{formatCardDate(item.updatedAt)}</span>
-                  </header>
-                  <h3>{item.title}</h3>
-                  <p>{item.content}</p>
-                  <footer>
-                    <button type="button" onClick={() => openEdit(item)}>
-                      <Icon name="edit" />编辑
-                    </button>
-                    <button type="button" className="is-danger" onClick={() => void remove(item.id)}>
-                      <Icon name="trash" />删除
-                    </button>
-                  </footer>
-                </article>
-              ))}
-            </div>
+            groups.map((group) => (
+              <section key={group.tag} className="knowledge-group" aria-label={`${group.tag}，${group.cards.length} 张`}>
+                <div className="knowledge-group-head">
+                  <h2>{group.tag}</h2>
+                  <span>{group.cards.length} 张</span>
+                </div>
+                <div className="cards-grid">
+                  {group.cards.map((item) => (
+                    <article key={item.id} className="knowledge-card">
+                      <header>
+                        <span className="knowledge-tag">{item.tag || UNCATEGORIZED_TAG}</span>
+                        <span className="knowledge-date">{formatCardDate(item.updatedAt)}</span>
+                      </header>
+                      <h3>{item.title}</h3>
+                      <p>{item.content}</p>
+                      <footer>
+                        <button type="button" onClick={() => openEdit(item)}>
+                          <Icon name="edit" />编辑
+                        </button>
+                        <button type="button" className="is-danger" onClick={() => void remove(item.id)}>
+                          <Icon name="trash" />删除
+                        </button>
+                      </footer>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            ))
           )}
           <p className="module-footnote">知识卡保存在本机应用数据目录，重启后仍在；不写入书库，也不随书库备份带出。</p>
         </div>

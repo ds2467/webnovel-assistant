@@ -24,6 +24,7 @@ from app.models import (
     BookTemplateLibraryDocument,
     ConflictError,
     KnowledgeLibraryDocument,
+    LibraryLocalState,
     MarketplaceDocument,
     PromptLibraryDocument,
     SeriesLibraryDocument,
@@ -40,6 +41,7 @@ SHELF_FILE_NAME = "shelf.json"
 BOOK_TEMPLATES_FILE_NAME = "book-templates.json"
 SERIES_FILE_NAME = "series.json"
 MARKETPLACE_FILE_NAME = "marketplace.json"
+LIBRARY_STATE_FILE_NAME = "library-state.json"
 
 
 def default_app_data_dir() -> Path:
@@ -93,7 +95,60 @@ class LocalLibraryStore:
     def marketplace_path(self) -> Path:
         return self.root / LIBRARY_DIR_NAME / MARKETPLACE_FILE_NAME
 
+    @property
+    def state_path(self) -> Path:
+        return self.root / LIBRARY_DIR_NAME / LIBRARY_STATE_FILE_NAME
+
+    def load_state(self) -> LibraryLocalState:
+        state = self._read(self.state_path, LibraryLocalState, "账号库状态")
+        return self._absorb_inline_state(state)
+
+    def save_state(self, state: LibraryLocalState) -> None:
+        self._write(self.state_path, state)
+
+    def _absorb_inline_state(self, state: LibraryLocalState) -> LibraryLocalState:
+        """把曾内联写在 prompts.json / marketplace.json 里的状态字段挪到 sidecar。
+
+        过渡版本把 removedBuiltinIds 写进了 prompts.json、把 disabledBuiltin 写进了
+        marketplace.json；而旧版打包客户端读这两个文件时是 extra="forbid"，会直接
+        报「数据损坏」。这里做一次幂等搬迁：字段移入 library-state.json，原文件
+        只保留旧模型认识的键。
+        """
+
+        removed = list(state.removed_builtin_ids)
+        disabled = list(state.disabled_builtin)
+        moved = False
+        for path, key, target in (
+            (self.prompts_path, "removedBuiltinIds", removed),
+            (self.marketplace_path, "disabledBuiltin", disabled),
+        ):
+            try:
+                raw = json.loads(path.read_text("utf-8"))
+            except (OSError, UnicodeError, ValueError):
+                # 文件缺失或本身损坏时交给正常读取流程去报错，不在这里吞掉。
+                continue
+            if not isinstance(raw, dict) or key not in raw:
+                continue
+            values = raw.pop(key)
+            if isinstance(values, list):
+                for value in values:
+                    if isinstance(value, str) and value not in target:
+                        target.append(value)
+            atomic_write_text(
+                path,
+                json.dumps(raw, ensure_ascii=False, indent=2) + "\n",
+                "本地工作室数据写入失败",
+            )
+            moved = True
+        if moved:
+            merged = state.model_copy(update={"removed_builtin_ids": removed, "disabled_builtin": disabled})
+            self._write(self.state_path, merged)
+            return merged
+        return state
+
     def load_prompts(self) -> PromptLibraryDocument:
+        # 先触发一次状态读取：若文件里还留着过渡版本的内联状态字段，会被搬去 sidecar。
+        self.load_state()
         return self._read(self.prompts_path, PromptLibraryDocument, "提示词")
 
     def save_prompts(self, document: PromptLibraryDocument) -> None:
@@ -130,6 +185,8 @@ class LocalLibraryStore:
         self._write(self.series_path, document)
 
     def load_marketplace(self) -> MarketplaceDocument:
+        # 同上：先把可能的过渡字段搬到 sidecar，避免旧发布包里 extra="forbid" 报损坏。
+        self.load_state()
         return self._read(self.marketplace_path, MarketplaceDocument, "模板与插件市场")
 
     def save_marketplace(self, document: MarketplaceDocument) -> None:

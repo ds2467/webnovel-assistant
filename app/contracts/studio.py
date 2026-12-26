@@ -119,12 +119,14 @@ class KnowledgeCardInput(ContractModel):
 
 
 class PromptLibraryDocument(ContractModel):
-    """Sole authority at %LOCALAPPDATA%/ShimoWritingWorkbench/library/prompts.json."""
+    """Sole authority at %LOCALAPPDATA%/ShimoWritingWorkbench/library/prompts.json.
+
+    Keep this shape frozen: older packaged builds read it with ``extra="forbid"``,
+    so new bookkeeping lives in ``LibraryLocalState`` (library-state.json) instead.
+    """
 
     schema_version: int = 1
     items: list[PromptCard] = Field(default_factory=list)
-    # 作者主动删掉的内置提示词 ID：不再自动补种，直到点击「恢复内置模板」。
-    removed_builtin_ids: list[str] = Field(default_factory=list)
 
 
 class KnowledgeLibraryDocument(ContractModel):
@@ -132,6 +134,21 @@ class KnowledgeLibraryDocument(ContractModel):
 
     schema_version: int = 1
     items: list[KnowledgeCard] = Field(default_factory=list)
+
+
+class LibraryLocalState(ContractModel):
+    """本机账号库的「已做过决定」状态，单独落在 library/library-state.json。
+
+    * ``removed_builtin_ids``：作者主动删掉的内置提示词 ID，不再自动补种；
+    * ``disabled_builtin``：作者主动卸载的内置插件包 ID，不再自动装回。
+
+    独立成文件，是为了不往 prompts.json / marketplace.json 里塞新字段——
+    旧版已打包客户端读这两个文件时是 extra="forbid"，多一个字段就报「数据损坏」。
+    """
+
+    schema_version: int = 1
+    removed_builtin_ids: list[str] = Field(default_factory=list)
+    disabled_builtin: list[str] = Field(default_factory=list)
 
 
 # Right-rail tabs whose dragged width is remembered. Keep in sync with
@@ -575,6 +592,7 @@ __all__ = [
     "KnowledgeCardInput",
     "PromptLibraryDocument",
     "KnowledgeLibraryDocument",
+    "LibraryLocalState",
     "RAIL_PREFERENCE_TABS",
     "RAIL_WIDTH_MIN",
     "RAIL_WIDTH_MAX",

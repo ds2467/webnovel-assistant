@@ -800,6 +800,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .knowledge-card footer button { @apply flex items-center gap-1 text-[13px] text-muted transition hover:text-ink; }
   .knowledge-card footer button svg { @apply h-3.5 w-3.5; }
   .knowledge-card footer button.is-danger:hover { @apply text-accent; }
+  /* 知识卡按标签分类：标签筛选条 + 分组标题 + 筛选结果提示 */
+  .knowledge-tag-bar { @apply mt-5 flex flex-wrap items-center gap-2; }
+  .knowledge-tag-chip { @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1 text-[13px] text-muted transition hover:border-accent/50 hover:text-ink; }
+  .knowledge-tag-chip span { @apply font-mono text-[12px] leading-none text-muted/70; }
+  .knowledge-tag-chip.is-active { @apply border-accent/60 bg-accent/10 text-accent; }
+  .knowledge-tag-chip.is-active span { @apply text-accent/80; }
+  .knowledge-filter-hint { @apply mt-4 flex items-center gap-3 text-[13px] text-muted; }
+  .knowledge-filter-clear { @apply text-[13px] text-accent underline-offset-2 transition hover:underline; }
+  .knowledge-group { @apply mt-6; }
+  .knowledge-group-head { @apply flex items-baseline gap-2 border-b border-line/70 pb-2; }
+  .knowledge-group-head h2 { @apply font-manuscript text-base font-medium text-ink; }
+  .knowledge-group-head span { @apply font-mono text-[13px] text-muted/80; }
+  .knowledge-group .cards-grid { @apply mt-3; }
+  .library-empty-list p + button { @apply inline-flex; }
 
   /* P0-3：作品元数据展示与编辑对话框 */
   .work-info-desc { @apply max-h-28 overflow-y-auto whitespace-pre-wrap leading-5; }
