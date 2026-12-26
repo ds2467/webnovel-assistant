@@ -60,6 +60,34 @@ def test_parse_document_without_frontmatter_uses_fallback_name():
     assert "# 只有正文" in parsed["body"]
 
 
+def test_parse_document_takes_nested_metadata_version(tmp_path: Path):
+    parsed = parse_skill_document(
+        "---\nname: humanizer\nlicense: MIT\nmetadata:\n  version: \"5.0.2\"\n---\n正文",
+        fallback_name="x",
+    )
+    assert parsed["version"] == "5.0.2"
+    assert parsed["license"] == "MIT"
+
+
+def test_build_pack_falls_back_to_license_copyright_author(tmp_path: Path):
+    skill_dir = make_skill(tmp_path)
+    write(tmp_path / "LICENSE", "MIT License\n\nCopyright (c) 2025 Siqi Chen\n\nPermission is hereby granted, free of charge, ...\n")
+    pack = build_pack_from_skill_dir(skill_dir, repo_root=tmp_path)
+    assert pack.author == "Siqi Chen"
+    assert "许可证：MIT" in pack.description
+
+
+def test_discover_skill_dirs_dedupes_identical_skill_files(tmp_path: Path):
+    root_skill = make_skill(tmp_path, name="humanizer-like")
+    nested = root_skill / "skills" / "humanizer"
+    nested.mkdir(parents=True)
+    (nested / "SKILL.md").write_bytes((root_skill / "SKILL.md").read_bytes())
+    # a genuinely different nested skill is still discovered
+    other = make_skill(root_skill / "skills", name="other-skill", body="## 另一份技能\n\n不同的正文。\n")
+    found = discover_skill_dirs(root_skill)
+    assert found == sorted([root_skill, other], key=lambda item: item.as_posix().lower())
+
+
 def test_parse_document_accepts_comma_separated_tags_and_long_version():
     text = "---\nname: A\ntags: 节奏，场景、对话\nversion: " + "1" * 40 + "\n---\n正文"
     parsed = parse_skill_document(text, fallback_name="x")

@@ -117,6 +117,9 @@ def parse_skill_document(text: str, fallback_name: str) -> dict:
     tags = _normalize_tags(meta.get("tags"))
     license_name = str(meta.get("license") or "").strip()
     version = str(meta.get("version") or "").strip()
+    if not version and isinstance(meta.get("metadata"), dict):
+        # 不少技能把版本写在嵌套的 metadata.version 里（如 blader/humanizer）
+        version = str(meta["metadata"].get("version") or "").strip()
     if not (1 <= len(version) <= 30):
         version = "1.0.0"
     return {
@@ -291,15 +294,7 @@ def detect_license(skill_dir: Path, repo_root: Path | None = None, override: str
 
     if override.strip():
         return _clip(override, 60)
-    candidates: list[Path] = []
-    for base in (skill_dir, repo_root):
-        if base is None:
-            continue
-        for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE.rst", "COPYING"):
-            path = base / name
-            if path.is_file() and path not in candidates:
-                candidates.append(path)
-    for path in candidates:
+    for path in _license_files(skill_dir, repo_root):
         try:
             text = path.read_text(encoding="utf-8", errors="replace")[:MAX_LICENSE_CHARS]
         except OSError:
@@ -327,20 +322,67 @@ def _license_name_from_text(text: str) -> str:
     return ""
 
 
+def _license_files(skill_dir: Path, repo_root: Path | None = None) -> list[Path]:
+    candidates: list[Path] = []
+    for base in (skill_dir, repo_root):
+        if base is None:
+            continue
+        for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE.rst", "COPYING"):
+            path = base / name
+            if path.is_file() and path not in candidates:
+                candidates.append(path)
+    return candidates
+
+
+_COPYRIGHT_RE = re.compile(
+    r"^\s*copyright\s*(?:\(c\)|©)?\s*(?:\d{4}(?:\s*[-–]\s*\d{4})?(?:\s*,\s*\d{4})*)?\s*(.*?)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def detect_author(skill_dir: Path, repo_root: Path | None = None) -> str:
+    """从 LICENSE 的 Copyright 行里取一个署名（没有就返回空串）。"""
+
+    for path in _license_files(skill_dir, repo_root):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")[:MAX_LICENSE_CHARS]
+        except OSError:
+            continue
+        match = _COPYRIGHT_RE.search(text)
+        if match:
+            holder = match.group(1).strip(" .,;:()")
+            if holder:
+                return holder[:80]
+    return ""
+
+
 def discover_skill_dirs(root: Path) -> list[Path]:
-    """在仓库 / 目录里找出所有含 ``SKILL.md`` 的技能目录（大小写不敏感）。"""
+    """在仓库 / 目录里找出所有含 ``SKILL.md`` 的技能目录（大小写不敏感）。
+
+    同一份 SKILL.md 在仓库里出现多次（比如根目录和 ``skills/<name>/`` 各一份）时
+    只保留第一个，避免生成重复的插件包。
+    """
 
     found: list[Path] = []
     seen: set[Path] = set()
-    for path in sorted(root.rglob("*")):
+    seen_hashes: set[str] = set()
+    for path in sorted(root.rglob("*"), key=lambda item: item.as_posix().lower()):
         if not path.is_file():
             continue
         if any(part in _SKIP_DIR_NAMES for part in path.relative_to(root).parts):
             continue
-        if path.name.lower() == "skill.md" and path.parent not in seen:
-            seen.add(path.parent)
-            found.append(path.parent)
-    if root not in seen and (root / "skill.md").is_file():
+        if path.name.lower() != "skill.md" or path.parent in seen:
+            continue
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            continue
+        if digest in seen_hashes:
+            continue
+        seen_hashes.add(digest)
+        seen.add(path.parent)
+        found.append(path.parent)
+    if root not in seen and (root / "SKILL.md").is_file():
         found.append(root)
     return sorted(found, key=lambda item: item.as_posix().lower())
 
@@ -407,11 +449,13 @@ def build_pack_from_skill_dir(
     elif not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,47}", base_id):
         base_id = pack_id_from_name(base_id)
 
+    resolved_author = (author.strip() or document["author"] or detect_author(skill_dir, repo_root))[:80]
+
     return PluginPackage(
         id=base_id,
         name=name,
         version=document["version"],
-        author=(author.strip() or document["author"])[:80],
+        author=resolved_author,
         description=description,
         kind="pack",
         tags=tags,
@@ -423,6 +467,7 @@ def build_pack_from_skill_dir(
 __all__ = [
     "build_pack_from_skill_dir",
     "chunk_text",
+    "detect_author",
     "detect_license",
     "discover_skill_dirs",
     "pack_id_from_name",
