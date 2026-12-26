@@ -22,6 +22,8 @@ import type {
   SeriesSharedEntryInput,
   SeriesSyncResult,
   SeriesView,
+  SkillGenerateRequest,
+  SkillGenerateResult,
   TrashEntry,
   TrashRestoreResult,
   UiPreferences,
@@ -247,6 +249,18 @@ export const libraryMethods = {
     return this.request(`/api/v1/marketplace/plugins/${encodeURIComponent(packId)}`, {
       method: "DELETE", body: JSON.stringify({ confirmation: "确认删除" }),
     }, true);
+  },
+
+  // AI 生成技能包（只返回预览，保存走导入 + 安装通道）；导出插件包用于分享。
+  generateSkillPack(this: ApiRuntime, payload: SkillGenerateRequest): Promise<SkillGenerateResult> {
+    return this.request("/api/v1/marketplace/skills/generate", {
+      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify(payload),
+    }, true);
+  },
+
+  exportMarketplacePack(this: ApiRuntime, packId: string): Promise<PluginPackage> {
+    return this.request(`/api/v1/marketplace/packs/${encodeURIComponent(packId)}/export`);
   },
 
   // P2-9: app-level recoverable trash.

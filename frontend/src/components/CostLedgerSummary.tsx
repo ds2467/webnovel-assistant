@@ -25,11 +25,12 @@ const OP_LABEL: Record<CostLedgerOperation, string> = {
   emergence: "世界涌现",
   creative: "创意工具箱",
   book_analysis: "拆书",
+  skill_pack: "技能包生成",
 };
 
 const OP_ORDER: CostLedgerOperation[] = [
   "draft", "continue", "review", "outline", "deflavor", "rewrite", "book_meta", "emergence",
-  "creative", "book_analysis",
+  "creative", "book_analysis", "skill_pack",
 ];
 
 /**

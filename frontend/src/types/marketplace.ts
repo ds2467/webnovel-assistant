@@ -61,3 +61,17 @@ export interface PluginUninstallResult {
   promptsRemoved: number;
   cardsRemoved: number;
 }
+
+export interface SkillGenerateRequest {
+  idea: string;
+}
+
+/** AI 生成的技能包预览：保存前不会写入素材库或市场。 */
+export interface SkillGenerateResult {
+  package: PluginPackage;
+  model: string;
+  latencyMs: number;
+  totalTokens: number;
+  estimatedCostCny: number;
+  note: string;
+}

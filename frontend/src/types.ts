@@ -1038,7 +1038,7 @@ export interface ReviewResult {
 }
 
 // 2.0 A15 (persistent): per-project cost ledger (metadata only).
-export type CostLedgerOperation = "draft" | "continue" | "review" | "outline" | "deflavor" | "rewrite" | "book_meta" | "emergence" | "creative" | "book_analysis";
+export type CostLedgerOperation = "draft" | "continue" | "review" | "outline" | "deflavor" | "rewrite" | "book_meta" | "emergence" | "creative" | "book_analysis" | "skill_pack";
 
 export interface CostLedgerEntry {
   entryId: string;

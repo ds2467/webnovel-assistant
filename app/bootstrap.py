@@ -53,6 +53,7 @@ from app.use_cases.execution import configure_default_idempotency_store
 from app.use_cases.foreshadows import ForeshadowService
 from app.use_cases.local_library import LocalLibraryService
 from app.use_cases.marketplace import MarketplaceService
+from app.use_cases.skill_studio import SkillStudioService
 from app.use_cases.memo import MemoService
 from app.use_cases.outline_ai import OutlineAiService
 from app.use_cases.outlines import OutlineService
@@ -245,6 +246,11 @@ def create_app(
     )
     app.state.marketplace_service = MarketplaceService(
         LocalLibraryStore(base_dir, per_user=per_user)
+    )
+    app.state.skill_studio_service = SkillStudioService(
+        LocalLibraryStore(base_dir, per_user=per_user),
+        app.state.marketplace_service,
+        app.state.model_gateway,
     )
     app.state.chapter_service = ChapterService(
         trash=app.state.trash_service, project_service=app.state.project_service

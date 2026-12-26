@@ -3,6 +3,7 @@ import { type WorkbenchApi } from "../api/client";
 import type { MarketPackView, MarketplaceView, PluginPackage } from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
+import { SkillPackGenerator } from "./SkillPackGenerator";
 import { messageOf } from "../lib/errors";
 
 interface MarketDialogProps {
@@ -16,6 +17,18 @@ const KIND_LABELS: Record<string, string> = {
   template: "模板包", plugin: "插件", pack: "组合包",
 };
 
+function downloadJson(filename: string, payload: unknown): void {
+  const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 /** P3-28: local template / plugin market. Packs only contain prompts + knowledge cards. */
 export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDialogProps) {
   const [view, setView] = useState<MarketplaceView | null>(null);
@@ -23,6 +36,7 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
   const [busyId, setBusyId] = useState("");
   const [confirmUninstallId, setConfirmUninstallId] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState("");
+  const [generatorOpen, setGeneratorOpen] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -38,7 +52,7 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
 
   useEffect(() => {
     if (!open) return;
-    setNotice(""); setError(""); setConfirmUninstallId(""); setConfirmDeleteId("");
+    setNotice(""); setError(""); setConfirmUninstallId(""); setConfirmDeleteId(""); setGeneratorOpen(false);
     void load();
   }, [open, load]);
 
@@ -86,6 +100,18 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
       setNotice(`已移除插件包「${pack.name}」。`);
     } catch (err) {
       setError(messageOf(err, "插件包移除失败，请稍后重试。"));
+    } finally { setBusyId(""); }
+  };
+
+  const exportPack = async (pack: MarketPackView) => {
+    if (busyId) return;
+    setBusyId(`export:${pack.id}`); setError(""); setNotice("");
+    try {
+      const payload = await api.exportMarketplacePack(pack.id);
+      downloadJson(`${pack.id}.json`, payload);
+      setNotice(`已导出「${pack.name}」为 JSON 文件，发给别人后在插件市场导入即可。`);
+    } catch (err) {
+      setError(messageOf(err, "插件包导出失败，请稍后重试。"));
     } finally { setBusyId(""); }
   };
 
@@ -138,7 +164,23 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
           <input type="file" accept=".json,application/json" aria-label="导入插件包文件"
             className="sr-only" disabled={busyId !== ""} onChange={(event) => void importFile(event)} />
         </label>
+        <button type="button" className="secondary-button" disabled={busyId !== "" || generatorOpen}
+          onClick={() => { setGeneratorOpen(true); setNotice(""); setError(""); }}>
+          <Icon name="spark" />AI 生成技能包
+        </button>
       </div>
+      {generatorOpen && (
+        <SkillPackGenerator
+          api={api}
+          onCancel={() => setGeneratorOpen(false)}
+          onSaved={(packName, promptsAdded, cardsAdded) => {
+            setGeneratorOpen(false);
+            setNotice(`已保存并安装「${packName}」：新增 ${promptsAdded} 条提示词、${cardsAdded} 张知识卡。可点「导出 JSON」分享给别人。`);
+            void load();
+            onLibraryChanged?.();
+          }}
+        />
+      )}
       {notice && <p className="s1-hint" role="status">{notice}</p>}
       {error && <p className="s1-error" role="alert">{error}</p>}
 
@@ -198,6 +240,10 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
                   <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
                     onClick={() => void removeImported(pack)}>移除插件包</button>
                 ))}
+                <button type="button" className="secondary-button" disabled={busyId !== ""}
+                  onClick={() => void exportPack(pack)}>
+                  <Icon name="export" />{busyId === `export:${pack.id}` ? "导出中…" : "导出 JSON"}
+                </button>
               </div>
             </article>
           ))}

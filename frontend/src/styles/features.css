@@ -440,3 +440,10 @@
 .market-preview { font-size: 13px; color: var(--muted); border-top: 1px dashed var(--line); padding-top: 6px; }
 .market-preview p { margin: 2px 0; }
 .market-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 4px; }
+
+/* 技能包生成：AI 生成预览（提示词模板 + 知识卡），确认后保存并安装 */
+.market-generator { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; padding: 12px; border: 1px solid var(--accent); border-radius: 6px; background: var(--paper); }
+.market-generator-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.market-generator-list { display: flex; flex-direction: column; gap: 8px; }
+.market-generator-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
+.market-generator-item { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--line); border-radius: 6px; }

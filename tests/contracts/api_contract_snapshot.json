@@ -6832,6 +6832,44 @@
       },
       "module": "project"
     },
+    "SkillGenerateRequest": {
+      "fields": {
+        "idea": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "SkillGenerateResult": {
+      "fields": {
+        "estimatedCostCny": {
+          "annotation": "float",
+          "required": false
+        },
+        "latencyMs": {
+          "annotation": "int",
+          "required": false
+        },
+        "model": {
+          "annotation": "str",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "package": {
+          "annotation": "PluginPackage",
+          "required": true
+        },
+        "totalTokens": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "marketplace"
+    },
     "Snapshot": {
       "fields": {
         "chapterId": {

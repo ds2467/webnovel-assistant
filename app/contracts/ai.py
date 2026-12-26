@@ -223,6 +223,7 @@ CostBudgetLevel = Literal["unconfigured", "ok", "warning", "exceeded"]
 CostLedgerOperation = Literal[
     "draft", "continue", "review", "outline", "deflavor", "rewrite",
     "book_meta", "emergence", "creative", "book_analysis", "style_imitation",
+    "skill_pack",
 ]
 
 

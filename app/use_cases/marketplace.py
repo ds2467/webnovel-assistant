@@ -202,3 +202,10 @@ class MarketplaceService:
             return PluginUninstallResult(
                 pack_id=pack_id, prompts_removed=prompts_removed, cards_removed=cards_removed,
             )
+
+    def export_package(self, pack_id: str) -> PluginPackage:
+        """导出插件包为可分享给别人的 JSON 载荷（内置包也可导出）。"""
+
+        with self._lock:
+            document = self._store.load_marketplace()
+            return self._find_package(document, pack_id)

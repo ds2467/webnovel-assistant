@@ -110,6 +110,32 @@ class PluginUninstallResult(ContractModel):
     cards_removed: int = Field(ge=0)
 
 
+SKILL_IDEA_MAX_CHARS = 2000
+
+
+class SkillGenerateRequest(ContractModel):
+    """作者用一段话描述想要的写作技能，由模型生成技能包预览。"""
+
+    idea: str = Field(min_length=1, max_length=SKILL_IDEA_MAX_CHARS)
+
+    @model_validator(mode="after")
+    def validate_nonblank(self):
+        if not self.idea.strip():
+            raise ValueError("请先写下想要的技能描述")
+        return self
+
+
+class SkillGenerateResult(ContractModel):
+    """AI 生成的技能包预览：只是草稿，保存前不会写入素材库或市场。"""
+
+    package: PluginPackage
+    model: str = ""
+    latency_ms: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    estimated_cost_cny: float = Field(default=0, ge=0)
+    note: str = ""
+
+
 __all__ = [
     "PluginKind",
     "PACK_ID_PATTERN",
@@ -122,4 +148,7 @@ __all__ = [
     "MarketplaceView",
     "PluginInstallResult",
     "PluginUninstallResult",
+    "SKILL_IDEA_MAX_CHARS",
+    "SkillGenerateRequest",
+    "SkillGenerateResult",
 ]

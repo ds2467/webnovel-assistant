@@ -336,3 +336,21 @@ def register_library_routes(app: FastAPI) -> None:
     ):
         require_write(request)
         return success(request.app.state.marketplace_service.delete_package(pack_id, payload.confirmation))
+
+    @app.post("/api/v1/marketplace/skills/generate")
+    def generate_skill_pack(payload: SkillGenerateRequest, request: Request):
+        require_write(request)
+        result = request.app.state.skill_studio_service.generate(
+            payload, required_header(request, "Idempotency-Key")
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=skill_pack_generate model=%s tokens=%d prompts=%d cards=%d",
+            result.model, result.total_tokens,
+            len(result.package.prompts), len(result.package.knowledge_cards),
+        )
+        return success(result)
+
+    @app.get("/api/v1/marketplace/packs/{pack_id}/export")
+    def export_marketplace_pack(pack_id: str, request: Request):
+        require_startup_token(request)
+        return success(request.app.state.marketplace_service.export_package(pack_id))

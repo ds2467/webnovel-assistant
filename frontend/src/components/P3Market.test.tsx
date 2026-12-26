@@ -116,4 +116,81 @@ describe("P3-28 template and plugin market", () => {
     await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
     expect(screen.getByRole("dialog", { name: "模板与插件市场" })).toBeInTheDocument();
   });
+
+  it("exports a pack as a shareable JSON file", async () => {
+    const createObjectURL = vi.fn(() => "blob:shimo-pack");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { value: createObjectURL, configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: revokeObjectURL, configurable: true });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const api = {
+      getMarketplace: vi.fn().mockResolvedValue(marketView()),
+      exportMarketplacePack: vi.fn().mockResolvedValue({
+        schemaVersion: 1, id: "suspense-starter", name: "悬疑开篇模板包", version: "1.0.0",
+        kind: "template", tags: ["悬疑"],
+        prompts: [{ title: "悬疑黄金三章大纲", content: "提示词正文" }],
+        knowledgeCards: [{ title: "悬念钩子清单", content: "知识卡正文" }],
+      }),
+    } as unknown as WorkbenchApi;
+    render(<MarketDialog open onClose={() => {}} api={api} />);
+    await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
+
+    await userEvent.click(screen.getByRole("button", { name: "导出 JSON" }));
+    await waitFor(() => expect(api.exportMarketplacePack).toHaveBeenCalledWith("suspense-starter"));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/已导出「悬疑开篇模板包」/)).toBeInTheDocument();
+    clickSpy.mockRestore();
+  });
+
+  it("generates a skill pack preview, keeps author edits and saves it to the library", async () => {
+    let view = marketView();
+    const generated = {
+      package: {
+        schemaVersion: 1, id: "skill-abc12345", name: "黄金三章钩子设计", version: "1.0.0", author: "",
+        description: "让前三章每章结尾都留住读者", kind: "pack", tags: ["开篇", "钩子"],
+        prompts: [{ title: "三章钩子模板", category: "大纲", content: "提示词正文" }],
+        knowledgeCards: [{ title: "钩子检查清单", tag: "钩子", content: "知识卡正文" }],
+      },
+      model: "deepseek-chat", latencyMs: 900, totalTokens: 520, estimatedCostCny: 0.01,
+      note: "这是预览，还没有保存。",
+    };
+    const api = {
+      getMarketplace: vi.fn().mockImplementation(async () => view),
+      generateSkillPack: vi.fn().mockResolvedValue(generated),
+      importMarketplacePlugin: vi.fn().mockResolvedValue(view),
+      installMarketplacePack: vi.fn().mockImplementation(async () => {
+        view = marketView();
+        return { packId: "skill-abc12345", promptsAdded: 1, cardsAdded: 1, installedAt: "2026-12-27T00:00:00Z" };
+      }),
+    } as unknown as WorkbenchApi;
+    const onLibraryChanged = vi.fn();
+    render(<MarketDialog open onClose={() => {}} api={api} onLibraryChanged={onLibraryChanged} />);
+    await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
+
+    await userEvent.click(screen.getByRole("button", { name: "AI 生成技能包" }));
+    await userEvent.type(screen.getByLabelText("技能需求描述"), "开篇钩子设计");
+    await userEvent.click(screen.getByRole("button", { name: "生成技能包" }));
+    await waitFor(() => expect(api.generateSkillPack).toHaveBeenCalledWith({ idea: "开篇钩子设计" }));
+    expect(await screen.findByLabelText("技能名")).toHaveValue("黄金三章钩子设计");
+    expect(screen.getByText("这是预览，还没有保存。")).toBeInTheDocument();
+
+    // 作者在预览里改名、删掉知识卡，再保存
+    await userEvent.clear(screen.getByLabelText("技能名"));
+    await userEvent.type(screen.getByLabelText("技能名"), "我的钩子技能");
+    await userEvent.click(screen.getByRole("button", { name: "删除知识卡" }));
+    await userEvent.click(screen.getByRole("button", { name: "保存并安装" }));
+
+    await waitFor(() => expect(api.importMarketplacePlugin).toHaveBeenCalledWith(expect.objectContaining({
+      id: "skill-abc12345",
+      name: "我的钩子技能",
+      description: "让前三章每章结尾都留住读者",
+      tags: ["开篇", "钩子"],
+      prompts: [{ title: "三章钩子模板", category: "大纲", content: "提示词正文" }],
+      knowledgeCards: [],
+    })));
+    await waitFor(() => expect(api.installMarketplacePack).toHaveBeenCalledWith("skill-abc12345"));
+    expect(onLibraryChanged).toHaveBeenCalled();
+    expect(screen.getByText(/已保存并安装「我的钩子技能」/)).toBeInTheDocument();
+  });
 });
