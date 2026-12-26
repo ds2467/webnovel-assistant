@@ -420,26 +420,8 @@
 .cloud-sync-panel { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
 .cloud-sync-panel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 
-/* P3-27 submission ledger —— 用分隔行代替胶囊卡墙，状态只保留语义色与文字 */
-.submission-panel, .market-panel { width: min(900px, 94vw); max-height: 88vh; overflow-y: auto; }
-.submission-stats { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 10px 0 4px; font-size: 14px; color: var(--muted); }
-.submission-stat { padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; font-size: 14px; color: var(--muted); cursor: pointer; }
-.submission-stat:hover { color: var(--ink); background: rgba(0, 0, 0, .035); }
-.submission-stat.is-active { border-color: var(--line); background: var(--paper); color: var(--ink); }
-.submission-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
-.submission-form-head { display: flex; justify-content: space-between; align-items: center; }
-.submission-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.submission-list { display: flex; flex-direction: column; margin-top: 12px; }
-.submission-card { padding: 12px 2px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
-.submission-card-head { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
-.submission-status { padding: 2px 7px; border-radius: 5px; font-size: 13px; background: var(--surface-subtle); color: var(--muted); }
-.submission-status.is-signed { color: var(--success); background: var(--success-soft); }
-.submission-status.is-rejected { color: var(--danger); background: var(--danger-soft); }
-.submission-status.is-reviewing, .submission-status.is-submitted { color: var(--ink); background: var(--accent-soft); }
-.submission-meta, .submission-materials { margin: 0; font-size: 13px; color: var(--muted); }
-.submission-notes { margin: 4px 0 0; white-space: pre-wrap; font-size: 14px; }
-.submission-card-actions { display: flex; gap: 8px; margin-top: 4px; }
-@media (max-width: 640px) { .submission-form-grid { grid-template-columns: 1fr; } }
+/* P3-28 template / plugin market panel */
+.market-panel { width: min(900px, 94vw); max-height: 88vh; overflow-y: auto; }
 
 /* P3-28 template / plugin market */
 .market-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 6px; }

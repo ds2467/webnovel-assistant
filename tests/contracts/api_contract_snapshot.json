@@ -4587,6 +4587,10 @@
     },
     "MarketplaceDocument": {
       "fields": {
+        "disabledBuiltin": {
+          "annotation": "list",
+          "required": false
+        },
         "installed": {
           "annotation": "list",
           "required": false
@@ -5714,6 +5718,10 @@
     "PromptLibraryDocument": {
       "fields": {
         "items": {
+          "annotation": "list",
+          "required": false
+        },
+        "removedBuiltinIds": {
           "annotation": "list",
           "required": false
         },
@@ -7246,158 +7254,6 @@
         }
       },
       "module": "style"
-    },
-    "SubmissionCreateRequest": {
-      "fields": {
-        "channel": {
-          "annotation": "str",
-          "required": false
-        },
-        "materials": {
-          "annotation": "list",
-          "required": false
-        },
-        "notes": {
-          "annotation": "str",
-          "required": false
-        },
-        "platform": {
-          "annotation": "str",
-          "required": true
-        },
-        "responseAt": {
-          "annotation": "datetime.datetime | None",
-          "required": false
-        },
-        "status": {
-          "annotation": "Literal",
-          "required": false
-        },
-        "submittedAt": {
-          "annotation": "datetime.datetime | None",
-          "required": false
-        },
-        "target": {
-          "annotation": "str",
-          "required": false
-        },
-        "wordCount": {
-          "annotation": "int | None",
-          "required": false
-        }
-      },
-      "module": "submission"
-    },
-    "SubmissionDocument": {
-      "fields": {
-        "items": {
-          "annotation": "list",
-          "required": false
-        },
-        "schemaVersion": {
-          "annotation": "int",
-          "required": false
-        },
-        "updatedAt": {
-          "annotation": "datetime.datetime | None",
-          "required": false
-        }
-      },
-      "module": "submission"
-    },
-    "SubmissionRecord": {
-      "fields": {
-        "channel": {
-          "annotation": "str",
-          "required": false
-        },
-        "createdAt": {
-          "annotation": "datetime",
-          "required": true
-        },
-        "id": {
-          "annotation": "str",
-          "required": true
-        },
-        "materials": {
-          "annotation": "list",
-          "required": false
-        },
-        "notes": {
-          "annotation": "str",
-          "required": false
-        },
-        "platform": {
-          "annotation": "str",
-          "required": true
-        },
-        "responseAt": {
-          "annotation": "datetime.datetime | None",
-          "required": false
-        },
-        "status": {
-          "annotation": "Literal",
-          "required": false
-        },
-        "submittedAt": {
-          "annotation": "datetime.datetime | None",
-          "required": false
-        },
-        "target": {
-          "annotation": "str",
-          "required": false
-        },
-        "updatedAt": {
-          "annotation": "datetime",
-          "required": true
-        },
-        "wordCount": {
-          "annotation": "int | None",
-          "required": false
-        }
-      },
-      "module": "submission"
-    },
-    "SubmissionUpdateRequest": {
-      "fields": {
-        "channel": {
-          "annotation": "str | None",
-          "required": false
-        },
-        "materials": {
-          "annotation": "list[str] | None",
-          "required": false
-        },
-        "notes": {
-          "annotation": "str | None",
-          "required": false
-        },
-        "platform": {
-          "annotation": "str | None",
-          "required": false
-        },
-        "responseAt": {
-          "annotation": "datetime.datetime | None",
-          "required": false
-        },
-        "status": {
-          "annotation": "Optional",
-          "required": false
-        },
-        "submittedAt": {
-          "annotation": "datetime.datetime | None",
-          "required": false
-        },
-        "target": {
-          "annotation": "str | None",
-          "required": false
-        },
-        "wordCount": {
-          "annotation": "int | None",
-          "required": false
-        }
-      },
-      "module": "submission"
     },
     "SummaryCandidate": {
       "fields": {

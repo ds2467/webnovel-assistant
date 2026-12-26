@@ -10,7 +10,7 @@ from pydantic import Field, model_validator
 from app.contracts.base import ContractModel
 
 # 2.0 A10: local, deterministic style profile — banned terms, style samples,
-# sentence-shape parameters, and a pre-submission banned-word filter.
+# sentence-shape parameters, and a pre-publish banned-word filter.
 # Everything here is computed locally; no model call happens in A10. The
 # profile is the input A11 will later bind to a candidate draft.
 # ---------------------------------------------------------------------------

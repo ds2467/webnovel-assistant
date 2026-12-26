@@ -1,6 +1,6 @@
 """Local deterministic compliance checks (no model, no network, no cost).
 
-Covers common web-novel pre-submission hygiene: risky / advertising terms,
+Covers common web-novel pre-publish hygiene: risky / advertising terms,
 common typos, accidental duplicated function words, punctuation problems,
 and paragraph-level formatting smells. Every issue carries a snippet and a
 character span in the original text so the UI can show where to look.

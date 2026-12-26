@@ -19,8 +19,13 @@ from app.models import (
     RAIL_WIDTH_MIN,
     UiPreferencesUpdate,
 )
+from app.domain.marketplace_packs import builtin_packs
 from app.storage.local_library import LocalLibraryStore
 from app.use_cases.local_library import LocalLibraryService
+
+
+def builtin_pack_card_count() -> int:
+    return sum(len(pack.knowledge_cards) for pack in builtin_packs())
 
 
 def make_service(tmp_path: Path) -> tuple[LocalLibraryService, LocalLibraryStore]:
@@ -48,8 +53,10 @@ def test_prompts_and_cards_survive_a_fresh_service(tmp_path: Path):
     assert created.content == "先列三幕。"
     assert any(item.builtin for item in prompts)
     cards = reloaded.list_knowledge_cards()
-    assert [item.id for item in cards] == [card.id]
-    assert cards[0].tag == "结构"
+    # 内置插件包的知识卡默认写入每个账号的库，作者自己的卡混在其中
+    assert len(cards) == builtin_pack_card_count() + 1
+    created_card = next(item for item in cards if item.id == card.id)
+    assert created_card.tag == "结构"
 
     # Updated through a second instance is visible to the first.
     renamed = reloaded.update_prompt(prompt.id, PromptCardInput(title="新标题", category="", content="正文"))
@@ -75,7 +82,9 @@ def test_delete_requires_explicit_confirmation_and_existing_id(tmp_path: Path):
         service.update_prompt(prompt.id, PromptCardInput(title="x", category="", content="y"))
 
     service.delete_knowledge_card(card.id, "确认删除")
-    assert service.list_knowledge_cards() == []
+    remaining_cards = service.list_knowledge_cards()
+    assert len(remaining_cards) == builtin_pack_card_count()
+    assert all(item.id != card.id for item in remaining_cards)
     with pytest.raises(NotFoundError):
         service.update_knowledge_card(card.id, KnowledgeCardInput(title="x", tag="", content="y"))
 

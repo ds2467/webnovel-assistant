@@ -1491,5 +1491,4 @@ export interface EmergenceAdoptResult {
 
 export * from "./types/book";
 export * from "./types/creative";
-export * from "./types/submission";
 export * from "./types/marketplace";

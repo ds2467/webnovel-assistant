@@ -30,6 +30,7 @@ from app.models import (
     UiPreferencesUpdate,
 )
 from app.storage.local_library import LocalLibraryStore
+from app.use_cases.library_seed import ensure_builtin_library
 
 DELETE_CONFIRMATION = "确认删除"
 
@@ -49,33 +50,49 @@ class LocalLibraryService:
 
     def list_prompts(self) -> list[PromptCard]:
         with self._lock:
+            ensure_builtin_library(self._store)
             return _newest_first(self._load_prompt_document().items)
+
+    def ensure_builtin_prompts(self) -> PromptLibraryDocument:
+        """Merge shipped prompt templates into the prompts file without touching packs."""
+
+        with self._lock:
+            return self._load_prompt_document()
 
     def restore_builtin_prompts(self) -> list[PromptCard]:
         """Add back any missing shipped templates without touching existing ones."""
 
         with self._lock:
+            ensure_builtin_library(self._store)
             document = self._load_prompt_document()
             existing = {item.id for item in document.items}
             added = [card for card in builtin_prompt_cards() if card.id not in existing]
+            changed = bool(added) or bool(document.removed_builtin_ids)
             if added:
                 document.items.extend(added)
+            document.removed_builtin_ids = []
+            if changed:
                 self._store.save_prompts(document)
             return _newest_first(document.items)
 
     def _load_prompt_document(self) -> PromptLibraryDocument:
-        """Seed built-ins only when the prompts file has never been created.
+        """Load prompts and merge shipped templates this account has never seen.
 
-        Once the file exists (even if the author deletes every card), we never
-        re-seed automatically: restore is an explicit action in the UI.
+        Old accounts already own a prompts file, so new built-ins added in later
+        versions would otherwise never show up. Built-ins the author explicitly
+        deleted are remembered in ``removed_builtin_ids`` and stay deleted until
+        they choose 「恢复内置模板」.
         """
 
         exists = self._store.prompts_path.exists()
         document = self._store.load_prompts()
-        if exists:
-            return document
-        document = PromptLibraryDocument(items=builtin_prompt_cards())
-        self._store.save_prompts(document)
+        present = {item.id for item in document.items}
+        removed = set(document.removed_builtin_ids)
+        missing = [card for card in builtin_prompt_cards() if card.id not in present and card.id not in removed]
+        if missing:
+            document.items.extend(missing)
+        if missing or not exists:
+            self._store.save_prompts(document)
         return document
 
     def create_prompt(self, payload: PromptCardInput) -> PromptCard:
@@ -115,16 +132,20 @@ class LocalLibraryService:
             raise BusinessRuleError("删除提示词需要明确确认")
         with self._lock:
             document = self._load_prompt_document()
-            remaining = [item for item in document.items if item.id != prompt_id]
-            if len(remaining) == len(document.items):
+            target = next((item for item in document.items if item.id == prompt_id), None)
+            if target is None:
                 raise NotFoundError("提示词不存在或已被删除")
-            document.items = remaining
+            document.items = [item for item in document.items if item.id != prompt_id]
+            if target.builtin and prompt_id not in document.removed_builtin_ids:
+                document.removed_builtin_ids.append(prompt_id)
             self._store.save_prompts(document)
 
     # --- knowledge cards -------------------------------------------------
 
     def list_knowledge_cards(self) -> list[KnowledgeCard]:
-        return _newest_first(self._store.load_knowledge().items)
+        with self._lock:
+            ensure_builtin_library(self._store)
+            return _newest_first(self._store.load_knowledge().items)
 
     def create_knowledge_card(self, payload: KnowledgeCardInput) -> KnowledgeCard:
         with self._lock:

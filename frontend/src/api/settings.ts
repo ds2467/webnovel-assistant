@@ -19,8 +19,6 @@ import type {
   ReviewNoteInput,
   ReviewPackage,
   ReviewImportResult,
-  SubmissionDocument,
-  SubmissionInput,
 } from "../types";
 import type { ApiRuntime } from "./core";
 
@@ -296,35 +294,6 @@ export const settingsMethods = {
         headers: { "Idempotency-Key": crypto.randomUUID() },
         body: JSON.stringify({ confirmation }),
       },
-      true,
-    );
-  },
-
-  // P3-27: per-project submission ledger
-  listSubmissions(this: ApiRuntime, projectId: string): Promise<SubmissionDocument> {
-    return this.request(`/api/v1/projects/${projectId}/submissions`);
-  },
-
-  createSubmission(this: ApiRuntime, projectId: string, payload: SubmissionInput): Promise<SubmissionDocument> {
-    return this.request(`/api/v1/projects/${projectId}/submissions`, {
-      method: "POST", body: JSON.stringify(payload),
-    }, true);
-  },
-
-  updateSubmission(this: ApiRuntime, projectId: string, submissionId: string,
-    payload: Partial<SubmissionInput>,
-  ): Promise<SubmissionDocument> {
-    return this.request(
-      `/api/v1/projects/${projectId}/submissions/${encodeURIComponent(submissionId)}`,
-      { method: "PATCH", body: JSON.stringify(payload) },
-      true,
-    );
-  },
-
-  deleteSubmission(this: ApiRuntime, projectId: string, submissionId: string): Promise<SubmissionDocument> {
-    return this.request(
-      `/api/v1/projects/${projectId}/submissions/${encodeURIComponent(submissionId)}`,
-      { method: "DELETE" },
       true,
     );
   },

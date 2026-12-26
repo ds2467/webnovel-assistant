@@ -4,16 +4,25 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.domain.marketplace_packs import builtin_packs
 from app.domain.prompt_templates import builtin_prompt_cards
 
 BUILTIN_PROMPT_COUNT = len(builtin_prompt_cards())
+PACK_PROMPT_COUNT = sum(len(pack.prompts) for pack in builtin_packs())
+PACK_CARD_COUNT = sum(len(pack.knowledge_cards) for pack in builtin_packs())
+
+
+def _builtin_count(items: list[dict]) -> int:
+    return sum(1 for item in items if item["builtin"])
 
 
 def test_prompt_lifecycle_persists_to_app_data(client: TestClient, auth_headers, tmp_path: Path):
     empty = client.get("/api/v1/library/prompts", headers=auth_headers)
     assert empty.status_code == 200, empty.text
     seeded = empty.json()["data"]
-    assert len(seeded) == BUILTIN_PROMPT_COUNT and all(item["builtin"] for item in seeded)
+    # 新账号默认可见：19 条内置提示词 + 内置插件包里的提示词（默认已安装）
+    assert len(seeded) == BUILTIN_PROMPT_COUNT + PACK_PROMPT_COUNT
+    assert _builtin_count(seeded) == BUILTIN_PROMPT_COUNT
 
     created = client.post(
         "/api/v1/library/prompts",
@@ -55,7 +64,8 @@ def test_prompt_lifecycle_persists_to_app_data(client: TestClient, auth_headers,
     )
     assert deleted.status_code == 204, deleted.text
     remaining = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
-    assert len(remaining) == BUILTIN_PROMPT_COUNT and all(item["builtin"] for item in remaining)
+    assert len(remaining) == BUILTIN_PROMPT_COUNT + PACK_PROMPT_COUNT
+    assert _builtin_count(remaining) == BUILTIN_PROMPT_COUNT
 
     missing = client.put(
         "/api/v1/library/prompts/prompt-00000000000000000000000000000000",
@@ -91,7 +101,10 @@ def test_knowledge_card_lifecycle(client: TestClient, auth_headers, tmp_path: Pa
         headers=auth_headers, json={"confirmation": "确认删除"},
     )
     assert deleted.status_code == 204, deleted.text
-    assert client.get("/api/v1/library/knowledge-cards", headers=auth_headers).json()["data"] == []
+    cards = client.get("/api/v1/library/knowledge-cards", headers=auth_headers).json()["data"]
+    # 内置插件包的知识卡默认写进每个账号的库，删掉的只是作者自己那张
+    assert len(cards) == PACK_CARD_COUNT
+    assert all(item["id"] != card["id"] for item in cards)
 
     again = client.request(
         "DELETE", f"/api/v1/library/knowledge-cards/{card['id']}",

@@ -293,8 +293,10 @@ def test_builtin_prompts_seed_and_restore_without_overwriting_edits(
 ):
     initial = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
     expected_count = len(initial)
-    assert expected_count == 19 and all(item["builtin"] for item in initial)
-    first, second = initial[0], initial[1]
+    builtin_items = [item for item in initial if item["builtin"]]
+    pack_items = [item for item in initial if not item["builtin"]]
+    assert len(builtin_items) == 19 and len(pack_items) > 0 and expected_count == len(builtin_items) + len(pack_items)
+    first, second = builtin_items[0], builtin_items[1]
 
     edited = client.put(
         f"/api/v1/library/prompts/{first['id']}", headers=auth_headers,

@@ -123,6 +123,8 @@ class PromptLibraryDocument(ContractModel):
 
     schema_version: int = 1
     items: list[PromptCard] = Field(default_factory=list)
+    # 作者主动删掉的内置提示词 ID：不再自动补种，直到点击「恢复内置模板」。
+    removed_builtin_ids: list[str] = Field(default_factory=list)
 
 
 class KnowledgeLibraryDocument(ContractModel):

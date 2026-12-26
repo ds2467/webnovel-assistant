@@ -128,7 +128,7 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
 
   return (
     <ModalWindow label="模板与插件市场" title="模板与插件市场" panelClassName="market-panel" onClose={onClose}>
-      <p className="modal-subtitle">模板与插件包只包含提示词模板和知识卡，不执行任何脚本。安装后写入本机提示词/知识卡库，卸载时同步移除。</p>
+      <p className="modal-subtitle">模板与插件包只包含提示词模板和知识卡，不执行任何脚本。内置插件包默认对每个账号生效，已经写入本机提示词/知识卡库；卸载后同步移除，且不会自动装回，可在本页重新安装。</p>
       <div className="market-toolbar">
         <span className="s1-hint" role="status">
           已安装 {view?.installedCount ?? 0} 个包 · 已写入 {view?.promptCount ?? 0} 条提示词、{view?.cardCount ?? 0} 张知识卡

@@ -78,7 +78,6 @@ PROJECT_DIRECTORIES = (
     "10-版本/snapshots",
     "11-提示词",
     "12-索引",
-    "13-投稿",
     ".recovery",
     "export",
 )

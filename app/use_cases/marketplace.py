@@ -10,13 +10,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import threading
-from uuid import NAMESPACE_URL, uuid5
 
 from app.domain.marketplace_packs import builtin_packs
 from app.models import (
     BusinessRuleError,
     InstalledPackRecord,
-    KnowledgeCard,
     MarketPackView,
     MarketplaceDocument,
     MarketplaceView,
@@ -26,17 +24,12 @@ from app.models import (
     PluginPackage,
     PluginPromptItem,
     PluginUninstallResult,
-    PromptCard,
 )
 from app.storage.local_library import LocalLibraryStore
+from app.use_cases.library_seed import append_pack_items, ensure_builtin_library
 from app.use_cases.local_library import LocalLibraryService
 
 DELETE_CONFIRMATION = "确认删除"
-
-
-def _stable_id(prefix: str, pack_id: str, section: str, index: int) -> str:
-    digest = uuid5(NAMESPACE_URL, f"shimo-market:{pack_id}:{section}:{index}").hex
-    return f"{prefix}-{digest}"
 
 
 class MarketplaceService:
@@ -86,6 +79,7 @@ class MarketplaceService:
 
     def list_view(self) -> MarketplaceView:
         with self._lock:
+            ensure_builtin_library(self._store)
             return self._view(self._store.load_marketplace())
 
     def import_package(self, payload: PluginPackage) -> MarketplaceView:
@@ -140,8 +134,9 @@ class MarketplaceService:
 
     def install(self, pack_id: str) -> PluginInstallResult:
         with self._lock:
-            # Ensure the prompt file is seeded with shipped cards before adding.
-            self._library.list_prompts()
+            # Make sure shipped prompt templates exist, without auto-installing packs
+            # (a built-in pack that was never uninstalled reports「已经安装」below).
+            self._library.ensure_builtin_prompts()
             document = self._store.load_marketplace()
             pack = self._find_package(document, pack_id)
             if any(item.pack_id == pack_id for item in document.installed):
@@ -149,37 +144,9 @@ class MarketplaceService:
             now = datetime.now(timezone.utc)
             prompts_doc = self._store.load_prompts()
             knowledge_doc = self._store.load_knowledge()
-            existing_prompt_ids = {item.id for item in prompts_doc.items}
-            existing_card_ids = {item.id for item in knowledge_doc.items}
-            prompt_ids: list[str] = []
-            card_ids: list[str] = []
-            prompts_added = 0
-            cards_added = 0
-            for index, prompt in enumerate(pack.prompts):
-                card_id = _stable_id("prompt", pack.id, "p", index)
-                prompt_ids.append(card_id)
-                if card_id in existing_prompt_ids:
-                    continue
-                prompts_doc.items.append(PromptCard(
-                    id=card_id, title=prompt.title[:120],
-                    category=(prompt.category or pack.name)[:40],
-                    content=prompt.content[:50_000],
-                    builtin=False, updated_at=now,
-                ))
-                existing_prompt_ids.add(card_id)
-                prompts_added += 1
-            for index, card in enumerate(pack.knowledge_cards):
-                card_id = _stable_id("card", pack.id, "k", index)
-                card_ids.append(card_id)
-                if card_id in existing_card_ids:
-                    continue
-                knowledge_doc.items.append(KnowledgeCard(
-                    id=card_id, title=card.title[:120],
-                    tag=(card.tag or pack.name)[:30],
-                    content=card.content[:50_000], updated_at=now,
-                ))
-                existing_card_ids.add(card_id)
-                cards_added += 1
+            prompt_ids, card_ids, prompts_added, cards_added = append_pack_items(
+                pack, prompts_doc, knowledge_doc, now,
+            )
             if prompts_added:
                 self._store.save_prompts(prompts_doc)
             if cards_added:
@@ -188,6 +155,8 @@ class MarketplaceService:
                 pack_id=pack.id, name=pack.name, version=pack.version,
                 installed_at=now, prompt_ids=prompt_ids, card_ids=card_ids,
             ))
+            if pack_id in document.disabled_builtin:
+                document.disabled_builtin = [item for item in document.disabled_builtin if item != pack_id]
             self._store.save_marketplace(document)
             return PluginInstallResult(
                 pack_id=pack.id, prompts_added=prompts_added,
@@ -217,6 +186,9 @@ class MarketplaceService:
                 knowledge_doc.items = remaining_cards
                 self._store.save_knowledge(knowledge_doc)
             document.installed = [item for item in document.installed if item.pack_id != pack_id]
+            if any(item.id == pack_id for item in builtin_packs()) and pack_id not in document.disabled_builtin:
+                # 作者主动卸载的内置包不再自动装回，可在市场里重新安装。
+                document.disabled_builtin.append(pack_id)
             self._store.save_marketplace(document)
             return PluginUninstallResult(
                 pack_id=pack_id, prompts_removed=prompts_removed, cards_removed=cards_removed,
