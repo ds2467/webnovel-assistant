@@ -36,11 +36,28 @@ export function RelationshipGraph({
   const [note, setNote] = useState("");
   const [formError, setFormError] = useState("");
 
-  const positions = useMemo(() => {
+  const layout = useMemo(() => {
+    const nodes = graph.nodes;
+    const count = nodes.length;
     const map = new Map<string, { x: number; y: number }>();
-    const count = graph.nodes.length;
+    // 人物较多时挤在 360×250 圆环里会严重重叠，改用按行列排布的网格图谱。
+    if (count > 8) {
+      const cols = Math.ceil(Math.sqrt(count * 1.6));
+      const rows = Math.ceil(count / cols);
+      const cell = 76;
+      const width = cols * cell;
+      const height = rows * cell;
+      nodes.forEach((node, index) => {
+        const col = index % cols;
+        const row = Math.floor(index / cols);
+        const itemsInRow = row === rows - 1 ? count - row * cols : cols;
+        const offset = row === rows - 1 ? ((cols - itemsInRow) * cell) / 2 : 0;
+        map.set(node.id, { x: offset + col * cell + cell / 2, y: row * cell + cell / 2 });
+      });
+      return { positions: map, width, height, dense: true };
+    }
     const radius = count <= 1 ? 0 : Math.min(98, 44 + count * 7);
-    graph.nodes.forEach((node, index) => {
+    nodes.forEach((node, index) => {
       if (count === 1) {
         map.set(node.id, { x: CX, y: CY });
         return;
@@ -51,8 +68,9 @@ export function RelationshipGraph({
         y: CY + Math.sin(angle) * radius,
       });
     });
-    return map;
+    return { positions: map, width: WIDTH, height: HEIGHT, dense: false };
   }, [graph.nodes]);
+  const positions = layout.positions;
 
   const nodeNames = useMemo(
     () => new Map(graph.nodes.map((node) => [node.id, node.name])),
@@ -92,7 +110,8 @@ export function RelationshipGraph({
         <p className="s1-hint">还没有人物条目。先在角色库新增两位以上角色，再登记「关系」类设定即可生成图谱。</p>
       ) : (
         <>
-          <svg className="relationship-graph-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          <svg className="relationship-graph-svg" viewBox={`0 0 ${layout.width} ${layout.height}`}
+            style={layout.dense ? { height: "auto", maxHeight: "65vh" } : undefined}
             role="img" aria-label="人物关系图">
             {graph.edges.map((edge) => {
               const from = positions.get(edge.source);

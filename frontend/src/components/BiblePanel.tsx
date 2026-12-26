@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type {
   BibleDocumentResponse,
@@ -12,6 +12,7 @@ import type {
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
 import { RelationshipGraph, type RelationshipDraft } from "./RelationshipGraph";
+import { SettingBodyView, parseSettingBody, settingBodyPreview } from "./SettingBody";
 import { UndoToast } from "./UndoToast";
 
 const TYPE_LABELS: Record<SettingEntryType, string> = {
@@ -28,12 +29,20 @@ const TYPE_ORDER: SettingEntryType[] = [
   "worldview", "storyline", "ending", "character", "relationship", "timeline", "rule",
 ];
 
+/** 分类标签与分组的展示顺序：人物条目最多，放最前。 */
+const DISPLAY_ORDER: SettingEntryType[] = [
+  "character", "worldview", "storyline", "rule", "timeline", "relationship", "ending",
+];
+
 const CATEGORY_LABELS: Record<NameCandidate["category"], string> = {
   character: "人名",
   place: "地名",
   faction: "势力",
   skill: "功法",
 };
+
+/** 短正文直接完整展示，长正文先折叠摘要，点「展开全文」再看排版后的内容。 */
+const SHORT_BODY_LIMIT = 140;
 
 export type BibleView = "all" | "characters" | "glossary" | SettingEntryType;
 
@@ -59,6 +68,12 @@ interface BiblePanelProps {
   initialView?: BibleView;
 }
 
+function fieldPairs(entry: SettingEntry): Array<[string, string]> {
+  return Object.entries(entry.fields ?? {})
+    .map(([key, value]) => [key.trim(), String(value ?? "").trim()] as [string, string])
+    .filter(([key, value]) => key !== "" && value !== "");
+}
+
 /** Modal exposing the bible single-source setting domain (minimal editor for S1). */
 export function BiblePanel({ open, onClose, project, api, readOnly = false, initialView = "all" }: BiblePanelProps) {
   const [view, setView] = useState<BibleView>(initialView);
@@ -71,6 +86,7 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
   const [formType, setFormType] = useState<SettingEntryType>("worldview");
   const [formName, setFormName] = useState("");
   const [formBody, setFormBody] = useState("");
+  const [bodyInputOpen, setBodyInputOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   // P1-13: edit an existing entry in place and keep one short-lived undo slot.
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -82,6 +98,12 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
   const [undoBusy, setUndoBusy] = useState(false);
   const [repairBusy, setRepairBusy] = useState(false);
   const [repairNotice, setRepairNotice] = useState("");
+
+  // 浏览辅助：分类标签、关键词搜索、主视图（条目 / 关系图谱）、展开的长正文。
+  const [activeType, setActiveType] = useState<SettingEntryType | "all">("all");
+  const [query, setQuery] = useState("");
+  const [mainTab, setMainTab] = useState<"entries" | "relationships">("entries");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
   // Cold-start wizard state: suggestions are read-only until explicitly adopted.
   const [coldOpen, setColdOpen] = useState(false);
@@ -119,6 +141,12 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
     setEditingId(null);
     setUndo(null);
     setView(initialView);
+    setQuery("");
+    setActiveType("all");
+    setMainTab("entries");
+    setExpandedIds(new Set());
+    setColdOpen(false);
+    setBodyInputOpen(false);
     if (initialView === "characters") {
       setFormType("character");
     } else if (initialView !== "all" && initialView !== "glossary") {
@@ -156,15 +184,18 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
       const createType: SettingEntryType = view === "characters"
         ? "character"
         : view === "glossary"
-          ? (formType === "character" ? "worldview" : formType)
+          ? (activeType !== "all" ? activeType : formType === "character" ? "worldview" : formType)
           : view !== "all"
             ? view
-            : formType;
+            : activeType !== "all"
+              ? activeType
+              : formType;
       await api.createBibleEntry(project.projectId, {
         type: createType, name, body: formBody,
       });
       setFormName("");
       setFormBody("");
+      setBodyInputOpen(false);
       await reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "条目创建失败。");
@@ -348,23 +379,68 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
     }
   };
 
-  if (!open) return null;
-  const allEntries = bible?.entries ?? [];
-  const entries = allEntries.filter((entry) => {
+  const toggleExpanded = (entryId: string) => {
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (next.has(entryId)) next.delete(entryId); else next.add(entryId);
+      return next;
+    });
+  };
+
+  const allEntries = useMemo(() => bible?.entries ?? [], [bible]);
+
+  const entries = useMemo(() => allEntries.filter((entry) => {
     if (view === "all") return true;
     if (view === "characters") return entry.type === "character";
     if (view === "glossary") return entry.type !== "character";
     return entry.type === view;
-  });
-  const availableTypes = TYPE_ORDER.filter((type) => {
+  }), [allEntries, view]);
+
+  const availableTypes = useMemo(() => DISPLAY_ORDER.filter((type) => {
     if (view === "all") return true;
     if (view === "characters") return type === "character";
     if (view === "glossary") return type !== "character";
     return type === view;
-  });
+  }), [view]);
+
+  const typeCounts = useMemo(() => {
+    const counts = new Map<SettingEntryType, number>();
+    for (const entry of entries) counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
+    return counts;
+  }, [entries]);
+
+  const presentTypes = useMemo(
+    () => availableTypes.filter((type) => (typeCounts.get(type) ?? 0) > 0),
+    [availableTypes, typeCounts],
+  );
+  const effectiveType: SettingEntryType | "all" = activeType !== "all" && availableTypes.includes(activeType)
+    ? activeType
+    : "all";
+
+  const keyword = query.trim().toLowerCase();
+  const visibleEntries = useMemo(() => {
+    const inTab = effectiveType === "all"
+      ? entries
+      : entries.filter((entry) => entry.type === effectiveType);
+    if (!keyword) return inTab;
+    const tokens = keyword.split(/\s+/).filter(Boolean);
+    return inTab.filter((entry) => {
+      const haystack = [
+        entry.name,
+        entry.aliases.join(" "),
+        ...fieldPairs(entry).map(([key, value]) => `${key} ${value}`),
+        settingBodyPreview(entry.body, 5000),
+      ].join(" ").toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    });
+  }, [effectiveType, entries, keyword]);
+
+  if (!open) return null;
   const currentFormType = availableTypes.includes(formType) ? formType : availableTypes[0] ?? "worldview";
   const staleCount = derivatives.filter((item) => item.stale).length;
   const title = VIEW_TITLES[view];
+  const canSwitchMain = view === "all" || view === "characters" || view === "relationship";
+  const showEntries = !canSwitchMain || mainTab === "entries";
   const description = view === "characters"
     ? "角色库来自圣经.md 的人物条目，AI 生成时会参考角色设定与别名，避免人物跑偏。"
     : view === "glossary"
@@ -372,11 +448,75 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
       : view === "all"
         ? "圣经.md 是设定唯一事实源；派生物由系统同事务生成，只读。"
         : `当前只查看「${VIEW_LABELS[view]}」类设定，仍保存在圣经.md 单一事实源中。`;
+  const groups = availableTypes
+    .map((type) => ({ type, group: visibleEntries.filter((entry) => entry.type === type) }))
+    .filter((item) => item.group.length > 0);
 
   return (
     <ModalWindow label={title} title={title} panelClassName="bible-panel" onClose={onClose}>
-        <p className="modal-subtitle">{description}</p>
+      <p className="modal-subtitle">{description}</p>
 
+      <div className="bible-toolbar">
+        {canSwitchMain && (
+          <div className="bible-main-tabs" role="tablist" aria-label="设定视图">
+            <button type="button" role="tab" aria-selected={mainTab === "entries"}
+              className={mainTab === "entries" ? "is-active" : ""} onClick={() => setMainTab("entries")}>设定条目</button>
+            <button type="button" role="tab" aria-selected={mainTab === "relationships"}
+              className={mainTab === "relationships" ? "is-active" : ""} onClick={() => setMainTab("relationships")}>关系图谱</button>
+          </div>
+        )}
+        <div className="bible-search-row">
+          <input type="search" className="bible-search" aria-label="搜索设定"
+            placeholder="搜索名称、别名或设定内容…" value={query}
+            onChange={(event) => setQuery(event.target.value)} />
+          <button type="button" className="secondary-button cold-start-toggle"
+            aria-expanded={coldOpen} onClick={() => setColdOpen((value) => !value)}>
+            {coldOpen ? "收起冷启动" : "从正文扫描设定（冷启动）"}
+          </button>
+        </div>
+        {showEntries && presentTypes.length > 1 && (
+          <div className="bible-type-tabs" role="tablist" aria-label="设定分类">
+            <button type="button" role="tab" aria-selected={effectiveType === "all"}
+              className={`bible-type-tab ${effectiveType === "all" ? "is-active" : ""}`}
+              onClick={() => setActiveType("all")}>
+              全部<span className="bible-type-count">{entries.length}</span>
+            </button>
+            {presentTypes.map((type) => (
+              <button key={type} type="button" role="tab" aria-selected={effectiveType === type}
+                className={`bible-type-tab ${effectiveType === type ? "is-active" : ""}`}
+                onClick={() => setActiveType(type)}>
+                {TYPE_LABELS[type]}<span className="bible-type-count">{typeCounts.get(type) ?? 0}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showEntries && (
+        <>
+          <div className="bible-create">
+            <select aria-label="条目类型" value={currentFormType}
+              onChange={(event) => setFormType(event.target.value as SettingEntryType)}>
+              {availableTypes.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
+            </select>
+            <input aria-label="条目名称" placeholder="条目名称" value={formName}
+              onChange={(event) => setFormName(event.target.value)} />
+            <button type="button" className="primary-button" disabled={busy || loading || readOnly} onClick={() => void createEntry()}>
+              新增条目
+            </button>
+            <button type="button" className="link-button" aria-expanded={bodyInputOpen}
+              onClick={() => setBodyInputOpen((value) => !value)}>
+              {bodyInputOpen ? "收起描述" : "描述（可选）"}
+            </button>
+          </div>
+          {bodyInputOpen && (
+            <textarea aria-label="条目描述" placeholder="条目描述（可选）" value={formBody}
+              onChange={(event) => setFormBody(event.target.value)} className="bible-body-input" />
+          )}
+        </>
+      )}
+
+      <div className="bible-scroll">
         {health && health.issues.length > 0 && (
           <div className="bible-health-wrap">
             <ul className="bible-health" aria-label="体检问题">
@@ -397,13 +537,17 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
           </div>
         )}
         {repairNotice && <p className="s1-hint" role="status">{repairNotice}</p>}
+        {error && <p className="bible-error" role="alert">{error}</p>}
+        {undo && <UndoToast inline message={undo.message} busy={undoBusy}
+          onUndo={() => void runUndo()} onDismiss={() => setUndo(null)} />}
 
-        <section className="cold-start" aria-label="冷启动向导">
-          <button type="button" className="secondary-button cold-start-toggle"
-            aria-expanded={coldOpen} onClick={() => setColdOpen((value) => !value)}>
-            {coldOpen ? "收起冷启动" : "从正文扫描设定（冷启动）"}
-          </button>
-          {coldOpen && <>
+        {!showEntries && (
+          <RelationshipGraph entries={allEntries} readOnly={readOnly} busy={busy || loading}
+            onCreateRelation={createRelation} />
+        )}
+
+        {showEntries && coldOpen && (
+          <section className="cold-start" aria-label="冷启动向导">
             <p className="cold-start-hint">扫描已保存章节，按词频与规则推测人名 / 地名 / 势力 / 功法。只生成候选，采纳才写入圣经，可随时忽略。</p>
             <button type="button" className="primary-button" disabled={busy || loading}
               onClick={() => void runScan()}>{busy ? "扫描中…" : "扫描已保存章节"}</button>
@@ -436,118 +580,137 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
               </ul>
             </>}
             {coldNotice && <p className="cold-start-notice" role="status">{coldNotice}</p>}
-          </>}
-        </section>
-
-        <div className="bible-create">
-          <select aria-label="条目类型" value={currentFormType}
-            onChange={(event) => setFormType(event.target.value as SettingEntryType)}>
-            {availableTypes.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
-          </select>
-          <input aria-label="条目名称" placeholder="条目名称" value={formName}
-            onChange={(event) => setFormName(event.target.value)} />
-          <button type="button" className="primary-button" disabled={busy || loading || readOnly} onClick={() => void createEntry()}>
-            新增条目
-          </button>
-        </div>
-        <textarea aria-label="条目描述" placeholder="条目描述（可选）" value={formBody}
-          onChange={(event) => setFormBody(event.target.value)} className="bible-body-input" />
-
-        {error && <p className="bible-error" role="alert">{error}</p>}
-        {undo && <UndoToast inline message={undo.message} busy={undoBusy}
-          onUndo={() => void runUndo()} onDismiss={() => setUndo(null)} />}
-
-        {(view === "all" || view === "characters" || view === "relationship") && (
-          <RelationshipGraph entries={allEntries} readOnly={readOnly} busy={busy || loading}
-            onCreateRelation={createRelation} />
+          </section>
         )}
 
-        <div className="bible-groups">
-          {TYPE_ORDER.map((type) => {
-            const group = entries.filter((entry) => entry.type === type);
-            if (group.length === 0) return null;
-            return (
-              <section key={type} className="bible-group">
+        {showEntries && (
+          <div className="bible-groups">
+            {keyword && (
+              <p className="bible-result-hint">找到 {visibleEntries.length} 条匹配设定</p>
+            )}
+            {groups.map(({ type, group }) => (
+              <section key={type} className="bible-group" aria-label={TYPE_LABELS[type]}>
                 <h4>{TYPE_LABELS[type]}{type === "character" ? "（角色库）" : ""}</h4>
                 <ul>
-                  {group.map((entry) => (
-                    <li key={entry.id} className="bible-entry">
-                      {editingId === entry.id ? (
-                        <form className="bible-edit-form" onSubmit={(event) => {
-                          event.preventDefault();
-                          void saveEdit(entry);
-                        }}>
-                          <div className="bible-edit-row">
-                            <select aria-label="编辑条目类型" value={editType}
-                              onChange={(event) => setEditType(event.target.value as SettingEntryType)}>
-                              {TYPE_ORDER.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
-                            </select>
-                            <input aria-label="编辑条目名称" value={editName} maxLength={200}
-                              onChange={(event) => setEditName(event.target.value)} />
+                  {group.map((entry) => {
+                    const pairs = fieldPairs(entry);
+                    const body = entry.body.trim();
+                    const isLongBody = body.length > SHORT_BODY_LIMIT;
+                    const expanded = expandedIds.has(entry.id);
+                    const preview = isLongBody ? settingBodyPreview(body) : "";
+                    return (
+                      <li key={entry.id} className="bible-entry">
+                        {editingId === entry.id ? (
+                          <form className="bible-edit-form" onSubmit={(event) => {
+                            event.preventDefault();
+                            void saveEdit(entry);
+                          }}>
+                            <div className="bible-edit-row">
+                              <select aria-label="编辑条目类型" value={editType}
+                                onChange={(event) => setEditType(event.target.value as SettingEntryType)}>
+                                {TYPE_ORDER.map((value) => <option key={value} value={value}>{TYPE_LABELS[value]}</option>)}
+                              </select>
+                              <input aria-label="编辑条目名称" value={editName} maxLength={200}
+                                onChange={(event) => setEditName(event.target.value)} />
+                            </div>
+                            <input aria-label="编辑条目别名" placeholder="别名（用顿号或逗号分隔）"
+                              value={editAliases} onChange={(event) => setEditAliases(event.target.value)} />
+                            <textarea aria-label="编辑条目描述" placeholder="条目描述"
+                              value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+                            <div className="flex gap-2">
+                              <button type="submit" className="primary-button" disabled={busy || loading || readOnly}>保存修改</button>
+                              <button type="button" className="secondary-button" onClick={() => setEditingId(null)}>取消</button>
+                            </div>
+                          </form>
+                        ) : <>
+                          <div className="bible-entry-head">
+                            <strong>{entry.name}</strong>
+                            <span className="bible-entry-actions">
+                              <button type="button" className="link-button" disabled={readOnly || busy}
+                                onClick={() => startEdit(entry)}>编辑</button>
+                              {confirmDeleteId === entry.id ? (
+                                <span className="bible-delete-confirm">
+                                  <button type="button" className="danger-button" disabled={busy || readOnly}
+                                    onClick={() => void deleteEntry(entry.id)}>确认删除</button>
+                                  <button type="button" onClick={() => setConfirmDeleteId(null)}>取消</button>
+                                </span>
+                              ) : (
+                                <button type="button" className="link-button" disabled={readOnly}
+                                  onClick={() => setConfirmDeleteId(entry.id)}>删除</button>
+                              )}
+                            </span>
                           </div>
-                          <input aria-label="编辑条目别名" placeholder="别名（用顿号或逗号分隔）"
-                            value={editAliases} onChange={(event) => setEditAliases(event.target.value)} />
-                          <textarea aria-label="编辑条目描述" placeholder="条目描述"
-                            value={editBody} onChange={(event) => setEditBody(event.target.value)} />
-                          <div className="flex gap-2">
-                            <button type="submit" className="primary-button" disabled={busy || loading || readOnly}>保存修改</button>
-                            <button type="button" className="secondary-button" onClick={() => setEditingId(null)}>取消</button>
-                          </div>
-                        </form>
-                      ) : <>
-                        <div className="bible-entry-head">
-                          <strong>{entry.name}</strong>
-                          <span className="bible-entry-actions">
-                            <button type="button" className="link-button" disabled={readOnly || busy}
-                              onClick={() => startEdit(entry)}>编辑</button>
-                            {confirmDeleteId === entry.id ? (
-                              <span className="bible-delete-confirm">
-                                <button type="button" className="danger-button" disabled={busy || readOnly}
-                                  onClick={() => void deleteEntry(entry.id)}>确认删除</button>
-                                <button type="button" onClick={() => setConfirmDeleteId(null)}>取消</button>
-                              </span>
-                            ) : (
-                              <button type="button" className="link-button" disabled={readOnly}
-                                onClick={() => setConfirmDeleteId(entry.id)}>删除</button>
-                            )}
-                          </span>
-                        </div>
-                        {entry.aliases.length > 0 && <p className="bible-aliases">别名：{entry.aliases.join("、")}</p>}
-                        {entry.body && <p className="bible-entry-body">{entry.body}</p>}
-                      </>}
-                    </li>
-                  ))}
+                          {entry.aliases.length > 0 && <p className="bible-aliases">别名：{entry.aliases.join("、")}</p>}
+                          {pairs.length > 0 && (
+                            <dl className="bible-fields">
+                              {pairs.map(([label, value]) => (
+                                <div key={label} className="bible-field">
+                                  <dt>{label}</dt>
+                                  <dd>{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
+                          {body && (isLongBody ? (
+                            <div className="bible-body-block">
+                              {!expanded && <p className="bible-body-preview">{preview}</p>}
+                              {expanded && (
+                                <div className="bible-body-full">
+                                  <SettingBodyView blocks={parseSettingBody(body)} />
+                                </div>
+                              )}
+                              <button type="button" className="link-button bible-expand-toggle"
+                                aria-expanded={expanded} onClick={() => toggleExpanded(entry.id)}>
+                                {expanded ? "收起" : "展开全文"}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="bible-entry-body">
+                              <SettingBodyView blocks={parseSettingBody(body)} />
+                            </div>
+                          ))}
+                        </>}
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
-            );
-          })}
-          {!loading && entries.length === 0 && (
-            <p className="bible-empty">
-              {view === "characters"
-                ? "角色库还没有角色，从上方新增第一条角色设定开始。"
-                : view === "glossary"
-                  ? "词条库还没有词条，从上方新增第一条世界观/地点/规则等设定开始。"
-                  : "还没有设定条目，从上方新增第一条开始，或用冷启动扫描正文。"}
-            </p>
-          )}
-        </div>
-
-        <div className="bible-derivatives">
-          <h4>派生物（只读）{staleCount > 0 && <span className="bible-stale-badge">{staleCount} 个过期</span>}</h4>
-          <ul>
-            {derivatives.map((item) => (
-              <li key={item.path} className={item.stale ? "derivative-stale" : "derivative-fresh"}>
-                <span>{item.path}</span>
-                <span>{item.stale ? "已过期（被外部修改）" : "已同步"}</span>
-              </li>
             ))}
-          </ul>
-          {staleCount > 0 && (
-            <button type="button" className="primary-button" disabled={busy || readOnly} onClick={() => void regenerate()}>
-              重新生成派生物
-            </button>
-          )}
-        </div>
+            {!loading && visibleEntries.length === 0 && (
+              keyword ? (
+                <p className="bible-empty">没有找到匹配「{query.trim()}」的设定，换个关键词或切到「全部」试试。</p>
+              ) : (
+                <p className="bible-empty">
+                  {view === "characters"
+                    ? "角色库还没有角色，从上方新增第一条角色设定开始。"
+                    : view === "glossary"
+                      ? "词条库还没有词条，从上方新增第一条世界观/地点/规则等设定开始。"
+                      : "还没有设定条目，从上方新增第一条开始，或用冷启动扫描正文。"}
+                </p>
+              )
+            )}
+          </div>
+        )}
+
+        {showEntries && (
+          <div className="bible-derivatives">
+            <h4>派生物（只读）{staleCount > 0 && <span className="bible-stale-badge">{staleCount} 个过期</span>}</h4>
+            <ul>
+              {derivatives.map((item) => (
+                <li key={item.path} className={item.stale ? "derivative-stale" : "derivative-fresh"}>
+                  <span>{item.path}</span>
+                  <span>{item.stale ? "已过期（被外部修改）" : "已同步"}</span>
+                </li>
+              ))}
+            </ul>
+            {staleCount > 0 && (
+              <button type="button" className="primary-button" disabled={busy || readOnly} onClick={() => void regenerate()}>
+                重新生成派生物
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </ModalWindow>
   );
 }

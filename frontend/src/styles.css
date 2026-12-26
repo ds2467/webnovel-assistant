@@ -296,13 +296,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
   .modal-overlay { @apply fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-6; }
   .modal-overlay.is-minimized { @apply pointer-events-none items-end justify-start bg-transparent p-4; }
-  .modal-panel { @apply relative flex w-full max-w-md flex-col rounded-lg border border-line bg-paper p-5 shadow-xl; }
+  /* 弹窗高度兜底：内容再多也不超出视口，关闭按钮始终可见（标题栏滚动时吸顶） */
+  .modal-panel { @apply relative flex max-h-[calc(100vh-3rem)] w-full max-w-md flex-col overflow-y-auto rounded-lg border border-line bg-paper p-5 shadow-xl; }
   .modal-panel.is-maximized { @apply h-[calc(100vh-3rem)] w-[calc(100vw-3rem)] max-w-none overflow-y-auto rounded-none; }
   .modal-panel.is-minimized { @apply pointer-events-auto w-auto max-w-xs rounded-md p-2 shadow-lg; }
-  .modal-panel.is-minimized .window-titlebar { @apply border-b-0 p-0; }
+  .modal-panel.is-minimized .window-titlebar { @apply static m-0 rounded-none border-b-0 p-0; }
   .modal-panel.is-minimized > :not(.window-titlebar) { @apply hidden; }
-  /* 常规窗口标题栏：左侧标题，右侧最小化 / 最大化 / 关闭三按钮 */
-  .window-titlebar { @apply flex shrink-0 items-center justify-between gap-4 border-b border-line/70 pb-3; }
+  /* 常规窗口标题栏：左侧标题，右侧最小化 / 最大化 / 关闭三按钮；吸顶并铺满面板宽度 */
+  .window-titlebar { @apply sticky top-0 z-10 -mx-5 -mt-5 flex shrink-0 items-center justify-between gap-4 rounded-t-lg border-b border-line/70 bg-paper px-5 pb-3 pt-5; }
   .window-title { @apply truncate font-manuscript text-lg text-ink; }
   .window-controls { @apply flex shrink-0 items-center gap-1; }
   .window-control { @apply inline-flex h-7 w-7 items-center justify-center rounded text-muted transition hover:bg-black/5 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent; }
@@ -373,7 +374,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .wrapup-status-actions { @apply mt-2; }
   .wrapup-item button.wrapup-status-action { @apply inline-flex h-7 w-auto items-center rounded-md border border-line bg-paper px-2.5 text-[13px] text-ink no-underline transition hover:border-accent/50 hover:text-accent disabled:opacity-40; }
 
-  .bible-panel { @apply max-w-lg; }
+  .memo-panel { @apply max-w-lg; }
+  /* 作品设定：固定高度 + 内部分区滚动，标题栏/工具区/分类标签始终可见 */
+  .bible-panel { @apply flex h-[min(92vh,860px)] max-w-4xl flex-col overflow-hidden; }
+  .bible-toolbar { @apply mt-3 flex shrink-0 flex-col gap-2; }
+  .bible-main-tabs { @apply flex gap-1 border-b border-line; }
+  .bible-main-tabs button { @apply px-3 py-1.5 text-xs text-muted transition hover:text-ink; }
+  .bible-main-tabs button.is-active { @apply border-b-2 border-accent text-ink; }
+  .bible-search-row { @apply flex flex-wrap items-center gap-2; }
+  .bible-search { @apply h-9 min-w-40 flex-1 rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
+  .bible-search-row .cold-start-toggle { @apply w-auto shrink-0 justify-center whitespace-nowrap; }
+  .bible-type-tabs { @apply flex gap-1.5 overflow-x-auto pb-1; }
+  .bible-type-tab { @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-white/50 px-3 py-1 text-[13px] text-muted transition hover:border-accent/50 hover:text-ink; }
+  .bible-type-tab.is-active { @apply border-accent bg-accent/10 text-ink; }
+  .bible-type-count { @apply rounded-full bg-black/[0.06] px-1.5 text-[12px] leading-5 text-muted; }
+  .bible-type-tab.is-active .bible-type-count { @apply bg-accent/15 text-accent; }
+  .bible-scroll { @apply mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pr-1; }
+  .bible-scroll .cold-start { @apply mt-0; }
   .cold-start { @apply mt-3 rounded-md border border-line bg-paper/40 px-3 py-2; }
   .cold-start-toggle { @apply w-full justify-center; }
   .cold-start-hint { @apply mt-2 text-[12px] leading-5 text-muted; }
@@ -388,24 +405,52 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .cold-start-count { @apply text-[12px] text-muted; }
   .cold-start-item select { @apply ml-auto h-6 rounded border border-line bg-white/60 px-1 text-[12px] text-ink outline-none; }
   .cold-start-sample { @apply mt-1 truncate text-[12px] leading-4 text-muted/80; }
-  .bible-health { @apply mt-3 space-y-1 rounded-md border border-line bg-paper/60 px-3 py-2 text-[13px] leading-5; }
+  .bible-health { @apply space-y-1 rounded-md border border-line bg-paper/60 px-3 py-2 text-[13px] leading-5; }
   .bible-health li { @apply flex gap-1; }
   .health-error { @apply text-accent; }
   .health-warning { @apply text-[#a67c00]; }
-  .bible-create { @apply mt-4 flex items-center gap-2; }
+  .bible-create { @apply mt-3 flex shrink-0 items-center gap-2; }
   .bible-create select { @apply h-9 rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
   .bible-create input { @apply h-9 flex-1 rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
-  .bible-body-input { @apply mt-2 h-16 w-full resize-none rounded border border-line bg-white/60 px-2 py-1 text-xs text-ink outline-none focus:border-accent; }
+  .bible-body-input { @apply mt-2 h-16 w-full shrink-0 resize-none rounded border border-line bg-white/60 px-2 py-1 text-xs text-ink outline-none focus:border-accent; }
   .bible-error { @apply mt-2 text-[13px] text-accent; }
-  .bible-groups { @apply mt-4 max-h-56 space-y-3 overflow-y-auto pr-1; }
+  .bible-groups { @apply space-y-4; }
   .bible-group h4 { @apply text-[13px] font-semibold tracking-wide text-muted; }
-  .bible-group ul { @apply mt-1 space-y-1; }
-  .bible-entry { @apply rounded border border-line/70 bg-white/40 px-2 py-2; }
+  .bible-group ul { @apply mt-2 space-y-2; }
+  .bible-entry { @apply rounded-md border border-line/70 bg-white/50 px-3 py-2.5; }
   .bible-entry-head { @apply flex items-center justify-between gap-2; }
+  .bible-entry-head strong { @apply text-sm font-semibold text-ink; }
+  .bible-entry-actions { @apply flex shrink-0 items-center gap-2; }
   .bible-aliases { @apply mt-0.5 text-[12px] text-muted; }
-  .bible-entry-body { @apply mt-1 text-[13px] leading-5 text-ink/80; }
+  .bible-fields { @apply mt-2 grid grid-cols-1 gap-x-4 gap-y-1 rounded border border-line/60 bg-paper/60 px-2.5 py-2 text-[13px] leading-5 sm:grid-cols-2; }
+  .bible-field { @apply flex min-w-0 gap-1.5; }
+  .bible-field dt { @apply shrink-0 text-muted; }
+  .bible-field dt::after { content: "："; }
+  .bible-field dd { @apply m-0 min-w-0 break-words text-ink; }
+  .bible-body-block,
+  .bible-entry-body { @apply mt-2 text-[13px] leading-6 text-ink/85; }
+  .bible-body-preview { @apply break-words text-ink/75; }
+  .bible-body-full { @apply max-h-80 overflow-y-auto rounded-md border border-line/60 bg-paper/70 px-3 py-2; }
+  .bible-body-block .bible-expand-toggle { @apply mt-1.5 inline-block text-[13px] text-accent; }
+  .bible-result-hint { @apply text-[12px] text-muted; }
   .bible-delete-confirm { @apply flex items-center gap-2; }
   .bible-empty { @apply py-6 text-center text-xs text-muted; }
+  /* 设定正文的轻量排版（标题 / 段落 / 列表 / 引用 / 表格） */
+  .setting-body { @apply space-y-2 break-words; }
+  .setting-body-heading { @apply mt-1 font-semibold text-ink; }
+  .setting-body-h3 { @apply text-sm; }
+  .setting-body-h4,
+  .setting-body-h5 { @apply text-[13px]; }
+  .setting-body-h6 { @apply text-[12px] text-muted; }
+  .setting-body-para { @apply break-words; }
+  .setting-body-list { @apply list-disc space-y-1 pl-5; }
+  .setting-body-list.is-ordered { @apply list-decimal; }
+  .setting-body-quote { @apply space-y-1 border-l-2 border-accent/40 bg-accent/[0.04] py-1 pl-3 text-ink/85; }
+  .setting-body-table-wrap { @apply max-w-full overflow-x-auto rounded border border-line/60; }
+  .setting-body-table { @apply w-full border-collapse text-left text-[13px] leading-5; }
+  .setting-body-table th { @apply bg-canvas/60 px-2 py-1 font-medium text-ink; }
+  .setting-body-table td { @apply border-t border-line/50 px-2 py-1 align-top text-ink/85; }
+  .setting-body-pre { @apply overflow-x-auto whitespace-pre-wrap break-words rounded bg-canvas/60 px-2 py-1.5 text-[12px] leading-5 text-ink/80; }
   .bible-derivatives { @apply mt-4 border-t border-line pt-3; }
   .bible-derivatives h4 { @apply flex items-center gap-2 text-[13px] font-semibold tracking-wide text-muted; }
   .bible-derivatives ul { @apply mt-2 space-y-1; }

@@ -173,6 +173,7 @@ const graphBible: BibleDocumentResponse = {
 it("test_人物关系图谱_解析关系边并快速添加关系", async () => {
   const api = fakeApi({ getBible: vi.fn().mockResolvedValue(graphBible) });
   mount(api);
+  await userEvent.click(await screen.findByRole("tab", { name: "关系图谱" }));
   const graph = await screen.findByRole("region", { name: "人物关系图谱" });
   expect(within(graph).getByText("林朔 — 师徒 → 顾雪")).toBeInTheDocument();
   expect(within(graph).getByText(/与无名氏结仇/)).toBeInTheDocument();
@@ -193,6 +194,96 @@ it("test_人物关系图谱_解析关系边并快速添加关系", async () => {
   await waitFor(() => expect(api.createBibleEntry).toHaveBeenCalledWith("project-1", {
     type: "relationship", name: "盟友", body: "并肩作战", refs: ["ch-1", "ch-2"],
   }));
+});
+
+const mixedBible: BibleDocumentResponse = {
+  sourceHash: "hash-mixed",
+  entries: [
+    entry,
+    {
+      id: "ch-1", type: "character", name: "林澈", aliases: ["阿澈"],
+      fields: { 角色: "主角", 状态: "活跃" },
+      refs: [],
+      body: "### 核心\n\n| 项 | 内容 |\n|---|---|\n| 定位 | 落难少主 |\n\n- 记仇，**嘴硬心软**\n- 随身携带断剑\n\n#### 成长线\n\n从落难少主到一方枭雄，前期隐忍、中期反扑、后期立规矩。\n\n- 不信任任何人，只信证据\n- 对旧部极为护短\n\n> 待补：中后期成长弧线",
+    },
+  ],
+};
+
+it("test_分类标签_可按类型切换并查看全部", async () => {
+  const api = fakeApi({ getBible: vi.fn().mockResolvedValue(mixedBible) });
+  mount(api);
+  await waitFor(() => expect(screen.getByText("雾都")).toBeInTheDocument());
+  const tabs = screen.getByRole("tablist", { name: "设定分类" });
+
+  await userEvent.click(within(tabs).getByRole("tab", { name: /人物/ }));
+  expect(screen.queryByText("雾都")).not.toBeInTheDocument();
+  expect(screen.getByText("林澈")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "人物（角色库）" })).toBeInTheDocument();
+
+  await userEvent.click(within(tabs).getByRole("tab", { name: /全部/ }));
+  expect(screen.getByText("雾都")).toBeInTheDocument();
+  expect(screen.getByText("林澈")).toBeInTheDocument();
+});
+
+it("test_搜索设定_按名称别名和设定内容过滤", async () => {
+  const api = fakeApi({ getBible: vi.fn().mockResolvedValue(mixedBible) });
+  mount(api);
+  await waitFor(() => expect(screen.getByText("雾都")).toBeInTheDocument());
+  const search = screen.getByLabelText("搜索设定");
+
+  await userEvent.type(search, "断剑");
+  expect(screen.getByText("林澈")).toBeInTheDocument();
+  expect(screen.queryByText("雾都")).not.toBeInTheDocument();
+  expect(screen.getByText(/找到 1 条匹配设定/)).toBeInTheDocument();
+
+  await userEvent.clear(search);
+  await userEvent.type(search, "阿澈");
+  expect(screen.getByText("林澈")).toBeInTheDocument();
+  expect(screen.queryByText("雾都")).not.toBeInTheDocument();
+
+  await userEvent.clear(search);
+  await userEvent.type(search, "不存在的关键词");
+  expect(screen.getByText(/没有找到匹配/)).toBeInTheDocument();
+});
+
+it("test_长设定条目_字段结构化展示且正文折叠可展开", async () => {
+  const api = fakeApi({ getBible: vi.fn().mockResolvedValue(mixedBible) });
+  mount(api);
+  await waitFor(() => expect(screen.getByText("林澈")).toBeInTheDocument());
+
+  // 结构化的字段以键值形式展示。
+  expect(screen.getByText("角色")).toBeInTheDocument();
+  expect(screen.getByText("主角")).toBeInTheDocument();
+  expect(screen.getByText("活跃")).toBeInTheDocument();
+
+  // 长正文默认折叠为摘要，不把原始 markdown 直接堆在卡片里。
+  expect(screen.queryByText("记仇，嘴硬心软")).not.toBeInTheDocument();
+  const card = screen.getByText("林澈").closest("li") as HTMLElement;
+  const expand = within(card).getByRole("button", { name: "展开全文" });
+  await userEvent.click(expand);
+  expect(screen.getByText("核心")).toBeInTheDocument();
+  expect(screen.getByText("定位")).toBeInTheDocument();
+  expect(screen.getByText("记仇，嘴硬心软")).toBeInTheDocument();
+  expect(screen.getByText("待补：中后期成长弧线")).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "收起" })).toBeInTheDocument();
+});
+
+it("test_人物较多时关系图谱改用网格排布避免节点重叠", async () => {
+  const manyCharacters: BibleDocumentResponse = {
+    sourceHash: "hash-many",
+    entries: Array.from({ length: 12 }, (_, index) => ({
+      id: `ch-${index}`, type: "character" as const, name: `角色${index}`,
+      aliases: [], fields: {}, refs: [], body: "",
+    })),
+  };
+  const api = fakeApi({ getBible: vi.fn().mockResolvedValue(manyCharacters) });
+  mount(api);
+  await userEvent.click(await screen.findByRole("tab", { name: "关系图谱" }));
+  const svg = await screen.findByRole("img", { name: "人物关系图" });
+  const [, , width, height] = (svg.getAttribute("viewBox") ?? "0 0 0 0").split(" ").map(Number);
+  expect(width).toBeGreaterThan(360);
+  expect(height).toBeGreaterThanOrEqual(228);
+  expect(screen.getByRole("button", { name: "人物节点 角色11" })).toBeInTheDocument();
 });
 
 const scanResult: ColdStartScanResult = {

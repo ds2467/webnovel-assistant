@@ -73,7 +73,7 @@ export function OutlinePanel({
   if (!open) return null;
 
   return (
-    <ModalWindow label="大纲与章卡" title="大纲与章卡" panelClassName="bible-panel outline-panel" onClose={onClose}>
+    <ModalWindow label="大纲与章卡" title="大纲与章卡" panelClassName="outline-panel" onClose={onClose}>
         <p className="modal-subtitle">大纲规划全书结构；章卡绑定章节，人物/场景填写圣经条目 id（逗号分隔）。</p>
         <div className="outline-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "outline"}

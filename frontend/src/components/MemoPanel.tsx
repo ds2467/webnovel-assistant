@@ -162,7 +162,7 @@ export function MemoPanel({ open, onClose, project, api, readOnly = false, onSav
   if (!open) return null;
 
   return (
-    <ModalWindow label="备忘录" title="备忘录" panelClassName="bible-panel memo-panel" onClose={onClose}>
+    <ModalWindow label="备忘录" title="备忘录" panelClassName="memo-panel" onClose={onClose}>
       <p className="modal-subtitle">支持保存多份备忘录，用下拉框切换；保存为本地文件，只在你确认发送 AI 上下文时随请求发送。</p>
       {readOnly && <p className="bible-readonly">项目处于只读保护状态，备忘录暂不可修改。</p>}
       <div className="memo-toolbar">
