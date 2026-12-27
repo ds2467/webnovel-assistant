@@ -201,6 +201,72 @@ def test_download_verifies_checksum_and_reuses_cached_file(tmp_path, monkeypatch
     assert calls.count("https://example.invalid/ShiMo.exe") == 1
 
 
+def test_download_falls_back_to_mirror_when_github_release_assets_blocked(tmp_path, monkeypatch):
+    exe_bytes = b"MZ" + b"M" * (updater.MIN_EXE_BYTES + 10)
+    digest = hashlib.sha256(exe_bytes).hexdigest()
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        url = request.full_url
+        calls.append(url)
+        if url == "https://updates.invalid/latest":
+            return FakeResponse(json.dumps(_release_payload(exe_bytes=exe_bytes, digest=digest)).encode())
+        if url == "https://example.invalid/ShiMo.exe":
+            raise urllib.error.URLError("release-assets host blocked")
+        if url == "https://gh-proxy.org/https://example.invalid/ShiMo.exe":
+            return FakeResponse(exe_bytes)
+        raise urllib.error.URLError("unexpected url")
+
+    monkeypatch.setattr(updater, "urlopen", fake_urlopen)
+    service = UpdateService(
+        tmp_path,
+        api_url="https://updates.invalid/latest",
+        frozen=True,
+        executable=tmp_path / "ShiMo.exe",
+    )
+    service.check(force=True)
+    result = service.download()
+    assert result["ready"] is True
+    assert calls[1] == "https://example.invalid/ShiMo.exe"
+    assert calls[2] == "https://gh-proxy.org/https://example.invalid/ShiMo.exe"
+    saved = tmp_path / "updates" / result["fileName"]
+    assert hashlib.sha256(saved.read_bytes()).hexdigest() == digest
+
+
+def test_download_fetches_checksum_and_asset_through_mirrors(tmp_path, monkeypatch):
+    exe_bytes = b"MZ" + b"N" * (updater.MIN_EXE_BYTES + 10)
+    digest = hashlib.sha256(exe_bytes).hexdigest()
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        url = request.full_url
+        calls.append(url)
+        if url == "https://updates.invalid/latest":
+            payload = _release_payload(exe_bytes=exe_bytes, digest=None, include_checksum_asset=True)
+            return FakeResponse(json.dumps(payload).encode())
+        if url.startswith("https://example.invalid/"):
+            raise urllib.error.URLError("github download host blocked")
+        if url.endswith("ShiMo.exe.sha256"):
+            return FakeResponse(f"{digest}  ShiMo.exe\n".encode())
+        if url.endswith("/ShiMo.exe"):
+            return FakeResponse(exe_bytes)
+        raise urllib.error.URLError("unexpected url")
+
+    monkeypatch.setattr(updater, "urlopen", fake_urlopen)
+    service = UpdateService(
+        tmp_path,
+        api_url="https://updates.invalid/latest",
+        frozen=True,
+        executable=tmp_path / "ShiMo.exe",
+    )
+    service.check(force=True)
+    result = service.download()
+    assert result["ready"] is True
+    assert any(url.startswith("https://gh-proxy.org/https://example.invalid/") for url in calls)
+    saved = tmp_path / "updates" / result["fileName"]
+    assert hashlib.sha256(saved.read_bytes()).hexdigest() == digest
+
+
 def test_download_resolves_sidebar_checksum_file(tmp_path, monkeypatch):
     exe_bytes = b"MZ" + b"B" * (updater.MIN_EXE_BYTES + 10)
     digest = hashlib.sha256(exe_bytes).hexdigest()

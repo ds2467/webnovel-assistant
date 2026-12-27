@@ -27,8 +27,14 @@ UPDATE_ASSET_NAME = "ShiMo.exe"
 UPDATE_CHECKSUM_SUFFIX = ".sha256"
 USER_AGENT = f"ShiMoUpdater/{__version__}"
 DEFAULT_CHECK_TIMEOUT_SECONDS = 8.0
-DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 180.0
+DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 300.0
+DIRECT_DOWNLOAD_TIMEOUT_SECONDS = 15.0
 DEFAULT_CHECK_INTERVAL_SECONDS = 600.0
+DEFAULT_DOWNLOAD_MIRRORS = (
+    "https://gh-proxy.org/",
+    "https://ghproxy.net/",
+)
+DOWNLOAD_MIRROR_ENV = "SHIMO_UPDATE_MIRRORS"
 MIN_EXE_BYTES = 1_000_000
 DOWNLOAD_CHUNK_BYTES = 64 * 1024
 
@@ -333,20 +339,47 @@ class UpdateService:
                 digest.update(chunk)
         return digest.hexdigest()
 
+    @staticmethod
+    def _mirror_prefixes() -> list[str]:
+        raw = os.environ.get(DOWNLOAD_MIRROR_ENV, "").strip()
+        configured = (
+            [part.strip() for part in raw.split(",") if part.strip()]
+            if raw
+            else list(DEFAULT_DOWNLOAD_MIRRORS)
+        )
+        prefixes: list[str] = []
+        for item in configured:
+            if not item.startswith(("http://", "https://")):
+                continue
+            prefixes.append(item if item.endswith("/") else item + "/")
+        return prefixes
+
+    def _candidate_urls(self, url: str) -> list[str]:
+        candidates = [url]
+        for prefix in self._mirror_prefixes():
+            candidate = f"{prefix}{url}"
+            if candidate not in candidates:
+                candidates.append(candidate)
+        return candidates
+
     def _resolve_checksum(self, release: dict[str, Any]) -> str:
         if release.get("sha256"):
             return str(release["sha256"]).lower()
         checksum_url = str(release.get("checksumUrl") or "")
         if not checksum_url:
             return ""
-        request = Request(checksum_url, headers={"User-Agent": USER_AGENT})
-        try:
-            with urlopen(request, timeout=self.check_timeout) as response:
-                text = response.read(4096).decode("utf-8", errors="ignore")
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-            return ""
-        token = text.strip().split()[0] if text.strip() else ""
-        return token.lower() if re.fullmatch(r"[0-9a-fA-F]{64}", token) else ""
+        timeout = min(self.download_timeout, DIRECT_DOWNLOAD_TIMEOUT_SECONDS)
+        for candidate in self._candidate_urls(checksum_url):
+            request = Request(candidate, headers={"User-Agent": USER_AGENT})
+            try:
+                with urlopen(request, timeout=timeout) as response:
+                    text = response.read(4096).decode("utf-8", errors="ignore")
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+                continue
+            token = text.strip().split()[0] if text.strip() else ""
+            if re.fullmatch(r"[0-9a-fA-F]{64}", token):
+                return token.lower()
+        return ""
 
     def download(self) -> dict[str, Any]:
         if not self.can_install():
@@ -381,42 +414,61 @@ class UpdateService:
 
         self.updates_dir.mkdir(parents=True, exist_ok=True)
         part = target.with_name(target.name + ".part")
-        digest = hashlib.sha256()
-        size = 0
-        request = Request(release["downloadUrl"], headers={"User-Agent": USER_AGENT})
-        try:
-            with urlopen(request, timeout=self.download_timeout) as response, open(
-                part, "wb"
-            ) as handle:
-                while True:
-                    chunk = response.read(DOWNLOAD_CHUNK_BYTES)
-                    if not chunk:
-                        break
-                    handle.write(chunk)
-                    digest.update(chunk)
-                    size += len(chunk)
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            part.unlink(missing_ok=True)
-            raise WorkbenchError(
-                "UPDATE_DOWNLOAD_FAILED",
-                "下载更新包失败，请检查网络后重试。",
-                502,
-            ) from exc
-
         expected_size = int(release.get("assetSize") or 0)
-        if size < MIN_EXE_BYTES or (expected_size and size != expected_size):
+        last_problem = ""
+        last_error: Exception | None = None
+        for index, url in enumerate(self._candidate_urls(release["downloadUrl"])):
             part.unlink(missing_ok=True)
+            digest = hashlib.sha256()
+            size = 0
+            timeout = (
+                min(self.download_timeout, DIRECT_DOWNLOAD_TIMEOUT_SECONDS)
+                if index == 0
+                else self.download_timeout
+            )
+            request = Request(url, headers={"User-Agent": USER_AGENT})
+            try:
+                with urlopen(request, timeout=timeout) as response, open(
+                    part, "wb"
+                ) as handle:
+                    while True:
+                        chunk = response.read(DOWNLOAD_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                        digest.update(chunk)
+                        size += len(chunk)
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                part.unlink(missing_ok=True)
+                last_error = exc
+                last_problem = "network"
+                continue
+
+            if size < MIN_EXE_BYTES or (expected_size and size != expected_size):
+                part.unlink(missing_ok=True)
+                last_problem = "size"
+                continue
+            if digest.hexdigest().lower() != expected_sha:
+                part.unlink(missing_ok=True)
+                last_problem = "checksum"
+                continue
+            part.replace(target)
+            release["sha256"] = expected_sha
+            return self._download_result(target, release)
+
+        if last_problem == "size":
             raise WorkbenchError(
                 "UPDATE_DOWNLOAD_FAILED", "更新包大小异常，已取消安装。", 502
-            )
-        if digest.hexdigest().lower() != expected_sha:
-            part.unlink(missing_ok=True)
+            ) from last_error
+        if last_problem == "checksum":
             raise WorkbenchError(
                 "UPDATE_DOWNLOAD_FAILED", "更新包校验失败，已取消安装。", 502
-            )
-        part.replace(target)
-        release["sha256"] = expected_sha
-        return self._download_result(target, release)
+            ) from last_error
+        raise WorkbenchError(
+            "UPDATE_DOWNLOAD_FAILED",
+            "下载更新包失败：无法连接 GitHub 下载服务器或加速镜像，请检查网络后重试。",
+            502,
+        ) from last_error
 
     def _download_result(self, path: Path, release: dict[str, Any]) -> dict[str, Any]:
         return {
