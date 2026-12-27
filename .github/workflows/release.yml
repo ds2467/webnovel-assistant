@@ -38,15 +38,28 @@ jobs:
           npm run build
 
       - name: Install backend dependencies
+        shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[packaging]"
+          python -m pip install -e ".[packaging]"
+          python -c "import sys, PyInstaller; print('python:', sys.executable); print('pyinstaller:', PyInstaller.__version__)"
 
       - name: Build desktop executable
+        shell: pwsh
         env:
           SHIMO_BUILD_NUMBER: ${{ github.run_number }}
           SHIMO_BUILD_COMMIT: ${{ github.sha }}
-        run: python scripts/build_desktop.py --skip-frontend
+        run: |
+          $output = & python scripts/build_desktop.py --skip-frontend 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Output $output
+          if ($code -ne 0) {
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Build desktop executable failed" -Encoding utf8
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '```' -Encoding utf8
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $output -Encoding utf8
+            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '```' -Encoding utf8
+            exit $code
+          }
 
       - name: Prepare release assets
         shell: pwsh
