@@ -50,8 +50,10 @@ jobs:
           SHIMO_BUILD_NUMBER: ${{ github.run_number }}
           SHIMO_BUILD_COMMIT: ${{ github.sha }}
         run: |
+          $ErrorActionPreference = 'Continue'
           $output = & python scripts/build_desktop.py --skip-frontend 2>&1 | Out-String
           $code = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
           Write-Output $output
           if ($code -ne 0) {
             Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Build desktop executable failed" -Encoding utf8
