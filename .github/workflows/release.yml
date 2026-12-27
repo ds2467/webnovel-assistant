@@ -59,20 +59,29 @@ jobs:
           Set-Content -LiteralPath build-output.log -Value $output -Encoding utf8
           Write-Output $output
           if ($code -ne 0) {
+            $text = $output
+            $clean = $text -replace "`e\[[0-9;]*m", ""
+            $clean = $clean -replace "`r", ""
+            $lines = @($clean -split "`n" | Where-Object { $_.Trim() -ne "" })
+            $joined = (($lines | Select-Object -Last 25) -join " | ")
+            if ([string]::IsNullOrWhiteSpace($joined)) { $joined = "build failed with no output" }
             try {
-              $clean = (($text = $output) -replace "`e\[[0-9;]*m", "") -replace "`r", ""
-              $lines = @($clean -split "`n" | Where-Object { $_.Trim() -ne "" })
-              $joined = (($lines | Select-Object -Last 20) -join " | ")
               $headers = @{
                 Authorization = "Bearer $env:GH_TOKEN"
                 Accept = "application/vnd.github+json"
                 "User-Agent" = "shimo-ci"
               }
-              for ($i = 0, $n = 0; $i -lt $joined.Length; $i += 100, $n++) {
-                $chunk = $joined.Substring($i, [Math]::Min(100, $joined.Length - $i))
-                $body = @{ state = "success"; context = ("diag-{0:D2}" -f $n); description = $chunk } | ConvertTo-Json -Compress
-                $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA"
+              $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA"
+              $i = 0
+              $n = 0
+              while ($i -lt $joined.Length) {
+                $len = [Math]::Min(100, $joined.Length - $i)
+                $chunk = $joined.Substring($i, $len)
+                $ctx = "diag-" + $n.ToString("D2")
+                $body = @{ state = "success"; context = $ctx; description = $chunk } | ConvertTo-Json -Compress
                 Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Body $body -ContentType "application/json" | Out-Null
+                $i += 100
+                $n += 1
               }
             } catch {
               Write-Output "diagnostic post failed: $($_.Exception.Message)"
