@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  statuses: write
 
 concurrency:
   group: auto-release-main
@@ -16,6 +15,9 @@ concurrency:
 jobs:
   build-and-release:
     runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,44 +52,7 @@ jobs:
         env:
           SHIMO_BUILD_NUMBER: ${{ github.run_number }}
           SHIMO_BUILD_COMMIT: ${{ github.sha }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $ErrorActionPreference = 'Continue'
-          $output = & python scripts/build_desktop.py --skip-frontend 2>&1 | Out-String
-          $code = $LASTEXITCODE
-          $ErrorActionPreference = 'Stop'
-          Set-Content -LiteralPath build-output.log -Value $output -Encoding utf8
-          Write-Output $output
-          if ($code -ne 0) {
-            $text = $output
-            $clean = $text -replace "`e\[[0-9;]*m", ""
-            $clean = $clean -replace "`r", ""
-            $lines = @($clean -split "`n" | Where-Object { $_.Trim() -ne "" })
-            $joined = (($lines | Select-Object -Last 25) -join " | ")
-            if ([string]::IsNullOrWhiteSpace($joined)) { $joined = "build failed with no output" }
-            try {
-              $headers = @{
-                Authorization = "Bearer $env:GH_TOKEN"
-                Accept = "application/vnd.github+json"
-                "User-Agent" = "shimo-ci"
-              }
-              $uri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA"
-              $i = 0
-              $n = 0
-              while ($i -lt $joined.Length) {
-                $len = [Math]::Min(100, $joined.Length - $i)
-                $chunk = $joined.Substring($i, $len)
-                $ctx = "diag-" + $n.ToString("D2")
-                $body = @{ state = "success"; context = $ctx; description = $chunk } | ConvertTo-Json -Compress
-                Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -Body $body -ContentType "application/json" | Out-Null
-                $i += 100
-                $n += 1
-              }
-            } catch {
-              Write-Output "diagnostic post failed: $($_.Exception.Message)"
-            }
-            exit $code
-          }
+        run: python scripts/build_desktop.py --skip-frontend
 
       - name: Prepare release assets
         shell: pwsh

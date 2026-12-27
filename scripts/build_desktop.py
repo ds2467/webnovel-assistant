@@ -28,6 +28,16 @@ DIST_EXE = ROOT / "dist" / "ShiMo.exe"
 BUILD_INFO_FILE = ROOT / "app" / "_build_info.py"
 
 
+def configure_stdio() -> None:
+    """Make Chinese build output safe on Windows consoles/code pages such as cp1252."""
+
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def write_build_info(build_number: int, commit: str) -> None:
     """Bake the release build number into the packaged executable."""
 
@@ -71,6 +81,7 @@ def build_executable() -> Path:
 
 
 def main() -> None:
+    configure_stdio()
     parser = argparse.ArgumentParser(description="构建拾墨创作工作台独立可执行文件")
     parser.add_argument(
         "--skip-frontend", action="store_true", help="跳过 npm run build，复用已有 app/static"
