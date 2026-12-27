@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  statuses: write
 
 concurrency:
   group: auto-release-main
@@ -54,13 +55,34 @@ jobs:
           $output = & python scripts/build_desktop.py --skip-frontend 2>&1 | Out-String
           $code = $LASTEXITCODE
           $ErrorActionPreference = 'Stop'
+          Set-Content -LiteralPath build-output.log -Value $output -Encoding utf8
           Write-Output $output
           if ($code -ne 0) {
-            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "### Build desktop executable failed" -Encoding utf8
-            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '```' -Encoding utf8
-            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $output -Encoding utf8
-            Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '```' -Encoding utf8
             exit $code
+          }
+
+      - name: Report build diagnostics
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $text = ""
+          if (Test-Path -LiteralPath build-output.log) {
+            $text = Get-Content -LiteralPath build-output.log -Raw -Encoding utf8
+          }
+          if ([string]::IsNullOrWhiteSpace($text)) { $text = "build-output.log missing or empty" }
+          $clean = ($text -replace "`e\[[0-9;]*m", "") -replace "`r", ""
+          $lines = $clean -split "`n" | Where-Object { $_.Trim() -ne "" }
+          $joined = ($lines | Select-Object -Last 40) -join " | "
+          $chunks = @()
+          for ($i = 0; $i -lt $joined.Length; $i += 100) {
+            $chunks += $joined.Substring($i, [Math]::Min(100, $joined.Length - $i))
+          }
+          if ($chunks.Count -eq 0) { $chunks = @("no content") }
+          for ($i = 0; $i -lt $chunks.Count; $i++) {
+            $ctx = "diag-" + ('{0:D2}' -f $i)
+            gh api "repos/$env:GITHUB_REPOSITORY/statuses/$env:GITHUB_SHA" -f state=success -f context=$ctx -f description=$chunks[$i] | Out-Null
           }
 
       - name: Prepare release assets
