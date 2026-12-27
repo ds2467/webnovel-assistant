@@ -40,3 +40,6 @@ client_profile.json
 central.log
 
 /release/
+
+# 打包时由 scripts/build_desktop.py 写入的构建号元数据
+app/_build_info.py

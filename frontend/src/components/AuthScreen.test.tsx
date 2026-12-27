@@ -12,6 +12,7 @@ vi.mock("../api/auth", () => ({
 }));
 
 import { loginAccount, registerAccount, setupAdmin } from "../api/auth";
+import { OPEN_UPDATE_EVENT } from "../lib/updateEvents";
 import { AuthScreen } from "./AuthScreen";
 
 const bootstrap = { startupToken: "startup", csrfToken: "csrf" };
@@ -68,6 +69,30 @@ it("test_版本过低_展示升级提示并阻止登录操作", () => {
   expect(screen.getByRole("alert")).toHaveTextContent("中心服务要求至少 2.0.0");
   expect(screen.getByRole("button", { name: "已升级，重新检测" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "登录" })).not.toBeInTheDocument();
+});
+
+it("test_版本过低页_提供检查更新入口", async () => {
+  const listener = vi.fn();
+  window.addEventListener(OPEN_UPDATE_EVENT, listener);
+  try {
+    render(
+      <AuthScreen
+        bootstrap={bootstrap}
+        status={makeStatus({
+          clientSupported: false,
+          clientVersion: "1.9.0",
+          minClientVersion: "2.0.0",
+          upgradeMessage: "请升级客户端后再登录",
+        })}
+        onAuthenticated={() => {}}
+        onRetryStatus={() => {}}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "检查更新" }));
+    expect(listener).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener(OPEN_UPDATE_EVENT, listener);
+  }
 });
 
 it("test_登录页_默认展示登录并可切换到邀请码注册", async () => {

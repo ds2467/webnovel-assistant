@@ -4,6 +4,7 @@ interface ShellApi {
   get_bootstrap: () => Promise<ShellBootstrap>;
   select_directory: () => Promise<string | null>;
   open_external: (url: string) => Promise<boolean>;
+  quit_for_update: () => Promise<boolean>;
 }
 
 declare global {
@@ -28,6 +29,10 @@ export class ShellBridge {
 
   openExternal(url: string): Promise<boolean> {
     return this.api.open_external(url);
+  }
+
+  quitForUpdate(): Promise<boolean> {
+    return this.api.quit_for_update();
   }
 }
 

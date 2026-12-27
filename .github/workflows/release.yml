@@ -1,0 +1,78 @@
+name: Auto Release Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release-main
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[packaging]"
+
+      - name: Build desktop executable
+        env:
+          SHIMO_BUILD_NUMBER: ${{ github.run_number }}
+          SHIMO_BUILD_COMMIT: ${{ github.sha }}
+        run: python scripts/build_desktop.py --skip-frontend
+
+      - name: Prepare release assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+          Copy-Item dist/ShiMo.exe release-assets/ShiMo.exe
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath release-assets/ShiMo.exe).Hash.ToLowerInvariant()
+          "$hash  ShiMo.exe" | Set-Content -LiteralPath release-assets/ShiMo.exe.sha256 -Encoding ascii
+          $version = python -c "from app import __version__; print(__version__)"
+          $label = "ShiMo-v$version-build.${{ github.run_number }}-win64"
+          New-Item -ItemType Directory -Path "release-folder/$label" -Force | Out-Null
+          Copy-Item release-assets/ShiMo.exe "release-folder/$label/ShiMo.exe"
+          if (Test-Path -LiteralPath "桌面软件打包说明.md") {
+            Copy-Item "桌面软件打包说明.md" "release-folder/$label/"
+            Copy-Item "桌面软件打包说明.md" release-assets/
+          }
+          Compress-Archive -Path "release-folder/$label/*" -DestinationPath "release-assets/ShiMo-v$version-build.${{ github.run_number }}-win64.zip"
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v$env:RELEASE_VERSION-build.${{ github.run_number }}"
+          $title = "拾墨 $env:RELEASE_VERSION (Build ${{ github.run_number }})"
+          $notes = "由 GitHub Actions 自动构建发布。构建号：${{ github.run_number }}；提交：${{ github.sha }}"
+          $zip = Get-ChildItem release-assets -Filter "*.zip" | Select-Object -First 1
+          gh release create $tag release-assets/ShiMo.exe release-assets/ShiMo.exe.sha256 $zip.FullName --title $title --notes $notes --target "${{ github.sha }}" --latest

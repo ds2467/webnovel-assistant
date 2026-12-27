@@ -13,6 +13,8 @@ from app.api import register_error_handlers, register_routes
 from app.api_routes.ai_service import register_ai_service_routes
 from app.api_routes.central import register_central_routes
 from app.api_routes.local_auth import register_local_auth_routes
+from app.api_routes.update import register_update_routes
+from app.updater import UpdateService
 from app.llm_credentials import CredentialStore
 from app.llm_gateway import ModelGateway
 from app.logging_config import configure_logging
@@ -224,6 +226,7 @@ def create_app(
     app.state.startup_token = startup_token or secrets.token_urlsafe(32)
     app.state.csrf_token = csrf_token or secrets.token_urlsafe(32)
     app.state.client_base_dir = base_dir
+    app.state.update_service = UpdateService(base_dir)
     # 2.0 model path: credentials live in LOCALAPPDATA, never in a project root.
     # In client mode they are further isolated per user account.
     app.state.credential_store = CredentialStore(base_dir=base_dir, per_user=per_user)
@@ -375,6 +378,7 @@ def create_app(
     register_error_handlers(app)
     register_routes(app)
     register_local_auth_routes(app)
+    register_update_routes(app)
     register_ai_service_routes(app)
     register_ui(app)
     return app

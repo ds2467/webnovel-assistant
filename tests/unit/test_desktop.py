@@ -26,10 +26,14 @@ class FakeWindow:
     def __init__(self, selected):
         self.selected = selected
         self.dialog_kind = None
+        self.destroyed = False
 
     def create_file_dialog(self, kind):
         self.dialog_kind = kind
         return self.selected
+
+    def destroy(self):
+        self.destroyed = True
 
 
 def test_single_instance_guard_releases_acquired_mutex():
@@ -95,4 +99,16 @@ def test_shell_bridge_opens_only_http_links(monkeypatch):
     for bad in ("about:blank", "javascript:alert(1)", "file:///C:/secret", ""):
         with pytest.raises(ValueError):
             bridge.open_external(bad)
+
+
+def test_shell_bridge_quit_for_update_destroys_attached_window():
+    """The updater asks the shell to close the window before swapping ShiMo.exe."""
+
+    bridge = ShellBridge("startup", "csrf")
+    assert bridge.quit_for_update() is False
+
+    window = FakeWindow(None)
+    bridge.attach(window)
+    assert bridge.quit_for_update() is True
+    assert window.destroyed is True
 

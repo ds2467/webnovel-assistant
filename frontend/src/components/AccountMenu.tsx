@@ -5,6 +5,7 @@ import { ApiError } from "../api/core";
 import type { ShellBootstrap } from "../types";
 import type { CentralUserView } from "../types/auth";
 import type { ShellBridge } from "../shell";
+import { requestUpdateCheck } from "../lib/updateEvents";
 import { AiServiceDialog } from "./AiServiceDialog";
 
 interface ChangePasswordFormProps {
@@ -245,6 +246,17 @@ export function AccountMenu({
               AI 服务
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className="account-action"
+            onClick={() => {
+              setOpen(false);
+              requestUpdateCheck();
+            }}
+          >
+            检查更新
+          </button>
           {user.role === "admin" && adminUrl && (
             <button
               type="button"

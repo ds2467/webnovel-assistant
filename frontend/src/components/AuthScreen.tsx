@@ -7,6 +7,7 @@ import {
 } from "../api/auth";
 import type { ShellBootstrap } from "../types";
 import type { CentralUserView, LocalAuthStatus } from "../types/auth";
+import { requestUpdateCheck } from "../lib/updateEvents";
 
 interface AuthScreenProps {
   bootstrap: ShellBootstrap;
@@ -138,6 +139,11 @@ export function AuthScreen({
           <button type="button" className={PRIMARY_CLASS} onClick={onRetryStatus}>
             已升级，重新检测
           </button>
+          <div className="auth-switch">
+            <button type="button" className="auth-link" onClick={() => requestUpdateCheck()}>
+              检查更新
+            </button>
+          </div>
         </section>
       </main>
     );
@@ -156,6 +162,11 @@ export function AuthScreen({
           <button type="button" className={PRIMARY_CLASS} onClick={onRetryStatus}>
             重新连接
           </button>
+          <div className="auth-switch">
+            <button type="button" className="auth-link" onClick={() => requestUpdateCheck()}>
+              检查更新
+            </button>
+          </div>
         </section>
       </main>
     );
@@ -278,6 +289,11 @@ export function AuthScreen({
         {mode === "setup" && (
           <p className="auth-footnote">创建完成后请妥善保管管理员密码。</p>
         )}
+        <div className="auth-switch">
+          <button type="button" className="auth-link" onClick={() => requestUpdateCheck()}>
+            检查更新
+          </button>
+        </div>
       </section>
     </main>
   );

@@ -9,6 +9,7 @@ import { KnowledgeModule } from "./components/KnowledgeModule";
 import { ModuleNav, type StudioModule } from "./components/ModuleNav";
 import type { OpenWorkResult } from "./components/NewWorkDialog";
 import { PromptModule } from "./components/PromptModule";
+import { UpdateGate } from "./components/UpdateGate";
 import { Workbench } from "./components/Workbench";
 import { WorksModule } from "./components/WorksModule";
 import {
@@ -366,22 +367,35 @@ export default function App() {
     return <main className="fatal-screen"><div className="loading-mark" />
       <p>正在铺开纸面，连接本地书库…</p></main>;
   }
+  const updateGate = shell && bootstrap ? (
+    <UpdateGate bootstrap={bootstrap} shell={shell} />
+  ) : null;
   if (authStatus?.appMode === "client") {
     if (!user) {
-      return <AuthScreen
-        bootstrap={bootstrap}
-        status={authStatus}
-        onAuthenticated={(nextUser) => void handleAuthenticated(nextUser)}
-        onRetryStatus={() => void refreshAuthStatus()}
-      />;
+      return (
+        <>
+          <AuthScreen
+            bootstrap={bootstrap}
+            status={authStatus}
+            onAuthenticated={(nextUser) => void handleAuthenticated(nextUser)}
+            onRetryStatus={() => void refreshAuthStatus()}
+          />
+          {updateGate}
+        </>
+      );
     }
     if (user.mustChangePassword) {
-      return <ForcedPasswordScreen
-        bootstrap={bootstrap}
-        user={user}
-        onChanged={(nextUser) => void handlePasswordChanged(nextUser)}
-        onLogout={() => void handleLogout()}
-      />;
+      return (
+        <>
+          <ForcedPasswordScreen
+            bootstrap={bootstrap}
+            user={user}
+            onChanged={(nextUser) => void handlePasswordChanged(nextUser)}
+            onLogout={() => void handleLogout()}
+          />
+          {updateGate}
+        </>
+      );
     }
   }
   const accountMenu = user ? (
@@ -442,6 +456,7 @@ export default function App() {
             accountMenu={accountMenu} />
         )}
       </div>
+      {updateGate}
     </div>
   );
 }

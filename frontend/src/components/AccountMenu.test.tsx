@@ -11,6 +11,7 @@ vi.mock("../api/auth", () => ({
 }));
 
 import { changeAccountPassword, getAdminTicket } from "../api/auth";
+import { OPEN_UPDATE_EVENT } from "../lib/updateEvents";
 import { AccountMenu, ForcedPasswordScreen } from "./AccountMenu";
 
 const bootstrap = { startupToken: "startup", csrfToken: "csrf" };
@@ -128,6 +129,20 @@ it("test_账号菜单_桌面壳通过原生桥接打开后台避免about弹窗",
   });
   expect(openSpy).not.toHaveBeenCalled();
   openSpy.mockRestore();
+});
+
+it("test_账号菜单_点击检查更新触发全局更新检查事件", async () => {
+  const listener = vi.fn();
+  window.addEventListener(OPEN_UPDATE_EVENT, listener);
+  try {
+    render(<AccountMenu bootstrap={bootstrap} user={user} onUpdated={() => {}} onLogout={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: /石三/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "检查更新" }));
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  } finally {
+    window.removeEventListener(OPEN_UPDATE_EVENT, listener);
+  }
 });
 
 it("test_强制改密页_提交后回调更新用户并可退出", async () => {

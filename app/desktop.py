@@ -27,6 +27,7 @@ MIN_WINDOW_WIDTH = 1024
 MIN_WINDOW_HEIGHT = 700
 SERVER_START_TIMEOUT_SECONDS = 10
 SERVER_STOP_TIMEOUT_SECONDS = 5
+CENTRAL_STOP_TIMEOUT_SECONDS = 5.0
 CENTRAL_HEALTH_TIMEOUT_SECONDS = 1.0
 CENTRAL_START_TIMEOUT_SECONDS = 25.0
 LOCAL_CENTRAL_HOSTS = {"127.0.0.1", "localhost"}
@@ -41,6 +42,8 @@ DEFAULT_APP_MODE = "client"
 DEFAULT_CENTRAL_URL = "http://127.0.0.1:8000"
 APP_MUTEX_NAME = r"Local\ShimoWritingWorkbench"
 ERROR_ALREADY_EXISTS = 183
+# 由当前桌面进程拉起的本机中心服务（退出时需回收，见 stop_spawned_local_central）。
+_SPAWNED_CENTRAL: subprocess.Popen | None = None
 
 
 def central_health_ok(
@@ -154,8 +157,9 @@ def spawn_local_central(
             "--standalone",
         ]
     creationflags = central_creationflags()
+    global _SPAWNED_CENTRAL
     with open(target_dir / "central.log", "ab") as log_file:
-        return subprocess.Popen(
+        process = subprocess.Popen(
             command,
             cwd=str(target_dir if IS_FROZEN else PROJECT_ROOT),
             stdin=subprocess.DEVNULL,
@@ -164,6 +168,36 @@ def spawn_local_central(
             creationflags=creationflags,
             close_fds=True,
         )
+    _SPAWNED_CENTRAL = process
+    return process
+
+
+def stop_spawned_local_central(timeout: float = CENTRAL_STOP_TIMEOUT_SECONDS) -> None:
+    """Terminate the loopback central service spawned by this desktop process.
+
+    Packaged onefile builds share a single PyInstaller extraction directory with
+    their re-launched ``--run-central`` child. If that child is still running
+    when the window closes, the bootloader cannot delete the temporary directory
+    and shows a "Failed to remove temporary directory" warning, so the child is
+    terminated and awaited before the desktop process exits.
+    """
+
+    global _SPAWNED_CENTRAL
+    process = _SPAWNED_CENTRAL
+    _SPAWNED_CENTRAL = None
+    if process is None:
+        return
+    try:
+        if process.poll() is not None:
+            return
+        process.terminate()
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=timeout)
+    except Exception:  # noqa: BLE001 - cleanup must never raise or block exit
+        pass
 
 
 def ensure_central_service(
@@ -281,6 +315,14 @@ class ShellBridge:
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError("Only http/https links can be opened externally")
         return bool(webbrowser.open(parsed.geturl()))
+
+    def quit_for_update(self) -> bool:
+        """Destroy the window so the staged updater can replace this executable."""
+
+        if self._window is None:
+            return False
+        self._window.destroy()
+        return True
 
 
 class LocalServer:
@@ -417,6 +459,7 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         if "server" in locals() and server is not None:
             server.stop()
+        stop_spawned_local_central()
         guard.release()
 
 
