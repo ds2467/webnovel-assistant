@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.llm_credentials import CredentialStore, ModelConfig
 from app.llm_gateway import ModelGateway
+from app.models import ConflictError
 
 
 def configure_gateway(
@@ -86,6 +87,35 @@ def test_book_analysis_import_is_not_a_shelf_project(
     detail = client.get(f"/api/v1/book-analyses/{data['id']}", headers=auth_headers)
     assert detail.status_code == 200, detail.text
     assert detail.json()["data"]["excerpt"].startswith("第一章 雨夜")
+
+
+def test_book_analysis_index_failure_preserves_reference_text(
+    client: TestClient, auth_headers, tmp_path: Path, monkeypatch
+):
+    content = "第一章 雨夜\n雨落在码头上。"
+    imported = client.post(
+        "/api/v1/book-analyses",
+        headers={**auth_headers, "Idempotency-Key": "ba-index-failure"},
+        json={"filename": "参考.txt", "content": content},
+    )
+    analysis_id = imported.json()["data"]["id"]
+    store = client.app.state.book_analysis_service._store
+    text_path = store.text_path(analysis_id)
+
+    def fail_index_write(document):
+        raise ConflictError("simulated index failure")
+
+    monkeypatch.setattr(store, "_write_index", fail_index_write)
+    deleted = client.request(
+        "DELETE",
+        f"/api/v1/book-analyses/{analysis_id}",
+        headers=auth_headers,
+        json={"confirmation": "确认删除"},
+    )
+
+    assert deleted.status_code == 409, deleted.text
+    assert text_path.read_text("utf-8") == content
+    assert store.get(analysis_id).id == analysis_id
 
 
 def test_book_analysis_preview_generate_idempotency_and_delete(

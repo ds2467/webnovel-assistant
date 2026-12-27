@@ -69,6 +69,26 @@ def test_malformed_usage_falls_back_to_estimates(tmp_path):
     assert resp.total_tokens > 0
 
 
+def test_negative_and_infinite_usage_falls_back_to_estimates(tmp_path):
+    for usage in (
+        {"prompt_tokens": -100, "completion_tokens": 50},
+        {"prompt_tokens": float("inf"), "completion_tokens": 50},
+        {"prompt_tokens": 100, "completion_tokens": float("inf")},
+        {"prompt_tokens": -0.5, "completion_tokens": 50},
+    ):
+        payload = json.dumps({
+            "choices": [{"message": {"content": "写好的一段正文。"}}],
+            "usage": usage,
+        })
+        gw, _ = make_gateway(tmp_path, [(200, payload)])
+        resp = gw.generate(LLMRequest(messages=[{"role": "user", "content": "续写"}]))
+        assert resp.usage_reported is False
+        assert resp.prompt_tokens > 0
+        assert resp.completion_tokens > 0
+        assert resp.total_tokens > 0
+        assert resp.estimated_cost_cny >= 0
+
+
 def test_retry_on_500_then_success(tmp_path):
     gw, calls = make_gateway(tmp_path, [(500, "err"), (200, ok_payload())])
     resp = gw.generate(LLMRequest(messages=[{"role": "user", "content": "x"}]))

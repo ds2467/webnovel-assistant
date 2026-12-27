@@ -233,7 +233,7 @@ def test_download_falls_back_to_mirror_when_github_release_assets_blocked(tmp_pa
     assert hashlib.sha256(saved.read_bytes()).hexdigest() == digest
 
 
-def test_download_fetches_checksum_and_asset_through_mirrors(tmp_path, monkeypatch):
+def test_download_fetches_checksum_directly_and_asset_through_mirror(tmp_path, monkeypatch):
     exe_bytes = b"MZ" + b"N" * (updater.MIN_EXE_BYTES + 10)
     digest = hashlib.sha256(exe_bytes).hexdigest()
     calls = []
@@ -244,10 +244,10 @@ def test_download_fetches_checksum_and_asset_through_mirrors(tmp_path, monkeypat
         if url == "https://updates.invalid/latest":
             payload = _release_payload(exe_bytes=exe_bytes, digest=None, include_checksum_asset=True)
             return FakeResponse(json.dumps(payload).encode())
-        if url.startswith("https://example.invalid/"):
-            raise urllib.error.URLError("github download host blocked")
-        if url.endswith("ShiMo.exe.sha256"):
+        if url == "https://example.invalid/ShiMo.exe.sha256":
             return FakeResponse(f"{digest}  ShiMo.exe\n".encode())
+        if url == "https://example.invalid/ShiMo.exe":
+            raise urllib.error.URLError("github download host blocked")
         if url.endswith("/ShiMo.exe"):
             return FakeResponse(exe_bytes)
         raise urllib.error.URLError("unexpected url")
@@ -262,9 +262,64 @@ def test_download_fetches_checksum_and_asset_through_mirrors(tmp_path, monkeypat
     service.check(force=True)
     result = service.download()
     assert result["ready"] is True
-    assert any(url.startswith("https://gh-proxy.org/https://example.invalid/") for url in calls)
+    assert "https://example.invalid/ShiMo.exe.sha256" in calls
+    assert not any(url.endswith("ShiMo.exe.sha256") and "gh-proxy" in url for url in calls)
     saved = tmp_path / "updates" / result["fileName"]
     assert hashlib.sha256(saved.read_bytes()).hexdigest() == digest
+
+
+def test_download_rejects_checksum_supplied_by_mirror(tmp_path, monkeypatch):
+    exe_bytes = b"MZ" + b"X" * (updater.MIN_EXE_BYTES + 10)
+    digest = hashlib.sha256(exe_bytes).hexdigest()
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        url = request.full_url
+        calls.append(url)
+        if url == "https://updates.invalid/latest":
+            payload = _release_payload(exe_bytes=exe_bytes, digest=None, include_checksum_asset=True)
+            return FakeResponse(json.dumps(payload).encode())
+        if url.startswith("https://example.invalid/"):
+            raise urllib.error.URLError("official asset host blocked")
+        if url.endswith("ShiMo.exe.sha256"):
+            return FakeResponse(f"{digest}  ShiMo.exe\n".encode())
+        if url.endswith("/ShiMo.exe"):
+            return FakeResponse(exe_bytes)
+        raise urllib.error.URLError("unexpected url")
+
+    monkeypatch.setattr(updater, "urlopen", fake_urlopen)
+    service = UpdateService(
+        tmp_path,
+        api_url="https://updates.invalid/latest",
+        frozen=True,
+        executable=tmp_path / "ShiMo.exe",
+    )
+    service.check(force=True)
+
+    with pytest.raises(WorkbenchError, match="校验信息"):
+        service.download()
+    assert not any("gh-proxy" in url for url in calls)
+
+
+def test_cached_package_without_checksum_is_not_reused_or_installed(tmp_path):
+    exe_bytes = b"MZ" + b"U" * (updater.MIN_EXE_BYTES + 10)
+    service = UpdateService(
+        tmp_path,
+        api_url="https://updates.invalid/latest",
+        frozen=True,
+        executable=tmp_path / "ShiMo.exe",
+    )
+    release = updater.parse_release_payload(_release_payload(exe_bytes=exe_bytes))
+    service._latest_release = release
+    target = service._download_target(release)
+    target.parent.mkdir(parents=True)
+    target.write_bytes(exe_bytes)
+
+    with pytest.raises(WorkbenchError, match="校验信息"):
+        service.download()
+    with pytest.raises(WorkbenchError) as excinfo:
+        service.apply()
+    assert excinfo.value.code == "UPDATE_NOT_DOWNLOADED"
 
 
 def test_download_resolves_sidebar_checksum_file(tmp_path, monkeypatch):

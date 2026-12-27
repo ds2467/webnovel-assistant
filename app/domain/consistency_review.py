@@ -114,6 +114,70 @@ def scope_records(
     return ordered[:MAX_BOOK_CHAPTERS]
 
 
+def _rule_findings_block(rule_issues: list[ConsistencyIssue]) -> ContextBlock:
+    """Render deterministic rule findings for comparison by the AI reviewer."""
+
+    lines = [
+        f"{issue.severity} · {issue.code}：{issue.message}"
+        + (f"（{issue.chapter_id}）" if issue.chapter_id else "")
+        + (f" 摘录：{_clip(issue.quote, 80)}" if issue.quote else "")
+        for issue in rule_issues[:30]
+    ]
+    return ContextBlock(
+        key="rule_findings",
+        label="规则检查结果（已发现，供对照避免重复）",
+        text=_clip("\n".join(lines), MAX_RULES_CHARS),
+        chars=0,
+    )
+
+
+def _manuscript_blocks(
+    selected: list[ChapterRecord], focus_chapter_id: str | None
+) -> list[ContextBlock]:
+    """Build saved-manuscript excerpts for the selected review scope."""
+
+    blocks: list[ContextBlock] = []
+    for record in selected:
+        body = (record.body or "").strip()
+        if focus_chapter_id:
+            label = "本章正文（已保存版本，待复核）"
+            key = "manuscript_body"
+            text = _clip(body, MAX_BODY_CHARS) if body else "（本章暂无正文）"
+        else:
+            label = f"第{record.metadata.order}章《{record.metadata.title}》（{record.metadata.id}，正文节选）"
+            key = f"chapter_{record.metadata.id}"
+            text = _clip(body, MAX_BOOK_CHAPTER_CHARS) if body else "（本章暂无正文）"
+        blocks.append(ContextBlock(key=key, label=label, text=text, chars=0))
+    return blocks
+
+
+def _consistency_preview(
+    blocks: list[ContextBlock], selected: list[ChapterRecord]
+) -> ContextPreview:
+    """Apply the global budget and derive manuscript/token metadata."""
+
+    total = 0
+    kept: list[ContextBlock] = []
+    for block in blocks:
+        block.chars = len(block.text)
+        if total + block.chars > MAX_TOTAL_CHARS:
+            continue
+        kept.append(block)
+        total += block.chars
+    manuscript_keys = {"manuscript_body"} | {f"chapter_{record.metadata.id}" for record in selected}
+    contains_manuscript = any(
+        block.key in manuscript_keys and bool(block.text.strip()) and "暂无正文" not in block.text
+        for block in kept
+    )
+    return ContextPreview(
+        blocks=kept,
+        totalChars=total,
+        estimatedPromptTokens=sum(estimate_tokens(block.text) for block in kept),
+        containsManuscript=contains_manuscript,
+        styleSourceHash="",
+    )
+
+
 def assemble_consistency_context(
     *,
     chapters: list[ChapterRecord],
@@ -147,18 +211,7 @@ def assemble_consistency_context(
     blocks.append(ContextBlock(key="task", label="复核范围", text=_clip(scope_text, MAX_FIELD_CHARS), chars=0))
 
     if rule_issues:
-        lines = [
-            f"{issue.severity} · {issue.code}：{issue.message}"
-            + (f"（{issue.chapter_id}）" if issue.chapter_id else "")
-            + (f" 摘录：{_clip(issue.quote, 80)}" if issue.quote else "")
-            for issue in rule_issues[:30]
-        ]
-        blocks.append(ContextBlock(
-            key="rule_findings",
-            label="规则检查结果（已发现，供对照避免重复）",
-            text=_clip("\n".join(lines), MAX_RULES_CHARS),
-            chars=0,
-        ))
+        blocks.append(_rule_findings_block(rule_issues))
 
     if settings:
         blocks.append(ContextBlock(
@@ -211,40 +264,8 @@ def assemble_consistency_context(
         memo=memo, character_library=character_library, glossary=glossary, limit=1000,
     ))
 
-    for record in selected:
-        body = (record.body or "").strip()
-        if focus_chapter_id:
-            label = "本章正文（已保存版本，待复核）"
-            key = "manuscript_body"
-            text = _clip(body, MAX_BODY_CHARS) if body else "（本章暂无正文）"
-        else:
-            label = f"第{record.metadata.order}章《{record.metadata.title}》（{record.metadata.id}，正文节选）"
-            key = f"chapter_{record.metadata.id}"
-            text = _clip(body, MAX_BOOK_CHAPTER_CHARS) if body else "（本章暂无正文）"
-        blocks.append(ContextBlock(key=key, label=label, text=text, chars=0))
-
-    total = 0
-    kept: list[ContextBlock] = []
-    for block in blocks:
-        block.chars = len(block.text)
-        if total + block.chars > MAX_TOTAL_CHARS:
-            continue
-        kept.append(block)
-        total += block.chars
-
-    prompt_tokens = sum(estimate_tokens(block.text) for block in kept)
-    manuscript_keys = {"manuscript_body"} | {f"chapter_{record.metadata.id}" for record in selected}
-    contains_manuscript = any(
-        block.key in manuscript_keys and bool(block.text.strip()) and "暂无正文" not in block.text
-        for block in kept
-    )
-    return ContextPreview(
-        blocks=kept,
-        totalChars=total,
-        estimatedPromptTokens=prompt_tokens,
-        containsManuscript=contains_manuscript,
-        styleSourceHash="",
-    )
+    blocks.extend(_manuscript_blocks(selected, focus_chapter_id))
+    return _consistency_preview(blocks, selected)
 
 
 def build_consistency_review_messages(preview: ContextPreview, focus: str = "") -> list[dict]:

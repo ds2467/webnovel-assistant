@@ -240,6 +240,7 @@ def _find_entry_index(delta: EmergenceLedgerDelta, entries: list[EmergenceLedger
         for index, entry in enumerate(entries):
             if entry.entry_id == delta.entry_id:
                 return index
+        return None
     candidates = [
         index for index, entry in enumerate(entries)
         if (not delta.subject or entry.subject == delta.subject)

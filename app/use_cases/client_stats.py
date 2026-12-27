@@ -121,6 +121,7 @@ class ClientStatsService:
         user_id = str(user.get("id") or "") if isinstance(user, dict) else ""
         if not user_id:
             return False
+        self.flush_pending(record)
         try:
             stats = self._compute_stats(user_id)
         except Exception:  # noqa: BLE001 - never break login/save because stats failed
@@ -147,6 +148,25 @@ class ClientStatsService:
             self._clear_pending(user_id)
         except Exception:  # noqa: BLE001 - a successful report is still valid
             logger.info("client stats pending queue cleanup failed")
+        return True
+
+    def flush_pending(self, record: dict) -> bool:
+        """Replay one user's queued snapshot with a still-valid session."""
+
+        user = record.get("user") if isinstance(record, dict) else None
+        user_id = str(user.get("id") or "") if isinstance(user, dict) else ""
+        payload = self.pending_for(user_id) if user_id else None
+        if payload is None:
+            return True
+        try:
+            self._session_service.send_stats(record, payload)
+            self._clear_pending(user_id)
+        except (WorkbenchError, OSError, ValueError) as exc:
+            logger.info("client stats pending replay failed: %s", exc)
+            return False
+        except Exception:  # noqa: BLE001 - stats never block local writing
+            logger.info("client stats pending replay failed unexpectedly")
+            return False
         return True
 
     def _compute_stats(self, user_id: str) -> dict:

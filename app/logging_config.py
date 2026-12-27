@@ -12,6 +12,8 @@ from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 
+from filelock import FileLock
+
 LOG_DIR_NAME = "ShimoWritingWorkbench"
 LOG_FILE_NAME = "error.log"
 MAX_BYTES = 2 * 1024 * 1024
@@ -26,6 +28,25 @@ AUDIT_GRANT = "grant"
 AUDIT_RECOVERY_DISPOSAL = "recovery_disposal"
 
 _CONFIGURED = False
+
+
+class ProcessSafeRotatingFileHandler(RotatingFileHandler):
+    """Serialize rotation across processes and do not hold the log file open."""
+
+    def __init__(self, filename: Path, **kwargs) -> None:
+        self._process_lock = FileLock(f"{filename}.lock")
+        super().__init__(filename, delay=True, **kwargs)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            with self._process_lock:
+                super().emit(record)
+        except Exception:  # Logging must never interrupt the writing workflow.
+            self.handleError(record)
+        finally:
+            stream, self.stream = self.stream, None
+            if stream is not None:
+                stream.close()
 
 
 def default_log_path() -> Path:
@@ -51,7 +72,7 @@ def configure_logging(log_path: Path | None = None) -> logging.Logger:
     target = log_path or default_log_path()
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(
+        handler = ProcessSafeRotatingFileHandler(
             target, maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT, encoding="utf-8"
         )
         handler.setFormatter(logging.Formatter(

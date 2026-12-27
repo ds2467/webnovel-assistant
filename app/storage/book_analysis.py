@@ -112,18 +112,13 @@ class BookAnalysisStore:
             raise NotFoundError("拆书参考不存在")
         document.items = kept
         path = self.text_path(analysis_id)
-        # Remove the payload first: if the index write then fails, the record
-        # still points at a readable file instead of a dangling missing one.
+        # Commit the index first: an index failure must not leave a live record
+        # pointing to deleted text. An unlink failure leaves only an orphan file.
+        self._write_index(document)
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:
             raise ConflictError("拆书参考正文删除失败") from exc
-        try:
-            self._write_index(document)
-        except ConflictError:
-            # Best effort restore of the text is impossible once deleted;
-            # surface the index error so the caller can retry safely.
-            raise
 
     def _load(self) -> BookAnalysisLibraryDocument:
         path = self.index_path

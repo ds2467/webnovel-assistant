@@ -61,6 +61,16 @@ def _normalize_text(text: str) -> str:
     return text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _is_contained_file(path: Path, root: Path) -> bool:
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        path.resolve(strict=True).relative_to(root.resolve(strict=True))
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def split_frontmatter(text: str) -> tuple[dict, str]:
     """返回 (frontmatter dict, 正文)；没有 frontmatter 时返回 ({}, 原文)。"""
 
@@ -249,7 +259,7 @@ def _reference_cards(skill_dir: Path) -> list[PluginKnowledgeItem]:
         files.extend(
             path
             for path in sorted(ref_dir.rglob("*"))
-            if path.is_file() and path.suffix.lower() in _REFERENCE_EXTS
+            if _is_contained_file(path, skill_dir) and path.suffix.lower() in _REFERENCE_EXTS
         )
     cards: list[PluginKnowledgeItem] = []
     for path in files:
@@ -285,7 +295,7 @@ def _script_files(skill_dir: Path) -> list[str]:
     return sorted(
         path.relative_to(skill_dir).as_posix()
         for path in scripts_dir.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts
+        if _is_contained_file(path, skill_dir) and "__pycache__" not in path.parts
     )
 
 
@@ -329,7 +339,7 @@ def _license_files(skill_dir: Path, repo_root: Path | None = None) -> list[Path]
             continue
         for name in ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE.rst", "COPYING"):
             path = base / name
-            if path.is_file() and path not in candidates:
+            if _is_contained_file(path, base) and path not in candidates:
                 candidates.append(path)
     return candidates
 
@@ -367,7 +377,7 @@ def discover_skill_dirs(root: Path) -> list[Path]:
     seen: set[Path] = set()
     seen_hashes: set[str] = set()
     for path in sorted(root.rglob("*"), key=lambda item: item.as_posix().lower()):
-        if not path.is_file():
+        if not _is_contained_file(path, root):
             continue
         if any(part in _SKIP_DIR_NAMES for part in path.relative_to(root).parts):
             continue
@@ -382,7 +392,7 @@ def discover_skill_dirs(root: Path) -> list[Path]:
         seen_hashes.add(digest)
         seen.add(path.parent)
         found.append(path.parent)
-    if root not in seen and (root / "SKILL.md").is_file():
+    if root not in seen and _is_contained_file(root / "SKILL.md", root):
         found.append(root)
     return sorted(found, key=lambda item: item.as_posix().lower())
 
@@ -402,9 +412,9 @@ def build_pack_from_skill_dir(
 
     skill_dir = Path(skill_dir)
     skill_file = skill_dir / "SKILL.md"
-    if not skill_file.is_file():
+    if not _is_contained_file(skill_file, skill_dir):
         for candidate in skill_dir.iterdir():
-            if candidate.is_file() and candidate.name.lower() == "skill.md":
+            if _is_contained_file(candidate, skill_dir) and candidate.name.lower() == "skill.md":
                 skill_file = candidate
                 break
         else:

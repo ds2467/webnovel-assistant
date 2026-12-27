@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { DocumentImportInput, DocumentImportPreview } from "../types";
 import type { ShellBridge } from "../shell";
@@ -58,8 +58,10 @@ export function ImportTxtDialog({
   const [root, setRoot] = useState("");
   const [error, setError] = useState("");
   const [importing, setImporting] = useState(false);
+  const selectionVersion = useRef(0);
 
   useEffect(() => {
+    selectionVersion.current += 1;
     if (!open) return;
     setFilename(""); setPayload(null); setPreview(null); setPreviewing(false);
     setName(""); setAutoName(""); setRoot(""); setError("");
@@ -68,13 +70,17 @@ export function ImportTxtDialog({
   if (!open) return null;
 
   const clearSelection = () => {
-    setFilename(""); setPayload(null); setPreview(null);
+    selectionVersion.current += 1;
+    setFilename(""); setPayload(null); setPreview(null); setPreviewing(false);
   };
 
   const chooseFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    clearSelection();
+    const requestVersion = selectionVersion.current;
+    const isCurrent = () => selectionVersion.current === requestVersion;
     setError("");
     if (!SUPPORTED_FILE.test(file.name)) {
       clearSelection();
@@ -96,6 +102,7 @@ export function ImportTxtDialog({
           return;
         }
         const base64 = await readBase64File(file);
+        if (!isCurrent()) return;
         if (!base64) {
           clearSelection();
           setError("DOCX 文件内容为空，无法导入。");
@@ -104,6 +111,7 @@ export function ImportTxtDialog({
         nextPayload = { filename: file.name, contentBase64: base64 };
       } else {
         const text = await readTextFile(file);
+        if (!isCurrent()) return;
         if (!text.trim()) {
           clearSelection();
           setError("文件内容为空，无法导入。");
@@ -117,6 +125,7 @@ export function ImportTxtDialog({
         nextPayload = { filename: file.name, content: text };
       }
     } catch {
+      if (!isCurrent()) return;
       clearSelection();
       setError(isDocx ? "DOCX 文件读取失败，请重试。" : "文件读取失败，请重试。");
       return;
@@ -125,6 +134,7 @@ export function ImportTxtDialog({
     setPreviewing(true);
     try {
       const parsed = await api.previewImport(nextPayload);
+      if (!isCurrent()) return;
       setPreview(parsed);
       setFilename(file.name);
       setPayload(nextPayload);
@@ -136,11 +146,12 @@ export function ImportTxtDialog({
       });
       setAutoName(nextAutoName);
     } catch (caught) {
+      if (!isCurrent()) return;
       clearSelection();
       setError(caught instanceof ApiError && caught.message
         ? caught.message : "文件解析失败，请检查格式后重试。");
     } finally {
-      setPreviewing(false);
+      if (isCurrent()) setPreviewing(false);
     }
   };
 

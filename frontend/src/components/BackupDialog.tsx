@@ -223,7 +223,7 @@ function CreateBackupPanel({ project, api, selectDirectory, prepareBackup, onBac
         </p>
         <label className="s1-consent mt-2">
           <input type="checkbox" aria-label="每日首次打开自动备份"
-            checked={autoEnabled} disabled={savingAuto && busy}
+            checked={autoEnabled} disabled={savingAuto || busy}
             onChange={(event) => { setAutoEnabled(event.target.checked); setAutoFeedback(null); }} />
           每天首次打开作品时自动备份
         </label>

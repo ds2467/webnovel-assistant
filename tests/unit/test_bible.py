@@ -65,6 +65,19 @@ def test_解析圣经_往返序列化_内容不变() -> None:
     assert roundtrip.entries[1].refs == ["s-001"]
 
 
+def test_正文包含二级标题与条目样式文本_往返不拆分() -> None:
+    document = parse_bible(SAMPLE_BIBLE)
+    document.entries[0].body = (
+        "正文开头\n\n## 角色心理\n保留这个标题。\n\n"
+        "## s-fake | character | 伪装条目\n这一行仍属于正文。"
+    )
+
+    roundtrip = parse_bible(serialize_bible(document))
+
+    assert len(roundtrip.entries) == 2
+    assert roundtrip.entries[0].body == document.entries[0].body
+
+
 def test_sourceHash_内容变化即变化() -> None:
     original = bible_source_hash(SAMPLE_BIBLE)
     changed = bible_source_hash(SAMPLE_BIBLE + "多了一行\n")

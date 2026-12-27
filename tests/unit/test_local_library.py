@@ -20,8 +20,11 @@ from app.models import (
     UiPreferencesUpdate,
 )
 from app.domain.marketplace_packs import builtin_packs
+from app.bootstrap import create_app
+from app.models import ConflictError
 from app.storage.local_library import LocalLibraryStore
 from app.use_cases.local_library import LocalLibraryService
+from app.use_cases.marketplace import MarketplaceService
 
 
 def builtin_pack_card_count() -> int:
@@ -31,6 +34,63 @@ def builtin_pack_card_count() -> int:
 def make_service(tmp_path: Path) -> tuple[LocalLibraryService, LocalLibraryStore]:
     store = LocalLibraryStore(tmp_path / "app-data")
     return LocalLibraryService(store), store
+
+
+def test_app_library_services_share_store_and_lock(tmp_path: Path):
+    app = create_app(
+        app_mode="personal",
+        app_data_dir=tmp_path / "app-data",
+        project_registry_path=tmp_path / "projects.json",
+    )
+    library = app.state.local_library_service
+    marketplace = app.state.marketplace_service
+    skill_studio = app.state.skill_studio_service
+
+    assert library._store is marketplace._store is skill_studio._store
+    assert library._lock is marketplace._lock is marketplace._library._lock
+
+
+def test_inline_state_sidecar_failure_preserves_source_fields(
+    tmp_path: Path, monkeypatch
+):
+    store = LocalLibraryStore(tmp_path / "app-data")
+    store.prompts_path.parent.mkdir(parents=True)
+    store.prompts_path.write_text(
+        json.dumps({"items": [], "removedBuiltinIds": ["pack-removed"]}),
+        encoding="utf-8",
+    )
+    store.marketplace_path.write_text(
+        json.dumps({"installed": {}, "disabledBuiltin": ["pack-off"]}),
+        encoding="utf-8",
+    )
+    original_write = store._write
+
+    def fail_sidecar(path, value):
+        if path == store.state_path:
+            raise ConflictError("simulated sidecar failure")
+        return original_write(path, value)
+
+    monkeypatch.setattr(store, "_write", fail_sidecar)
+    with pytest.raises(ConflictError, match="sidecar failure"):
+        store.load_state()
+
+    prompts = json.loads(store.prompts_path.read_text("utf-8"))
+    marketplace = json.loads(store.marketplace_path.read_text("utf-8"))
+    assert prompts["removedBuiltinIds"] == ["pack-removed"]
+    assert marketplace["disabledBuiltin"] == ["pack-off"]
+
+    monkeypatch.setattr(store, "_write", original_write)
+    migrated = store.load_state()
+    assert migrated.removed_builtin_ids == ["pack-removed"]
+    assert migrated.disabled_builtin == ["pack-off"]
+
+
+def test_direct_services_with_one_store_also_share_lock(tmp_path: Path):
+    store = LocalLibraryStore(tmp_path / "app-data")
+    library = LocalLibraryService(store)
+    marketplace = MarketplaceService(store)
+
+    assert library._lock is marketplace._lock is marketplace._library._lock
 
 
 def test_prompts_and_cards_survive_a_fresh_service(tmp_path: Path):

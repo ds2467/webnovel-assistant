@@ -17,14 +17,13 @@ from app.domain.text import file_hash, hash_bytes, normalize_text
 from app.models import (
     BusinessRuleError,
     ConflictError,
-    FileState,
     MemoDocument,
     MemoItem,
     MemoListDocument,
     NotFoundError,
 )
-from app.storage.atomic import AtomicFileWriter
-from app.storage.locks import LockManager
+from app.storage.file_operations import content_operation
+from app.storage.journal import JournalStore
 from app.storage.paths import PathGuard
 
 
@@ -110,31 +109,22 @@ class MemoRepository:
 
     def _save(self, root: Path, items: list[dict], expected_hash: str | None) -> str:
         store = PathGuard.resolve_relative(root, MEMO_STORE_PATH)
-        legacy = PathGuard.resolve_relative(root, MEMO_PATH)
-        with LockManager(root).transaction([store, legacy]):
-            current_items, current_hash = self._load(root)
-            if expected_hash is not None and expected_hash != current_hash:
-                raise ConflictError("备忘录已在别处更新，请刷新后再保存")
-            del current_items
-            payload = json.dumps(
-                {"version": MEMO_STORE_VERSION, "items": items},
-                ensure_ascii=False,
-                indent=2,
-            ) + "\n"
-            # 保留可读的 备忘录.md：始终同步第一条备忘录的正文。
-            primary = items[0] if items else None
-            self._atomic_write(store, payload)
-            self._atomic_write(legacy, primary["content"] if primary else "")
-            return file_hash(store)
-
-    def _atomic_write(self, path: Path, content: str) -> None:
-        exists = path.is_file()
-        AtomicFileWriter().write_text(
-            path,
-            content,
-            FileState.PRESENT if exists else FileState.ABSENT,
-            file_hash(path) if exists else None,
-        )
+        current_items, current_hash = self._load(root)
+        if expected_hash is not None and expected_hash != current_hash:
+            raise ConflictError("备忘录已在别处更新，请刷新后再保存")
+        del current_items
+        payload = json.dumps(
+            {"version": MEMO_STORE_VERSION, "items": items},
+            ensure_ascii=False,
+            indent=2,
+        ) + "\n"
+        primary = items[0] if items else None
+        operations = [
+            content_operation(root, MEMO_STORE_PATH, payload),
+            content_operation(root, MEMO_PATH, primary["content"] if primary else ""),
+        ]
+        JournalStore(root, "memo").execute(operations)
+        return file_hash(store)
 
     def read(self, root: Path) -> MemoDocument:
         """All memos rendered as one text block for AI context injection."""

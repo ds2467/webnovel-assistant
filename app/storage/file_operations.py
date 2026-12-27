@@ -50,16 +50,21 @@ def content_operation(
     )
 
 
-def delete_operation(root: Path, relative_path: str) -> JournalOperation:
-    """Build a delete operation without fabricating a hash for absent files."""
+def delete_operation(
+    root: Path, relative_path: str, expected_before_hash: str | None = None
+) -> JournalOperation:
+    """Build a delete operation pinned to the caller's read-time baseline."""
 
     path = PathGuard.resolve_relative(root, relative_path)
     if not path.is_file():
         raise NotFoundError("File to delete was not found")
+    before_hash = (
+        file_hash(path) if expected_before_hash is None else expected_before_hash
+    )
     return JournalOperation(
         op="delete",
         path=relative_path,
         before_state=FileState.PRESENT,
         after_state=FileState.ABSENT,
-        before_hash=file_hash(path),
+        before_hash=before_hash,
     )

@@ -110,14 +110,15 @@ export function BookMetaWorkspace({
   };
 
   const adopt = async (index: number, text: string) => {
-    if (readOnly || applyingIndex !== null) return;
+    if (readOnly || applyingIndex !== null || !result) return;
+    const resultKind = result.kind;
     setApplyingIndex(index); setError(""); setNotice("");
     try {
-      const payload = kind === "title" ? { name: text } : { description: text };
+      const payload = resultKind === "title" ? { name: text } : { description: text };
       const updated = await api.updateProjectMetadata(projectId, payload);
       onProjectUpdated?.(updated);
       setOverview(await api.getProjectOverview(projectId));
-      setNotice(kind === "title"
+      setNotice(resultKind === "title"
         ? `已将「${text}」采用为作品书名，并写入作品信息。`
         : "已将所选版本采用为作品简介，并写入作品信息。");
     } catch (err) {

@@ -14,13 +14,15 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Protocol
+from uuid import uuid4
 
 from app.llm_credentials import CredentialStore, ModelConfig
 from app.upstream_guard import validate_upstream_url
@@ -62,6 +64,8 @@ class LLMRequest:
     max_tokens: int = 2048
     # Optional ledger tag: when present, the outcome is persisted per project.
     call: LLMCallContext | None = None
+    # A request instance keeps one key across retries; new intentions get a new key.
+    idempotency_key: str = field(default_factory=lambda: f"client-{uuid4().hex}")
 
 
 @dataclass
@@ -131,6 +135,32 @@ def estimate_cost_cny(prompt_tokens: int, completion_tokens: int) -> float:
         + completion_tokens / 1_000_000 * DEFAULT_OUTPUT_CNY_PER_M,
         6,
     )
+
+
+def _token_count(value: object) -> int:
+    if isinstance(value, bool):
+        raise ValueError("Boolean token count")
+    if isinstance(value, float) and (not math.isfinite(value) or not value.is_integer()):
+        raise ValueError("Non-finite or fractional token count")
+    if isinstance(value, (int, float)) and value < 0:
+        raise ValueError("Negative token count")
+    count = int(value or 0)
+    if count < 0:
+        raise ValueError("Negative token count")
+    return count
+
+
+def parse_token_usage(usage: object) -> tuple[int, int, bool]:
+    """Return prompt/completion counts and whether upstream usage is trustworthy."""
+
+    if not isinstance(usage, dict):
+        return 0, 0, False
+    try:
+        prompt = _token_count(usage.get("prompt_tokens", 0))
+        completion = _token_count(usage.get("completion_tokens", 0))
+    except (TypeError, ValueError, OverflowError):
+        return 0, 0, False
+    return prompt, completion, True
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -411,19 +441,7 @@ class ModelGateway:
             raise LLMUnavailableError("E_LLM_EMPTY", "模型返回空内容")
 
         usage = payload.get("usage") if isinstance(payload, dict) else None
-        usage_reported = isinstance(usage, dict)
-        prompt_tokens = 0
-        completion_tokens = 0
-        if usage_reported:
-            try:
-                prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
-                completion_tokens = int(usage.get("completion_tokens", 0) or 0)
-            except (TypeError, ValueError):
-                # A provider echoing malformed usage must not turn a billed
-                # completion into an unhandled 500; fall back to estimates.
-                usage_reported = False
-                prompt_tokens = 0
-                completion_tokens = 0
+        prompt_tokens, completion_tokens, usage_reported = parse_token_usage(usage)
         total = prompt_tokens + completion_tokens
         if not usage_reported:
             # Conservative fallback derived from what we actually sent/received.

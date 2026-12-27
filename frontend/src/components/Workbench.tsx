@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkbenchApi } from "../api/client";
+import type { SaveStatus } from "../editor/useChapterEditor";
 import type {
   BackupStatus, Project, RewriteAction, SearchResult,
 } from "../types";
@@ -38,6 +39,18 @@ import { WrapUpDialog } from "./WrapUpDialog";
 
 const EMPTY_READ_ONLY_REASONS: string[] = [];
 
+/** Describe durable persistence without treating failures as saved content. */
+function editorPersistenceLabel(status: SaveStatus): string {
+  if (status === "clean" || status === "saved") return "正文已落盘";
+  if (["pending", "dirty", "saving"].includes(status)) {
+    return "有未落盘的改动 · 失焦或 Ctrl S 立即保存";
+  }
+  if (status === "loading") return "正在读取正文…";
+  if (status === "offline") return "离线 · 草稿尚未落盘";
+  if (status === "error") return "保存失败 · 草稿尚未落盘";
+  return "正文未确认落盘 · 请先处理当前状态";
+}
+
 const SELECTION_ACTIONS: readonly { key: RewriteAction; label: string }[] = [
   { key: "expand", label: "扩写" },
   { key: "shrink", label: "缩写" },
@@ -59,12 +72,14 @@ interface WorkbenchProps {
   /** 返回作品库（一级页面）——作品页内不展示一级导航，需要显式出口。 */
   onExitLibrary?: () => void;
   accountMenu?: ReactNode;
+  /** Whether the workbench is the visible app view; hidden instances stay mounted. */
+  active?: boolean;
 }
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
 export function Workbench({
   api, project, readOnly = false, readOnlyReasons = EMPTY_READ_ONLY_REASONS, onRefreshSession,
-  onSelectDirectory, onOpenProject, beforeLeaveRef, onExitLibrary, accountMenu,
+  onSelectDirectory, onOpenProject, beforeLeaveRef, onExitLibrary, accountMenu, active = true,
 }: WorkbenchProps) {
   const projectId = project.projectId;
   const [findSignal, setFindSignal] = useState(0);
@@ -324,6 +339,7 @@ export function Workbench({
   };
 
   useEffect(() => {
+    if (!active) return;
     const onShortcut = (event: KeyboardEvent) => {
       const modifier = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -354,7 +370,7 @@ export function Workbench({
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, []);
+  }, [active]);
 
   const headerStatus = readOnly
     ? readOnlyReasons.length
@@ -695,9 +711,7 @@ export function Workbench({
             onCompositionEnd={(event) => editor.endComposition(event.currentTarget.value)}
             onBlur={() => void editor.save()} placeholder={editor.status === "loading" ? "正在读取正文…" : "从这里开始，写下这一幕……"}
             className="manuscript-editor" /></div>
-          <footer id="editor-status-hint" className="editor-footer" aria-label="正文保存状态"><span aria-live="polite">{["pending", "dirty", "saving"].includes(editor.status)
-            ? "有未落盘的改动 · 失焦或 Ctrl S 立即保存"
-            : "正文已落盘"}</span>
+          <footer id="editor-status-hint" className="editor-footer" aria-label="正文保存状态"><span aria-live="polite">{editorPersistenceLabel(editor.status)}</span>
             <span>{formatSavedAt(editor.lastSavedAt)}{!rightOpen && " · 专注写作"}</span></footer>
         </> : <EmptyCatalog loading={catalogLoading} />}
       </main>

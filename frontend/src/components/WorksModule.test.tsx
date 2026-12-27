@@ -1,8 +1,9 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { ShellBridge } from "../shell";
-import type { DocumentImportInput, ProjectSummary, SeriesSharedEntryType, SeriesView } from "../types";
+import type { DocumentImportInput, DocumentImportPreview, ProjectSummary, SeriesSharedEntryType, SeriesView } from "../types";
 import { WorksModule } from "./WorksModule";
 
 const summaries: ProjectSummary[] = [
@@ -126,6 +127,35 @@ it("test_导入书籍_支持TXT分章预览并传递文件名与正文", async (
   await waitFor(() => expect(props.onImportTxt)
     .toHaveBeenCalledWith("C:/Books/新书", "雪中行", { filename: "雪中行.txt", content }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+it("test_导入书籍_连续选择文件时旧预览不覆盖新文件", async () => {
+  const user = userEvent.setup({ applyAccept: false });
+  const props = setup({ projects: [] });
+  const resolvers = new Map<string, (value: DocumentImportPreview) => void>();
+  props.api.previewImport.mockImplementation((payload: DocumentImportInput) => (
+    new Promise<DocumentImportPreview>((resolve) => resolvers.set(payload.filename, resolve))
+  ));
+  const previewFor = (filename: string): DocumentImportPreview => ({
+    filename, format: "txt", chapterCount: 1, totalChars: 4,
+    chapters: [{ title: `${filename}章节`, charCount: 4, preview: "正文" }], note: "",
+  });
+  await user.click(screen.getAllByRole("button", { name: /导入书籍/ })[0]);
+  const dialog = screen.getByRole("dialog", { name: "导入书籍" });
+  const input = within(dialog).getByLabelText("选择导入文件");
+
+  await user.upload(input, new File(["第一章\n旧"], "旧书.txt", { type: "text/plain" }));
+  await waitFor(() => expect(resolvers.has("旧书.txt")).toBe(true));
+  await user.upload(input, new File(["第一章\n新"], "新书.txt", { type: "text/plain" }));
+  await waitFor(() => expect(resolvers.has("新书.txt")).toBe(true));
+  await act(async () => { resolvers.get("新书.txt")?.(previewFor("新书.txt")); });
+  expect(await within(dialog).findByText("新书.txt")).toBeInTheDocument();
+  expect(within(dialog).getByText("新书.txt章节")).toBeInTheDocument();
+
+  await act(async () => { resolvers.get("旧书.txt")?.(previewFor("旧书.txt")); });
+  expect(within(dialog).getByText("新书.txt")).toBeInTheDocument();
+  expect(within(dialog).queryByText("旧书.txt")).not.toBeInTheDocument();
+  expect(within(dialog).getByLabelText("作品名称")).toHaveValue("新书");
 });
 
 it("test_导入书籍_Markdown预览取作品名与DOCX以base64提交", async () => {

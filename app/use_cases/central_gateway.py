@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 
 from app.llm_gateway import (
@@ -89,15 +87,6 @@ class CentralGatewayClient:
             "central": central,
         }
 
-    @staticmethod
-    def _idempotency_key(payload: dict) -> str:
-        """Stable per-request key so network-timeout retries never bill twice."""
-
-        fingerprint = json.dumps(
-            payload, sort_keys=True, ensure_ascii=False
-        ).encode("utf-8")
-        return "client-" + hashlib.sha256(fingerprint).hexdigest()[:32]
-
     def generate(self, request: LLMRequest) -> LLMResponse:
         payload = {
             "messages": [
@@ -113,7 +102,7 @@ class CentralGatewayClient:
             payload["channelId"] = preferred
         try:
             data = self._sessions.ai_generate(
-                payload, idempotency_key=self._idempotency_key(payload)
+                payload, idempotency_key=request.idempotency_key
             )
         except WorkbenchError as exc:
             if exc.code.startswith("E_LLM_"):

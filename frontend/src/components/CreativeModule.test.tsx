@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, CreativeStudioDraft, OutlineDocument, Project } from "../types";
@@ -84,6 +85,27 @@ it("test_创意模块_未打开作品时进入独立灵感模式且全部工具�
   await waitFor(() => expect(api.saveCreativeStudio).toHaveBeenCalledTimes(1));
   expect(api.saveCreativeStudio.mock.calls[0][0]).toMatchObject({ idea: "雾港与停摆怀表" });
   expect(await screen.findByText(/灵感草稿已保存到本机/)).toBeInTheDocument();
+});
+
+it("test_创意模块_保存期间继续输入_旧响应不覆盖新草稿", async () => {
+  let resolveSave!: (value: CreativeStudioDraft & { updatedAt: string }) => void;
+  const pendingSave = new Promise<CreativeStudioDraft & { updatedAt: string }>(
+    (resolve) => { resolveSave = resolve; },
+  );
+  const api = fakeApi({ saveCreativeStudio: vi.fn().mockReturnValue(pendingSave) });
+  render(<CreativeModule api={api} project={null} readOnly={false} />);
+  await waitFor(() => expect(api.getCreativeStudio).toHaveBeenCalled());
+  const idea = await screen.findByLabelText("灵感与想法");
+  await userEvent.type(idea, "旧内容");
+  await userEvent.click(screen.getByRole("button", { name: "保存灵感草稿" }));
+
+  await userEvent.type(idea, "新内容");
+  await act(async () => {
+    resolveSave({ ...emptyStudio, idea: "旧内容", updatedAt: "2026-12-19T10:00:00Z" });
+    await pendingSave;
+  });
+
+  expect(screen.getByLabelText("灵感与想法")).toHaveValue("旧内容新内容");
 });
 
 it("test_创意模块_独立灵感下名字生成可查重并存入灵感设定与追加到灵感", async () => {

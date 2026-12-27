@@ -52,6 +52,36 @@ const centralConfig: ModelConfigView = {
   },
 };
 
+it("test_模型设置_空配置加载完成后水合默认档案表单", async () => {
+  const localConfig: ModelConfigView = {
+    provider: "deepseek",
+    baseUrl: "https://api.deepseek.com/v1",
+    model: "deepseek-chat",
+    keyConfigured: true,
+    keyLabel: "已配置",
+    activeProfileId: "default",
+    profiles: [{
+      id: "default", name: "默认配置", provider: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
+      keyConfigured: true, keyLabel: "已配置", active: true,
+    }],
+    stats: centralConfig.stats,
+  };
+  const api = { checkModelConnection: vi.fn() } as unknown as WorkbenchApi;
+  const { rerender } = render(
+    <ModelSettingsPanel api={api} readOnly={false} config={null} onConfigChange={() => {}} />,
+  );
+  expect(screen.getByLabelText("接口地址")).toHaveValue("");
+
+  rerender(
+    <ModelSettingsPanel api={api} readOnly={false} config={localConfig} onConfigChange={() => {}} />,
+  );
+
+  await waitFor(() => expect(screen.getByLabelText("接口地址")).toHaveValue("https://api.deepseek.com/v1"));
+  expect(screen.getByLabelText("模型名")).toHaveValue("deepseek-chat");
+  expect(screen.getByLabelText("配置名称")).toHaveValue("默认配置");
+});
+
 it("test_模型设置_中心态只保留模型下拉框且不展示本地Key表单", () => {
   const api = {
     checkModelConnection: vi.fn(),

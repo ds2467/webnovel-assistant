@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from app.backup_central import backup_central_db, restore_central_db
 from app.storage.central_db import CentralDB
 
@@ -64,3 +66,28 @@ def test_restore_requires_confirmation_and_keeps_old_database(tmp_path: Path) ->
     assert kept.exists()
     assert _usernames(data_dir / "central.db") == ["alice"]
     assert _usernames(kept) == ["alice", "bob"]
+
+
+def test_restore_sidecar_delete_failure_aborts_before_replacing_database(
+    tmp_path: Path, monkeypatch
+) -> None:
+    data_dir = tmp_path / "central"
+    _seed(data_dir, "alice")
+    backup = backup_central_db(data_dir, out_dir=tmp_path / "backups")
+    _seed(data_dir, "bob")
+    source = data_dir / "central.db"
+    wal = data_dir / "central.db-wal"
+    wal.write_bytes(b"stale wal")
+    original_unlink = Path.unlink
+
+    def fail_wal_unlink(path: Path, *args, **kwargs):
+        if path == wal:
+            raise OSError("simulated locked WAL")
+        return original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", fail_wal_unlink)
+    with pytest.raises(RuntimeError, match="central.db-wal"):
+        restore_central_db(data_dir, backup, confirm=True)
+
+    assert _usernames(source) == ["alice", "bob"]
+    assert not (data_dir / "central.db.restoring").exists()

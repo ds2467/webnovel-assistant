@@ -1,7 +1,11 @@
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
+
+from app.storage.candidates import CANDIDATE_PATH
+from app.storage.journal import JournalStore
 
 from tests.integration.test_chapters_api import (
     create_chapter,
@@ -153,6 +157,40 @@ def test_candidate_lifecycle_create_adopt_rollback(client, auth_headers, tmp_pat
     assert restored["body"] == "旧正文"
     assert restored["fileHash"] == rolled_back.json()["data"]["fileHash"]
     assert list_candidates(client, headers, pid, chapter["id"])[0]["candidate"]["status"] == "rolled_back"
+
+
+def test_candidate_rollback_manifest_failure_preserves_adopted_state(
+    client, auth_headers, tmp_path: Path, monkeypatch
+):
+    project, headers = open_project(client, auth_headers, tmp_path / "作品")
+    pid = project["projectId"]
+    chapter = create_chapter(client, headers, pid)
+    base = edit_and_save(
+        client, headers, pid, chapter["id"], chapter["fileHash"], 0, "旧正文", 0, 0, "base"
+    )
+    candidate = create_candidate(
+        client, headers, pid, chapter["id"], "新正文候选"
+    ).json()["data"]["candidate"]
+    adopted = adopt_candidate(
+        client, headers, pid, chapter["id"], candidate["candidateId"], base["fileHash"]
+    ).json()["data"]
+    original_execute = JournalStore.execute
+
+    def fail_manifest_write(self, operations):
+        if any(operation.path == CANDIDATE_PATH for operation in operations):
+            raise OSError("simulated candidate manifest failure")
+        return original_execute(self, operations)
+
+    monkeypatch.setattr(JournalStore, "execute", fail_manifest_write)
+    with pytest.raises(OSError, match="candidate manifest failure"):
+        client.post(
+            f"/api/v1/projects/{pid}/chapters/{chapter['id']}/candidates/{candidate['candidateId']}/rollbacks",
+            headers={**headers, "Idempotency-Key": "rollback-failure", "If-Match": adopted["fileHash"]},
+            json={"confirmation": "确认回滚"},
+        )
+
+    assert get_chapter(client, headers, pid, chapter["id"])["body"] == "新正文候选"
+    assert list_candidates(client, headers, pid, chapter["id"])[0]["candidate"]["status"] == "adopted"
 
 
 def test_candidate_append_mode_keeps_existing_text_and_spans(client, auth_headers, tmp_path: Path):

@@ -122,8 +122,11 @@ def restore_central_db(
         sidecar = source.with_name(source.name + suffix)
         try:
             sidecar.unlink(missing_ok=True)
-        except OSError:
-            pass
+        except OSError as exc:
+            raise RuntimeError(
+                f"无法删除旧数据库日志 {sidecar.name}，已取消恢复；"
+                "请确认中心服务已停止且文件未被占用"
+            ) from exc
     tmp = source.with_name(f"{DB_FILE_NAME}.restoring")
     shutil.copy2(backup, tmp)
     harden_private_file(tmp)

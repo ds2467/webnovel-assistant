@@ -102,8 +102,12 @@ class ProjectRegistry:
 
         try:
             payload = json.loads(self._path.read_text("utf-8"))
-        except (FileNotFoundError, OSError, ValueError):
+        except FileNotFoundError:
             return []
+        except OSError as exc:
+            raise ConflictError("作品登记文件不可读，请检查文件权限") from exc
+        except ValueError as exc:
+            raise ConflictError("作品登记文件损坏，请修复后再继续") from exc
         entries: list[tuple[Path, str | None]] = []
         projects = payload.get("projects") if isinstance(payload, dict) else None
         if isinstance(projects, list):
@@ -358,17 +362,26 @@ class ChapterRepository:
         with cls._cache_lock:
             return cls._path_index.get(key, {}).get(chapter_id)
 
-    def create_record(self, root: Path, title: str, volume: str) -> ChapterRecord:
+    def create_record(
+        self,
+        root: Path,
+        title: str,
+        volume: str,
+        reserved_paths: set[str] | None = None,
+    ) -> ChapterRecord:
         """Build a stable-ID chapter with the next free volume-local order."""
 
         _validate_volume(volume)
+        reserved = reserved_paths or set()
         root = root.expanduser().resolve(strict=False)
         chapters = [chapter for chapter in self.list(root) if chapter.metadata.volume == volume]
         order = max((chapter.metadata.order for chapter in chapters), default=0) + 1
         # A stray or legacy file may already occupy the computed name (for
         # example a chapter moved to another volume whose file still lives
         # under this folder). Never hand out a path that is already taken.
-        while (root / chapter_relative_path(volume, order)).exists():
+        while (root / chapter_relative_path(volume, order)).exists() or (
+            chapter_relative_path(volume, order) in reserved
+        ):
             order += 1
         chapter_id = f"c-{uuid4().int}"
         metadata = ChapterMetadata(
@@ -503,8 +516,18 @@ class ProvenanceRepository:
     def operation_for(self, root: Path, value: ChapterProvenance) -> JournalOperation:
         """Build a serialized whole-file update for the changed chapter entry."""
 
+        return self.operation_for_many(root, [value])
+
+    def operation_for_many(
+        self, root: Path, values: list[ChapterProvenance]
+    ) -> JournalOperation:
+        """Build one whole-file update for a batch of chapter entries."""
+
         document = self._load(root)
-        document["chapters"][value.chapter_id] = value.model_dump(mode="json", by_alias=True)
+        for value in values:
+            document["chapters"][value.chapter_id] = value.model_dump(
+                mode="json", by_alias=True
+            )
         return self._operation_for_document(root, document)
 
     def delete_operation_for(self, root: Path, chapter_id: str) -> JournalOperation | None:

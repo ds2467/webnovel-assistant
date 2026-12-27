@@ -2,6 +2,7 @@
 
 import argparse
 import os
+from pathlib import Path
 
 import uvicorn
 
@@ -17,6 +18,8 @@ def main() -> None:
     app = create_app(
         startup_token=os.environ["WORKBENCH_TEST_STARTUP_TOKEN"],
         csrf_token=os.environ["WORKBENCH_TEST_CSRF_TOKEN"],
+        app_data_dir=Path(os.environ["WORKBENCH_TEST_APP_DATA"]),
+        project_registry_path=Path(os.environ["WORKBENCH_TEST_REGISTRY"]),
     )
     uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False, log_level="warning")
 

@@ -40,6 +40,31 @@ def test_apply_ledger_delta_add_update_settle_with_stable_ids():
     assert [item.op for item in applied] == ["update", "add", "settle"]
 
 
+def test_unknown_explicit_ledger_id_never_fuzzy_matches_existing_entry():
+    existing = [EmergenceLedgerEntry(
+        entry_id="led-real",
+        subject="陆沉",
+        counterparty="夜市管理处",
+        kind="debt",
+        description="管理费欠款",
+        amount="八百",
+        chapter=13,
+    )]
+    delta = EmergenceLedgerDelta(
+        op="settle",
+        entry_id="led-missing",
+        subject="陆沉",
+        counterparty="夜市管理处",
+        keyword="管理费",
+    )
+
+    ledger, applied = apply_ledger_delta(existing, [delta], 14)
+
+    assert ledger[0].entry_id == "led-real"
+    assert ledger[0].status == "已记"
+    assert applied == []
+
+
 def test_parse_collision_extracts_deltas_and_rejects_missing_events():
     collision = parse_collision(
         '{"events":["碰撞一"],"winners":["甲"],"losers":["乙"],'

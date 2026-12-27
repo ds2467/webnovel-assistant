@@ -1,7 +1,10 @@
 """A13: the API key lives only in LOCALAPPDATA and never leaks."""
 
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import threading
 
 import pytest
 
@@ -17,6 +20,37 @@ def test_first_run_has_no_key_and_no_file(tmp_path: Path):
     config, key = store.load()
     assert key == ""
     assert config.provider == "deepseek"
+
+
+def test_concurrent_writes_use_distinct_sibling_temp_files(
+    tmp_path: Path, monkeypatch
+):
+    store = CredentialStore(tmp_path / "llm-config.json")
+    barrier = threading.Barrier(2)
+    seen_sources: list[Path] = []
+    lock = threading.Lock()
+    original_replace = os.replace
+
+    def synchronized_replace(source, destination):
+        with lock:
+            seen_sources.append(Path(source))
+        barrier.wait(timeout=5)
+        with lock:
+            return original_replace(source, destination)
+
+    monkeypatch.setattr("app.llm_credentials.os.replace", synchronized_replace)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(store._write_raw, {"value": index})
+            for index in range(2)
+        ]
+        for future in futures:
+            future.result(timeout=10)
+
+    assert len(seen_sources) == 2
+    assert seen_sources[0] != seen_sources[1]
+    assert all(path.parent == tmp_path for path in seen_sources)
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_save_load_and_mask(tmp_path: Path):

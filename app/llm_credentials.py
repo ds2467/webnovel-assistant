@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -318,11 +319,22 @@ class CredentialStore:
         content = json.dumps(raw, ensure_ascii=False, indent=2) + "\n"
         # Write to a sibling temp file then replace, so a crash never leaves a
         # half-written credential that could be read as valid JSON.
-        tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(content, "utf-8")
-        self._harden(tmp)
-        os.replace(tmp, path)
-        self._harden(path)
+        fd, temp_name = tempfile.mkstemp(
+            prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+        )
+        tmp = Path(temp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(content)
+            self._harden(tmp)
+            os.replace(tmp, path)
+            self._harden(path)
+        except Exception:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("temporary credential file cleanup failed")
+            raise
 
     @staticmethod
     def _harden(path: Path) -> None:

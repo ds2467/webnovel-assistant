@@ -212,11 +212,13 @@ def test_client_preferred_channel_and_gateway_payload(tmp_path: Path) -> None:
         ctx = set_current_user_id(admin["user"]["id"])
         try:
             gateway.generate(LLMRequest(messages=[{"role": "user", "content": "写一段"}]))
+            gateway.generate(LLMRequest(messages=[{"role": "user", "content": "写一段"}]))
             assert service.preferred_channel_id() == channels[1]["id"]
         finally:
             reset_current_user_id(ctx)
         assert captured[0]["payload"]["channelId"] == channels[1]["id"]
         assert captured[0]["idempotency_key"].startswith("client-")
+        assert captured[1]["idempotency_key"] != captured[0]["idempotency_key"]
 
         # Another account on the same machine does not inherit this selection.
         context = set_current_user_id("u-another")

@@ -6,6 +6,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from app.domain.skill_import import (
     CARD_CONTENT_LIMIT,
     build_pack_from_skill_dir,
@@ -146,6 +148,25 @@ def test_build_pack_from_skill_dir_maps_text_and_skips_scripts(tmp_path: Path):
     assert len(ref_cards) == 1
     assert "检查清单" in ref_cards[0].title
     assert "来源文件：references/checklist.md" in ref_cards[0].content
+
+
+def test_reference_symlink_cannot_read_file_outside_skill(tmp_path: Path):
+    skill_dir = make_skill(tmp_path)
+    secret = write(tmp_path / "secret.md", "# 机密\n\n不得导入")
+    link = skill_dir / "references" / "escape.md"
+    link.parent.mkdir(parents=True)
+    try:
+        link.symlink_to(secret)
+    except OSError as exc:
+        pytest.skip(f"Symlink is unavailable: {exc}")
+    write(skill_dir / "references" / "safe.md", "# 公开参考\n\n可以导入")
+
+    pack = build_pack_from_skill_dir(skill_dir)
+
+    references = [card for card in pack.knowledge_cards if card.tag == "技能参考"]
+    assert len(references) == 1
+    assert "公开参考" in references[0].content
+    assert all("不得导入" not in card.content for card in pack.knowledge_cards)
 
 
 def test_build_pack_splits_long_body_and_chunks_references(tmp_path: Path):

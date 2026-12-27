@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 import app.desktop as desktop
 from app.bootstrap import create_app, get_app_mode
 
@@ -17,6 +19,19 @@ class FakeProcess:
 
     def poll(self):
         return self.returncode
+
+
+def test_invalid_app_mode_fails_fast_instead_of_personal_fallback(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("APP_MODE", "production")
+    with pytest.raises(ValueError, match="APP_MODE"):
+        get_app_mode()
+
+    with pytest.raises(ValueError, match="app_mode"):
+        create_app(
+            app_mode="production",
+            app_data_dir=tmp_path / "app-data",
+            project_registry_path=tmp_path / "projects.json",
+        )
 
 
 def test_parse_launch_args_selects_client_mode_and_central_url():
@@ -400,6 +415,13 @@ def test_ensure_central_service_spawns_and_waits_for_health(monkeypatch):
 
     assert desktop.ensure_central_service("http://127.0.0.1:8000") is True
     assert spawned == ["http://127.0.0.1:8000"]
+
+
+def test_invalid_central_port_is_reported_as_unavailable(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(desktop, "central_health_ok", lambda _url: False)
+
+    assert desktop.spawn_local_central("http://127.0.0.1:not-a-port", tmp_path) is None
+    assert desktop.ensure_central_service("http://127.0.0.1:not-a-port", timeout=0) is False
 
 
 def test_ensure_central_service_reports_failure_when_process_exits(monkeypatch):

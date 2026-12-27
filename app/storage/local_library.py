@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import threading
 
 from app.storage.atomic import atomic_write_text
 from app.user_context import get_current_user_id
@@ -57,6 +58,7 @@ class LocalLibraryStore:
     def __init__(self, root: Path | None = None, per_user: bool = False):
         self._base_root = Path(root) if root is not None else default_app_data_dir()
         self._per_user = per_user
+        self.lock = threading.RLock()
 
     @property
     def root(self) -> Path:
@@ -117,7 +119,7 @@ class LocalLibraryStore:
 
         removed = list(state.removed_builtin_ids)
         disabled = list(state.disabled_builtin)
-        moved = False
+        pending: list[tuple[Path, dict]] = []
         for path, key, target in (
             (self.prompts_path, "removedBuiltinIds", removed),
             (self.marketplace_path, "disabledBuiltin", disabled),
@@ -134,17 +136,23 @@ class LocalLibraryStore:
                 for value in values:
                     if isinstance(value, str) and value not in target:
                         target.append(value)
+            pending.append((path, raw))
+        if not pending:
+            return state
+        merged = state.model_copy(update={
+            "removed_builtin_ids": removed,
+            "disabled_builtin": disabled,
+        })
+        # Persist the sidecar before removing either inline source field. If a
+        # later cleanup fails, the next run can safely repeat the migration.
+        self._write(self.state_path, merged)
+        for path, raw in pending:
             atomic_write_text(
                 path,
                 json.dumps(raw, ensure_ascii=False, indent=2) + "\n",
                 "本地工作室数据写入失败",
             )
-            moved = True
-        if moved:
-            merged = state.model_copy(update={"removed_builtin_ids": removed, "disabled_builtin": disabled})
-            self._write(self.state_path, merged)
-            return merged
-        return state
+        return merged
 
     def load_prompts(self) -> PromptLibraryDocument:
         # 先触发一次状态读取：若文件里还留着过渡版本的内联状态字段，会被搬去 sidecar。

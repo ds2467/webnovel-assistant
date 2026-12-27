@@ -25,6 +25,8 @@ class ToggleCentralAdapter:
     def __init__(self, inner: CentralTestClientAdapter):
         self._inner = inner
         self.offline = False
+        self.reported_payloads: list[dict] = []
+        self.events: list[str] = []
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -39,6 +41,8 @@ class ToggleCentralAdapter:
 
     def report_stats(self, token: str, csrf: str, payload: dict) -> dict:
         self._check()
+        self.reported_payloads.append(dict(payload))
+        self.events.append("stats")
         return self._inner.report_stats(token, csrf, payload)
 
     def login(self, payload: dict) -> dict:
@@ -51,6 +55,7 @@ class ToggleCentralAdapter:
 
     def logout(self, token: str, csrf: str) -> None:
         self._check()
+        self.events.append("logout")
         return self._inner.logout(token, csrf)
 
     def config(self) -> dict:
@@ -309,7 +314,10 @@ def test_client_stats_report_queue_and_flush(tmp_path: Path) -> None:
         assert offline_ok.status_code == 200, offline_ok.text
 
         adapter.offline = False
+        adapter.reported_payloads.clear()
         assert stats_service.report_now(record) is True
+        assert adapter.reported_payloads[0] == queued
+        assert len(adapter.reported_payloads) >= 2
         assert stats_service.pending_count() == 0
         assert stats_service.pending_for(admin_id) is None
 
@@ -318,6 +326,13 @@ def test_client_stats_report_queue_and_flush(tmp_path: Path) -> None:
         ).json()["data"]
         assert updated["workTotal"] == 1
         assert updated["lastReportedAt"] is not None
+
+        adapter.events.clear()
+        logged_out = client.post("/api/auth/logout", headers=BOOTSTRAP_HEADERS)
+        assert logged_out.status_code == 200, logged_out.text
+        assert "stats" in adapter.events and "logout" in adapter.events
+        assert adapter.events.index("stats") < adapter.events.index("logout")
+        assert stats_service.pending_count() == 0
 
 
 def test_disabled_account_invalidates_local_session_and_offline_fallback(tmp_path: Path) -> None:

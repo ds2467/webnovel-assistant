@@ -34,6 +34,7 @@ class FakeTransport:
         self.fail_status: int | None = None
         self.delay = 0.0
         self.omit_usage = False
+        self.usage_override: dict | None = None
         self.text = "模型回复"
 
     def __call__(self, url: str, headers: dict, body: bytes, timeout: int):
@@ -49,7 +50,7 @@ class FakeTransport:
             ]
         }
         if not self.omit_usage:
-            response["usage"] = {"prompt_tokens": 1, "completion_tokens": 1}
+            response["usage"] = self.usage_override or {"prompt_tokens": 1, "completion_tokens": 1}
         return 200, json.dumps(response, ensure_ascii=False)
 
 
@@ -410,9 +411,42 @@ def test_reject_disable_and_failed_upstream_are_recorded(tmp_path: Path) -> None
         # 停用通道不再向普通用户展示为可申请
         mine = client.get("/api/central/models/mine", headers=_bearer(writer)).json()["data"]
         assert mine["channels"][0]["channelActive"] is False
+        assert mine["activeCount"] == 0
+        users = client.get("/api/central/admin/users", headers=_bearer(admin)).json()["data"]
+        writer_entry = next(item for item in users if item["user"]["id"] == writer_user["id"])
+        assert writer_entry["activeModelCount"] == 0
         # 管理员仍可查看并重新启用
         channels = client.get("/api/central/admin/models", headers=_bearer(admin)).json()["data"]
         assert channels[0]["active"] is False
+
+
+def test_invalid_negative_and_infinite_usage_uses_positive_estimates(tmp_path: Path) -> None:
+    _app, client, transport = _build(tmp_path)
+    with client:
+        admin = _setup(client)
+        channel = _create_channel(client, admin)
+        client.put(
+            f"/api/central/admin/users/{admin['user']['id']}/model-grants/{channel['id']}",
+            headers=_admin_headers(admin),
+            json={"status": "active"},
+        )
+        for usage in (
+            {"prompt_tokens": -100, "completion_tokens": 50},
+            {"prompt_tokens": float("inf"), "completion_tokens": 50},
+        ):
+            transport.usage_override = usage
+            result = client.post(
+                "/api/central/ai/generate",
+                headers=_admin_headers(admin),
+                json={"messages": [{"role": "user", "content": "你好世界"}]},
+            )
+            assert result.status_code == 200, result.text
+            data = result.json()["data"]
+            assert data["usageReported"] is False
+            assert data["promptTokens"] > 0
+            assert data["completionTokens"] > 0
+            assert data["totalTokens"] > 0
+            assert data["estimatedCostCny"] >= 0
 
 
 def test_missing_usage_falls_back_to_estimate(tmp_path: Path) -> None:

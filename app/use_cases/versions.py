@@ -12,6 +12,7 @@ from app.models import (
     ChapterProvenance,
     ComparisonSide,
     ConflictError,
+    JournalOperation,
     NotFoundError,
     ProjectContext,
     SaveResult,
@@ -103,6 +104,7 @@ class VersionService:
         expected_file_hash: str,
         confirmation: str,
         idempotency_key: str = "",
+        extra_operations: list[JournalOperation] | None = None,
     ) -> SaveResult:
         """Restore one snapshot only after hash and user-confirmation checks."""
 
@@ -126,7 +128,7 @@ class VersionService:
                 raise ConflictError("Rollback base file hash is stale; both versions were retained")
             if self._chapter_service.recovery_candidate(context, current.metadata.id):
                 raise ConflictError("Rollback is blocked until the recovery candidate is resolved")
-            result = self._restore(context, current, loaded)
+            result = self._restore(context, current, loaded, extra_operations)
             self._chapter_service.invalidate_buffer(context, current.metadata.id)
             RecoveryStore(context.root).compact(current.metadata.id, current.metadata.last_applied_seq)
             self._remember(context, "rollback", idempotency_key, fingerprint, result)
@@ -186,7 +188,13 @@ class VersionService:
             cache_key = (str(context.project_id), operation, key)
             self._idempotency.remember(cache_key, fingerprint, result)
 
-    def _restore(self, context: ProjectContext, current, loaded) -> SaveResult:
+    def _restore(
+        self,
+        context: ProjectContext,
+        current,
+        loaded,
+        extra_operations: list[JournalOperation] | None = None,
+    ) -> SaveResult:
         validate_spans(loaded.body, loaded.provenance.spans)
         metadata = loaded.metadata.model_copy(
             update={
@@ -208,6 +216,7 @@ class VersionService:
                 context.root, updated, expected_before_hash=current.file_hash
             ),
             self._provenance.operation_for(context.root, provenance),
+            *(extra_operations or []),
         ]
         transaction = JournalStore(context.root, f"rollback-{current.metadata.id}").execute(operations)
         return SaveResult(

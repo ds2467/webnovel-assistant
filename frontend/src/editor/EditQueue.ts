@@ -48,6 +48,7 @@ export class EditQueue {
 
   /** Resolve only after every queued edit has a durable receipt. */
   whenIdle(): Promise<void> {
+    if (this.disposed) return Promise.reject(new Error("Editor queue is closed"));
     if (!this.jobs.length && !this.running) return Promise.resolve();
     if (this.paused) return Promise.reject(this.failure);
     return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
@@ -57,7 +58,7 @@ export class EditQueue {
   dispose(): void {
     this.disposed = true;
     this.jobs = [];
-    this.resolveWaiters();
+    this.rejectWaiters(new Error("Editor queue is closed"));
   }
 
   private async pump(): Promise<void> {
@@ -76,7 +77,7 @@ export class EditQueue {
       }
     } finally {
       this.running = false;
-      if (!this.jobs.length) this.resolveWaiters();
+      if (!this.disposed && !this.jobs.length) this.resolveWaiters();
     }
   }
 
@@ -84,6 +85,10 @@ export class EditQueue {
     this.paused = true;
     this.failure = error;
     this.options.onError(error);
+    this.rejectWaiters(error);
+  }
+
+  private rejectWaiters(error: unknown): void {
     const waiters = this.waiters.splice(0);
     waiters.forEach((waiter) => waiter.reject(error));
   }

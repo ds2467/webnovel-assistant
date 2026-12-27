@@ -238,6 +238,10 @@ export default function App() {
     if (!api) return { ok: false, message: "本地服务尚未就绪。" };
     setBusy(true);
     try {
+      if (project?.projectId === summary.projectId) {
+        const blocked = await ensureLeaveSafe();
+        if (blocked) return { ok: false, message: blocked };
+      }
       await api.deleteProject(summary.projectId, { confirmation: "确认删除", ...options });
       setProjects((current) => current.filter((item) => item.projectId !== summary.projectId));
       if (project?.projectId === summary.projectId) {
@@ -319,6 +323,7 @@ export default function App() {
     root: string, name: string, payload: DocumentImportInput,
   ): Promise<OpenWorkResult> => {
     if (!api) return { ok: false, message: "本地服务尚未就绪。" };
+    const previousSession = api.session;
     setBusy(true);
     try {
       const blocked = await ensureLeaveSafe();
@@ -329,6 +334,7 @@ export default function App() {
       activate(api, opened, openedSession);
       return { ok: true };
     } catch (caught) {
+      api.session = previousSession;
       const message = caught instanceof ApiError && /[\u4e00-\u9fff]/.test(caught.message)
         ? caught.message : "导入失败，请检查文件格式与书库目录后重试。";
       return { ok: false, message };
@@ -417,7 +423,7 @@ export default function App() {
       <div className="studio-stage">
         {project && (
           <div className="studio-view" hidden={!(module === "works" && editing)}>
-            <Workbench key={workbenchKey} api={api} project={project}
+            <Workbench key={workbenchKey} api={api} project={project} active={inWorkbench}
               readOnly={session?.readOnly ?? false} readOnlyReasons={session?.readOnlyReasons ?? []}
               onRefreshSession={refreshSession} onSelectDirectory={() => shell.selectDirectory()}
               beforeLeaveRef={leaveGuardRef} accountMenu={accountMenu}

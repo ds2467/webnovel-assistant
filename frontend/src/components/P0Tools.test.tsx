@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
 import type { ChapterMetadata, ContextPreview, ProjectOverview, ProjectSummary } from "../types";
@@ -181,6 +182,47 @@ it("test_书名生成_采用候选后才写入作品信息并通知外部", asyn
   await waitFor(() => expect(onProjectUpdated).toHaveBeenCalledWith(updated));
   expect(await screen.findByText(/已将「雾都修表人」采用为作品书名/)).toBeInTheDocument();
   expect(api.getProjectOverview).toHaveBeenCalledTimes(2);
+});
+
+it("test_生成期间切换类型_旧书名结果仍只写入书名", async () => {
+  const user = userEvent.setup();
+  const overview: ProjectOverview = {
+    projectId: "p-1", name: "旧梦", root: "C:/Books/旧梦", platform: "无", schemaVersion: 2,
+    chapterCount: 1, totalWords: 10, description: "旧简介", tags: [], targetWords: null,
+  };
+  const preview: ContextPreview = {
+    blocks: [{ key: "outline", label: "大纲", text: "卷：卷一", chars: 5 }],
+    totalChars: 5, estimatedPromptTokens: 5, containsManuscript: false, styleSourceHash: "",
+  };
+  type MetaResult = Awaited<ReturnType<WorkbenchApi["generateBookMeta"]>>;
+  let resolveGenerate!: (value: MetaResult) => void;
+  const generated = new Promise<MetaResult>((resolve) => { resolveGenerate = resolve; });
+  const api = {
+    getModelConfig: vi.fn().mockResolvedValue(modelConfig),
+    getBookMetaContextPreview: vi.fn().mockResolvedValue(preview),
+    getProjectOverview: vi.fn().mockResolvedValue(overview),
+    generateBookMeta: vi.fn().mockReturnValue(generated),
+    updateProjectMetadata: vi.fn().mockResolvedValue({ ...overview, name: "雾都修表人" }),
+  } as unknown as WorkbenchApi;
+  render(<BookMetaWorkspace api={api} projectId="p-1" initialKind="title" readOnly={false} />);
+  await waitFor(() => expect(api.getProjectOverview).toHaveBeenCalled());
+  await user.click(screen.getByLabelText("确认发送作品设定与大纲"));
+  await user.click(screen.getByRole("button", { name: "生成书名候选" }));
+  await user.click(screen.getByRole("tab", { name: "简介" }));
+
+  await act(async () => {
+    resolveGenerate({
+      kind: "title", items: [{ text: "雾都修表人", note: "" }],
+      latencyMs: 15, model: "deepseek-chat", totalTokens: 150, estimatedCostCny: 0.001,
+      contextPreview: preview, note: "",
+    });
+    await generated;
+  });
+  const results = await screen.findByLabelText("书名或简介候选");
+  await user.click(within(results).getByRole("button", { name: "采用为书名" }));
+
+  expect(api.updateProjectMetadata).toHaveBeenCalledWith("p-1", { name: "雾都修表人" });
+  expect(api.updateProjectMetadata).not.toHaveBeenCalledWith("p-1", { description: "雾都修表人" });
 });
 
 it("test_书名生成_无大纲设定且无附加要求时提示先补充", async () => {

@@ -136,12 +136,7 @@ class CandidateService:
         expected_file_hash: str,
         key: str,
     ) -> CandidateAdoptResult:
-        """Write a pending candidate into the chapter after a snapshot is secured.
-
-        The chapter, its provenance and the candidate manifest change in one
-        journal transaction, so a crash leaves either the old body with a
-        pending candidate or the new body with an adopted one.
-        """
+        """Write a pending candidate into the chapter after a snapshot is secured."""
 
         fingerprint = request_fingerprint(
             "candidate-adopt",
@@ -152,93 +147,107 @@ class CandidateService:
                 "expectedFileHash": expected_file_hash,
             },
         )
-
-        def apply() -> CandidateAdoptResult:
-            if payload.confirmation != ADOPT_CONFIRMATION:
-                raise BusinessRuleError("采纳候选需要显式确认")
-            document, candidates_hash = self._candidates.get_with_hash(context.root)
-            candidate = self._require(document, chapter_id, candidate_id)
-            if candidate.status != "pending":
-                raise BusinessRuleError("只有待定的候选可以采纳")
-            record = self._chapters.get(context.root, chapter_id)
-            if record.file_hash != expected_file_hash:
-                raise ConflictError("Chapter has changed on disk")
-            if candidate.base_file_hash != record.file_hash:
-                raise ConflictError("候选基于旧版正文，已过期；请忽略它或重新生成")
-            if self._chapter_service.recovery_candidate(context, chapter_id):
-                raise ConflictError("Chapter has an unresolved recovery candidate")
-            provenance = self._provenance.get(context.root, chapter_id)
-            body, spans = build_adoption_body(
-                record.body,
-                provenance.spans,
-                candidate.text,
-                candidate_origin(candidate.source),
-                candidate.candidate_id,
-                payload.mode,
-            )
-            now = datetime.now(timezone.utc)
-            last_seq = record.metadata.last_applied_seq
-            metadata = record.metadata.model_copy(
-                update={
-                    "word_count": count_words(body),
-                    "content_hash": body_hash(body),
-                    "last_applied_seq": last_seq,
-                    "updated_at": now,
-                }
-            )
-            updated_record = record.model_copy(update={"metadata": metadata, "body": body})
-            new_provenance = ChapterProvenance(
-                chapter_id=chapter_id,
-                spans=spans,
-                last_applied_seq=last_seq,
-                updated_at=now,
-            )
-            after_hash = normalized_file_hash(
-                serialize_markdown(metadata.model_dump(mode="json", by_alias=True), body)
-            )
-            snapshot = self._snapshots.create(
-                context.root, record, provenance, _snapshot_reason(candidate),
-            )
-            adoption = CandidateAdoption(
-                mode=payload.mode,
-                adopted_at=now,
-                snapshot_id=snapshot.snapshot_id,
-                before_file_hash=record.file_hash,
-                after_file_hash=after_hash,
-                before_body_hash=body_hash(record.body),
-                after_body_hash=body_hash(body),
-            )
-            adopted = candidate.model_copy(
-                update={
-                    "status": "adopted",
-                    "adoption": adoption,
-                    "updated_at": now,
-                    "rolled_back_at": None,
-                }
-            )
-            document.candidates[candidate_id] = adopted
-            transaction = JournalStore(context.root, f"candidate-{chapter_id}").execute(
-                [
-                    self._chapters.operation_for(
-                        context.root, updated_record, expected_before_hash=record.file_hash
-                    ),
-                    self._provenance.operation_for(context.root, new_provenance),
-                    self._candidates.operation_for(
-                        context.root, document, expected_before_hash=candidates_hash
-                    ),
-                ]
-            )
-            self._chapter_service.invalidate_buffer(context, chapter_id)
-            RecoveryStore(context.root).compact(chapter_id, last_seq)
-            return CandidateAdoptResult(
-                candidate=adopted,
-                snapshot_id=snapshot.snapshot_id,
-                file_hash=transaction.after_hashes[record.relative_path] or after_hash,
-                content_hash=body_hash(body),
-            )
-
         return self._executor.execute(
-            context.project_id, "candidate-adopt", key, fingerprint, apply
+            context.project_id,
+            "candidate-adopt",
+            key,
+            fingerprint,
+            lambda: self._apply_adoption(
+                context, chapter_id, candidate_id, payload, expected_file_hash
+            ),
+        )
+
+    def _apply_adoption(
+        self,
+        context: ProjectContext,
+        chapter_id: str,
+        candidate_id: str,
+        payload: CandidateAdoptRequest,
+        expected_file_hash: str,
+    ) -> CandidateAdoptResult:
+        """Commit the chapter, provenance and candidate manifest atomically."""
+
+        if payload.confirmation != ADOPT_CONFIRMATION:
+            raise BusinessRuleError("采纳候选需要显式确认")
+        document, candidates_hash = self._candidates.get_with_hash(context.root)
+        candidate = self._require(document, chapter_id, candidate_id)
+        if candidate.status != "pending":
+            raise BusinessRuleError("只有待定的候选可以采纳")
+        record = self._chapters.get(context.root, chapter_id)
+        if record.file_hash != expected_file_hash:
+            raise ConflictError("Chapter has changed on disk")
+        if candidate.base_file_hash != record.file_hash:
+            raise ConflictError("候选基于旧版正文，已过期；请忽略它或重新生成")
+        if self._chapter_service.recovery_candidate(context, chapter_id):
+            raise ConflictError("Chapter has an unresolved recovery candidate")
+        provenance = self._provenance.get(context.root, chapter_id)
+        body, spans = build_adoption_body(
+            record.body,
+            provenance.spans,
+            candidate.text,
+            candidate_origin(candidate.source),
+            candidate.candidate_id,
+            payload.mode,
+        )
+        now = datetime.now(timezone.utc)
+        last_seq = record.metadata.last_applied_seq
+        metadata = record.metadata.model_copy(
+            update={
+                "word_count": count_words(body),
+                "content_hash": body_hash(body),
+                "last_applied_seq": last_seq,
+                "updated_at": now,
+            }
+        )
+        updated_record = record.model_copy(update={"metadata": metadata, "body": body})
+        new_provenance = ChapterProvenance(
+            chapter_id=chapter_id,
+            spans=spans,
+            last_applied_seq=last_seq,
+            updated_at=now,
+        )
+        after_hash = normalized_file_hash(
+            serialize_markdown(metadata.model_dump(mode="json", by_alias=True), body)
+        )
+        snapshot = self._snapshots.create(
+            context.root, record, provenance, _snapshot_reason(candidate),
+        )
+        adoption = CandidateAdoption(
+            mode=payload.mode,
+            adopted_at=now,
+            snapshot_id=snapshot.snapshot_id,
+            before_file_hash=record.file_hash,
+            after_file_hash=after_hash,
+            before_body_hash=body_hash(record.body),
+            after_body_hash=body_hash(body),
+        )
+        adopted = candidate.model_copy(
+            update={
+                "status": "adopted",
+                "adoption": adoption,
+                "updated_at": now,
+                "rolled_back_at": None,
+            }
+        )
+        document.candidates[candidate_id] = adopted
+        transaction = JournalStore(context.root, f"candidate-{chapter_id}").execute(
+            [
+                self._chapters.operation_for(
+                    context.root, updated_record, expected_before_hash=record.file_hash
+                ),
+                self._provenance.operation_for(context.root, new_provenance),
+                self._candidates.operation_for(
+                    context.root, document, expected_before_hash=candidates_hash
+                ),
+            ]
+        )
+        self._chapter_service.invalidate_buffer(context, chapter_id)
+        RecoveryStore(context.root).compact(chapter_id, last_seq)
+        return CandidateAdoptResult(
+            candidate=adopted,
+            snapshot_id=snapshot.snapshot_id,
+            file_hash=transaction.after_hashes[record.relative_path] or after_hash,
+            content_hash=body_hash(body),
         )
 
     def dismiss(
@@ -330,13 +339,6 @@ class CandidateService:
             emergence, emergence_hash = revert_adoption_with_hash(
                 context.root, candidate_id, "candidate_rolled_back"
             )
-            restored = self._versions.rollback(
-                context,
-                candidate.adoption.snapshot_id,
-                expected_file_hash,
-                ROLLBACK_CONFIRMATION,
-                f"{key}:candidate-snapshot" if key else "",
-            )
             now = datetime.now(timezone.utc)
             rolled_back = candidate.model_copy(
                 update={"status": "rolled_back", "updated_at": now, "rolled_back_at": now}
@@ -353,7 +355,14 @@ class CandidateService:
                         context.root, emergence, expected_before_hash=emergence_hash
                     )
                 )
-            JournalStore(context.root, f"candidate-{chapter_id}").execute(operations)
+            restored = self._versions.rollback(
+                context,
+                candidate.adoption.snapshot_id,
+                expected_file_hash,
+                ROLLBACK_CONFIRMATION,
+                f"{key}:candidate-snapshot" if key else "",
+                extra_operations=operations,
+            )
             return CandidateRollbackResult(
                 candidate=rolled_back,
                 file_hash=restored.file_hash,

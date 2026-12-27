@@ -36,13 +36,21 @@ async function openProject(page: Page, name: string) {
   return (await opened.json()).data;
 }
 
+/** Open a low-frequency workbench action through its current menu entry. */
+async function openMoreAction(page: Page, name: string) {
+  await page.getByRole("button", { name: "更多功能" }).click();
+  await page.getByRole("button", { name: new RegExp(name) }).click();
+}
+
 /** Save the current editor value through the real edit queue and save API. */
 async function saveEditor(page: Page, body: string) {
   const editor = page.getByLabel("章节正文");
   await expect(editor).toBeEditable();
   await editor.fill(body);
   await page.getByRole("button", { name: /保存正文/ }).click();
-  await expect(page.getByText("正文已保存", { exact: true })).toBeVisible();
+  await expect(
+    page.getByLabel("正文保存状态").getByText("正文已落盘", { exact: true }),
+  ).toBeVisible();
 }
 
 /** Create the first chapter and save its initial body. */
@@ -55,7 +63,7 @@ async function createChapter(page: Page, title: string, body: string) {
 
 /** Create a full backup and return its server-issued identity. */
 async function createFullBackup(page: Page) {
-  await page.getByRole("button", { name: /备份与恢复/ }).click();
+  await openMoreAction(page, "备份与恢复");
   await page.getByRole("button", { name: /点击选择备份存放目录/ }).click();
   const creating = page.waitForResponse((response) =>
     response.url().endsWith("/backups") && response.request().method() === "POST");
@@ -137,9 +145,10 @@ test("导出整书 TXT 与 Markdown 在真实后端写入目标文件", async ({
     await createChapter(page, "首章", "闭环正文");
     await expect(page.locator(".title-wordcount")).toContainText("4");
 
-    await page.getByRole("button", { name: /导出作品/ }).click();
-    await page.getByRole("button", { name: /点击选择导出目录/ }).click();
-    await page.getByRole("button", { name: "导出", exact: true }).click();
+    await openMoreAction(page, "导出作品");
+    const dialog = page.getByRole("dialog", { name: "导出作品" });
+    await dialog.getByRole("button", { name: /点击选择导出目录/ }).click();
+    await dialog.getByRole("button", { name: "导出", exact: true }).click();
     await expect(page.getByText(/已导出到/)).toBeVisible();
     const exportedTxt = await readFile(join(exportDir, "闭环测试.txt"), "utf-8");
     expect(exportedTxt).toContain("《闭环测试》");
@@ -147,8 +156,8 @@ test("导出整书 TXT 与 Markdown 在真实后端写入目标文件", async ({
     expect(exportedTxt).toContain("第1章 首章");
     expect(exportedTxt).toContain("闭环正文");
 
-    await page.getByRole("radio", { name: "Markdown" }).check();
-    await page.getByRole("button", { name: "导出", exact: true }).click();
+    await dialog.getByRole("radio", { name: "Markdown" }).check();
+    await dialog.getByRole("button", { name: "导出", exact: true }).click();
     await expect(page.getByText(/已导出到 .*闭环测试\.md/)).toBeVisible();
     const exportedMd = await readFile(join(exportDir, "闭环测试.md"), "utf-8");
     expect(exportedMd).toContain("闭环正文");
@@ -166,13 +175,14 @@ test("快照创建、修改保存与回滚恢复已保存正文", async ({ page 
     await openProject(page, "快照回滚测试");
     await createChapter(page, "首章", "第一版");
 
-    await page.getByRole("button", { name: /版本快照/ }).click();
+    await openMoreAction(page, "版本快照");
     await page.getByPlaceholder(/快照说明/).fill("初稿节点");
     await page.getByRole("button", { name: "创建", exact: true }).click();
     await expect(page.getByText("初稿节点")).toBeVisible();
     await saveEditor(page, "第二版");
     await expect(page.getByLabel("章节正文")).toHaveValue("第二版");
 
+    await openMoreAction(page, "版本快照");
     await page.getByRole("button", { name: "回滚", exact: true }).click();
     const rollingBack = page.waitForResponse((response) =>
       response.url().endsWith("/snapshot-rollbacks") && response.request().method() === "POST");
@@ -208,7 +218,7 @@ test("快照创建前保存失败时保留草稿并禁用创建", async ({ page 
       }
     });
     await page.getByLabel("章节正文").fill("未保存草稿");
-    await page.getByRole("button", { name: /版本快照/ }).click();
+    await openMoreAction(page, "版本快照");
     await page.getByPlaceholder(/快照说明/).fill("不应创建");
 
     await expect(page.getByText("检测到其他版本修改了正文", { exact: false }).first()).toBeVisible();

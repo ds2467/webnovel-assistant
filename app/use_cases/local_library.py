@@ -6,7 +6,6 @@ service serializes read-modify-write and hands typed contracts to the API.
 
 from __future__ import annotations
 
-import threading
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -44,7 +43,7 @@ class LocalLibraryService:
 
     def __init__(self, store: LocalLibraryStore | None = None):
         self._store = store or LocalLibraryStore()
-        self._lock = threading.RLock()
+        self._lock = self._store.lock
 
     # --- prompts ---------------------------------------------------------
 

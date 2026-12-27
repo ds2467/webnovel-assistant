@@ -793,12 +793,32 @@ describe("Workbench", () => {
 
     const notice = await screen.findByRole("alert");
     expect(notice).toHaveTextContent("本次写入未完成");
+    expect(screen.getByLabelText("正文保存状态")).toHaveTextContent("保存失败 · 草稿尚未落盘");
+    expect(screen.getByLabelText("正文保存状态")).not.toHaveTextContent("正文已落盘");
     await userEvent.click(within(notice).getByRole("button", { name: /重试/ }));
 
     await waitFor(() => expect(saveChapter).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(screen.getByLabelText("章节正文")).not.toHaveAttribute("readonly");
     expect(screen.getByLabelText("章节正文")).toHaveValue("保存失败后重试");
+  });
+
+  it("test_离线保存_状态栏明确提示草稿尚未落盘", async () => {
+    const api = fakeApi({
+      appendEdit: vi.fn().mockResolvedValue(editAck),
+      saveChapter: vi.fn().mockRejectedValue(new TypeError("fetch failed")),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "离线草稿" } });
+    await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
+    fireEvent.blur(screen.getByLabelText("章节正文"));
+
+    const status = await screen.findByLabelText("正文保存状态");
+    await waitFor(() => expect(status).toHaveTextContent("离线 · 草稿尚未落盘"));
+    expect(status).not.toHaveTextContent("正文已落盘");
+    expect(screen.getByLabelText("章节正文")).toHaveValue("离线草稿");
   });
 
   it("test_切换作品前_通过离开守卫保存当前章节", async () => {
@@ -1065,6 +1085,26 @@ describe("Workbench", () => {
     await userEvent.click(within(hud).getByRole("button", { name: "退出专注" }));
     expect(container.querySelector(".workbench-shell")).not.toHaveClass("is-focus-mode");
     expect(screen.queryByRole("region", { name: "专注写作设置" })).not.toBeInTheDocument();
+  });
+
+  it("test_隐藏写作台_全局快捷键不再触发命令或切章", async () => {
+    const second = { ...record, id: "c-2", title: "第二章", relativePath: "05-正文/卷一/第二章.md",
+      metadata: { ...record.metadata, id: "c-2", title: "第二章", order: 2 } };
+    const api = fakeApi({
+      listChapters: vi.fn().mockResolvedValue([record.metadata, second.metadata]),
+    });
+    const { container } = render(
+      <Workbench api={api} project={project} onSelectDirectory={selectDirectory} active={false} />,
+    );
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "F", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(window, { key: "ArrowDown", altKey: true });
+
+    expect(screen.queryByRole("dialog", { name: "命令面板" })).not.toBeInTheDocument();
+    expect(container.querySelector(".workbench-shell")).not.toHaveClass("is-focus-mode");
+    expect(api.getChapter).not.toHaveBeenCalledWith("project-1", "c-2");
   });
 
   it("test_全局快捷键_CtrlK命令面板执行专注_CtrlShiftF切换_Alt切章", async () => {

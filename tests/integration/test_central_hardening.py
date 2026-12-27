@@ -54,6 +54,8 @@ def test_version_compare_helpers() -> None:
     assert is_client_supported("2.0.0", "2.0.0") is True
     assert is_client_supported("1.9.9", "2.0.0") is False
     assert is_client_supported("2.0.0", "") is True
+    assert is_client_supported("2.0.0garbage", "2.0.0") is False
+    assert is_client_supported("999.0.0", "not-a-version") is False
 
 
 def test_login_audit_filters_and_permissions(tmp_path: Path) -> None:

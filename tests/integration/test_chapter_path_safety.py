@@ -67,6 +67,37 @@ def test_move_chapter_relocates_file_and_new_chapter_never_overwrites(
     ]
 
 
+def test_move_chapter_rejects_source_changed_after_read(
+    client: TestClient, auth_headers: dict[str, str], tmp_path: Path, monkeypatch
+):
+    root = tmp_path / "作品"
+    project, headers = open_project(client, auth_headers, root)
+    pid = project["projectId"]
+    chapter = create_volume_chapter(client, headers, pid, "第一章", "卷一", "race-1")
+    save_body(client, headers, pid, chapter, "原正文", "race-s1")
+    source = root / chapter["relativePath"]
+    service = client.app.state.chapter_service
+    original = service._relocation_operations
+
+    def change_source_after_read(root, records, updated):
+        source.write_text(
+            source.read_text("utf-8").replace("原正文", "并发新正文"),
+            "utf-8",
+        )
+        return original(root, records, updated)
+
+    monkeypatch.setattr(service, "_relocation_operations", change_source_after_read)
+    moved = client.post(
+        f"/api/v1/projects/{pid}/chapters/{chapter['id']}/moves",
+        headers=headers,
+        json={"volume": "卷二", "position": 0},
+    )
+
+    assert moved.status_code == 409, moved.text
+    assert "并发新正文" in source.read_text("utf-8")
+    assert not (root / "05-正文/卷二/第01章.md").exists()
+
+
 def test_reorder_within_volume_swaps_files_without_losing_bodies(
     client: TestClient, auth_headers: dict[str, str], tmp_path: Path
 ):

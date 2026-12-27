@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { Snapshot } from "../types";
 import { RELEASE_SCOPE } from "../scope";
@@ -31,22 +31,36 @@ export function useSnapshots({
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotError, setSnapshotError] = useState("");
+  const selectedIdRef = useRef(selectedId);
+  const snapshotRequestId = useRef(0);
+  selectedIdRef.current = selectedId;
 
   const refreshSnapshots = useCallback(async (chapterId: string) => {
+    const requestId = ++snapshotRequestId.current;
+    const isCurrent = () => (
+      selectedIdRef.current === chapterId && snapshotRequestId.current === requestId
+    );
     setSnapshotLoading(true);
     try {
-      setSnapshots(await api.listSnapshots(projectId, chapterId));
+      const items = await api.listSnapshots(projectId, chapterId);
+      if (!isCurrent()) return;
+      setSnapshots(items);
       setSnapshotError("");
     } catch {
-      setSnapshotError("快照列表读取失败。");
+      if (isCurrent()) setSnapshotError("快照列表读取失败。");
     } finally {
-      setSnapshotLoading(false);
+      if (isCurrent()) setSnapshotLoading(false);
     }
   }, [api, projectId]);
 
   useEffect(() => {
     if (!RELEASE_SCOPE.snapshots) return;
-    if (!selectedId) { setSnapshots([]); return; }
+    if (!selectedId) {
+      snapshotRequestId.current += 1;
+      setSnapshots([]);
+      setSnapshotLoading(false);
+      return;
+    }
     void refreshSnapshots(selectedId);
   }, [refreshSnapshots, selectedId]);
 

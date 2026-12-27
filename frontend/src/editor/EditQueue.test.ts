@@ -55,4 +55,19 @@ describe("EditQueue", () => {
     expect(send.mock.calls[0][0].idempotencyKey).toBe("stable-key");
     expect(send.mock.calls[1][0].idempotencyKey).toBe("stable-key");
   });
+
+  it("test_队列销毁_未确认编辑的等待者收到失败", async () => {
+    let resolveSend!: (value: RecoveryReceipt) => void;
+    const send = vi.fn(() => new Promise<RecoveryReceipt>((resolve) => { resolveSend = resolve; }));
+    const queue = new EditQueue({ send, onError: vi.fn() });
+    queue.enqueue({ idempotencyKey: "pending", batch });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    const idle = queue.whenIdle();
+
+    queue.dispose();
+
+    await expect(idle).rejects.toThrow("Editor queue is closed");
+    await expect(queue.whenIdle()).rejects.toThrow("Editor queue is closed");
+    resolveSend(receipt(0));
+  });
 });

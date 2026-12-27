@@ -132,6 +132,31 @@ it("test_保存自动备份设置_签发目录授权并提交设置", async () =
   expect(onBackupCreated).toHaveBeenCalled();
 });
 
+it("test_自动备份设置保存中_禁止切换开关", async () => {
+  let resolveSave!: (value: Awaited<ReturnType<WorkbenchApi["updateBackupSettings"]>>) => void;
+  const pending = new Promise<Awaited<ReturnType<WorkbenchApi["updateBackupSettings"]>>>(
+    (resolve) => { resolveSave = resolve; },
+  );
+  const api = fakeApi({ updateBackupSettings: vi.fn().mockReturnValue(pending) });
+  render(<BackupDialog open project={project} api={api}
+    selectDirectory={vi.fn().mockResolvedValue("/auto")}
+    prepareBackup={vi.fn().mockResolvedValue(true)} onClose={() => {}} />);
+  const toggle = await screen.findByLabelText("每日首次打开自动备份");
+  await userEvent.click(toggle);
+  await userEvent.click(screen.getByText("点击选择自动备份存放目录…"));
+  await userEvent.click(screen.getByRole("button", { name: "保存自动备份设置" }));
+
+  expect(toggle).toBeDisabled();
+  expect(screen.getByRole("button", { name: "保存中…" })).toBeDisabled();
+  resolveSave({
+    lastSuccessAt: null, lastBackupId: null, lastKind: null, lastTarget: null,
+    targets: [], faultDomain: null, independentFaultDomain: false, rpoVerified: false,
+    autoEnabled: true, autoDir: "/auto", autoKeep: 5, lastAutoDate: null, lastAutoError: "",
+  });
+  expect(await screen.findByText(/已开启：每天首次打开时自动备份/)).toBeInTheDocument();
+  expect(toggle).toBeEnabled();
+});
+
 it("test_创建备份_保存失败时阻断授权与写入", async () => {
   const api = fakeApi();
   mount(api, vi.fn().mockResolvedValue("/bk"), vi.fn().mockResolvedValue(false));

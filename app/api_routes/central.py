@@ -45,6 +45,11 @@ from app.versioning import APP_VERSION, QUOTA_TIMEZONE, get_min_client_version
 
 SESSION_COOKIE = "shimo_session"
 SESSION_MAX_AGE_SECONDS = 7 * 24 * 3600
+PASSWORD_CHANGE_ALLOWED_PATHS = frozenset({
+    "/api/central/auth/logout",
+    "/api/central/auth/me",
+    "/api/central/auth/password",
+})
 
 
 def _client_ip(request: Request) -> str:
@@ -74,6 +79,13 @@ def _authenticate(request: Request, write: bool = False):
         supplied = request.headers.get("X-CSRF-Token", "")
         if not supplied or not hmac.compare_digest(supplied, session["csrf_token"]):
             raise AuthenticationError("CSRF validation failed")
+    if (
+        user.must_change_password
+        and request.url.path not in PASSWORD_CHANGE_ALLOWED_PATHS
+    ):
+        raise WorkbenchError(
+            "PASSWORD_CHANGE_REQUIRED", "请先修改临时密码", 403
+        )
     request.state.central_user = user
     request.state.central_session = session
     return user, session

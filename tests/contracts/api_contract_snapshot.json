@@ -37,6 +37,75 @@
       },
       "module": "auth"
     },
+    "AdminModelGrantView": {
+      "fields": {
+        "approvedBy": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "approvedByUsername": {
+          "annotation": "str",
+          "required": false
+        },
+        "balance": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "channelId": {
+          "annotation": "str",
+          "required": true
+        },
+        "channelModel": {
+          "annotation": "str",
+          "required": false
+        },
+        "channelName": {
+          "annotation": "str",
+          "required": true
+        },
+        "displayName": {
+          "annotation": "str",
+          "required": true
+        },
+        "monthCalls": {
+          "annotation": "int",
+          "required": false
+        },
+        "monthCost": {
+          "annotation": "float",
+          "required": false
+        },
+        "monthTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "monthlyQuota": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "userId": {
+          "annotation": "str",
+          "required": true
+        },
+        "username": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "central_models"
+    },
     "AdminOverview": {
       "fields": {
         "accountActive": {
@@ -144,6 +213,196 @@
       },
       "module": "auth"
     },
+    "AdminTicketExchangeRequest": {
+      "fields": {
+        "ticket": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "AdminTicketView": {
+      "fields": {
+        "expiresIn": {
+          "annotation": "int",
+          "required": true
+        },
+        "ticket": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "auth"
+    },
+    "AdminUsageBucket": {
+      "fields": {
+        "calls": {
+          "annotation": "int",
+          "required": false
+        },
+        "completionTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "cost": {
+          "annotation": "float",
+          "required": false
+        },
+        "failedCalls": {
+          "annotation": "int",
+          "required": false
+        },
+        "key": {
+          "annotation": "str",
+          "required": true
+        },
+        "label": {
+          "annotation": "str",
+          "required": true
+        },
+        "promptTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "totalTokens": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "AdminUsageRecordView": {
+      "fields": {
+        "channelId": {
+          "annotation": "str",
+          "required": true
+        },
+        "channelName": {
+          "annotation": "str",
+          "required": false
+        },
+        "completionTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "cost": {
+          "annotation": "float",
+          "required": false
+        },
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "displayName": {
+          "annotation": "str",
+          "required": false
+        },
+        "errorCode": {
+          "annotation": "str",
+          "required": false
+        },
+        "id": {
+          "annotation": "int",
+          "required": true
+        },
+        "latencyMs": {
+          "annotation": "int",
+          "required": false
+        },
+        "model": {
+          "annotation": "str",
+          "required": false
+        },
+        "ok": {
+          "annotation": "bool",
+          "required": false
+        },
+        "operation": {
+          "annotation": "str",
+          "required": false
+        },
+        "promptTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "totalTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "userId": {
+          "annotation": "str",
+          "required": true
+        },
+        "username": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "AdminUsageReport": {
+      "fields": {
+        "byChannel": {
+          "annotation": "list",
+          "required": false
+        },
+        "byUser": {
+          "annotation": "list",
+          "required": false
+        },
+        "end": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "records": {
+          "annotation": "list",
+          "required": false
+        },
+        "start": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "summary": {
+          "annotation": "AdminUsageSummary",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "AdminUsageSummary": {
+      "fields": {
+        "calls": {
+          "annotation": "int",
+          "required": false
+        },
+        "completionTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "cost": {
+          "annotation": "float",
+          "required": false
+        },
+        "failedCalls": {
+          "annotation": "int",
+          "required": false
+        },
+        "promptTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "successRate": {
+          "annotation": "float",
+          "required": false
+        },
+        "totalTokens": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
     "AdminUserCreateRequest": {
       "fields": {
         "displayName": {
@@ -202,6 +461,127 @@
         }
       },
       "module": "auth"
+    },
+    "AiChannelSelectRequest": {
+      "fields": {
+        "channelId": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "AiChannelSelectView": {
+      "fields": {
+        "channelId": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "central_models"
+    },
+    "AiChatMessage": {
+      "fields": {
+        "content": {
+          "annotation": "str",
+          "required": true
+        },
+        "role": {
+          "annotation": "Literal",
+          "required": true
+        }
+      },
+      "module": "central_models"
+    },
+    "AiGenerateRequest": {
+      "fields": {
+        "channelId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "maxTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "messages": {
+          "annotation": "list",
+          "required": true
+        },
+        "operation": {
+          "annotation": "str",
+          "required": false
+        },
+        "temperature": {
+          "annotation": "float",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "AiGenerateResult": {
+      "fields": {
+        "attempts": {
+          "annotation": "int",
+          "required": true
+        },
+        "channelId": {
+          "annotation": "str",
+          "required": true
+        },
+        "channelName": {
+          "annotation": "str",
+          "required": true
+        },
+        "completionTokens": {
+          "annotation": "int",
+          "required": true
+        },
+        "estimatedCostCny": {
+          "annotation": "float",
+          "required": true
+        },
+        "finishReason": {
+          "annotation": "str",
+          "required": false
+        },
+        "latencyMs": {
+          "annotation": "int",
+          "required": true
+        },
+        "model": {
+          "annotation": "str",
+          "required": true
+        },
+        "monthlyQuota": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "promptTokens": {
+          "annotation": "int",
+          "required": true
+        },
+        "remainingQuota": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "text": {
+          "annotation": "str",
+          "required": true
+        },
+        "totalTokens": {
+          "annotation": "int",
+          "required": true
+        },
+        "truncated": {
+          "annotation": "bool",
+          "required": false
+        },
+        "usageReported": {
+          "annotation": "bool",
+          "required": false
+        }
+      },
+      "module": "central_models"
     },
     "AutoBackupResult": {
       "fields": {
@@ -4873,6 +5253,170 @@
       },
       "module": "settings"
     },
+    "ModelChannelCreateRequest": {
+      "fields": {
+        "active": {
+          "annotation": "bool",
+          "required": false
+        },
+        "apiKey": {
+          "annotation": "str",
+          "required": true
+        },
+        "baseUrl": {
+          "annotation": "str",
+          "required": true
+        },
+        "disableThinking": {
+          "annotation": "bool",
+          "required": false
+        },
+        "model": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "priceIn": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "priceOut": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "provider": {
+          "annotation": "Literal",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "ModelChannelTestResult": {
+      "fields": {
+        "code": {
+          "annotation": "str",
+          "required": false
+        },
+        "latencyMs": {
+          "annotation": "int",
+          "required": false
+        },
+        "message": {
+          "annotation": "str",
+          "required": false
+        },
+        "model": {
+          "annotation": "str",
+          "required": false
+        },
+        "ok": {
+          "annotation": "bool",
+          "required": true
+        }
+      },
+      "module": "central_models"
+    },
+    "ModelChannelUpdateRequest": {
+      "fields": {
+        "active": {
+          "annotation": "bool | None",
+          "required": false
+        },
+        "apiKey": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "baseUrl": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "disableThinking": {
+          "annotation": "bool | None",
+          "required": false
+        },
+        "model": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "name": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "priceIn": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "priceOut": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "provider": {
+          "annotation": "Optional",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "ModelChannelView": {
+      "fields": {
+        "active": {
+          "annotation": "bool",
+          "required": false
+        },
+        "baseUrl": {
+          "annotation": "str",
+          "required": true
+        },
+        "disableThinking": {
+          "annotation": "bool",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "keyConfigured": {
+          "annotation": "bool",
+          "required": false
+        },
+        "keyHint": {
+          "annotation": "str",
+          "required": false
+        },
+        "model": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "priceIn": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "priceOut": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "provider": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "updatedBy": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
     "ModelConfigSaveRequest": {
       "fields": {
         "apiKey": {
@@ -4935,6 +5479,90 @@
       },
       "module": "ai"
     },
+    "ModelGrantApproveRequest": {
+      "fields": {
+        "balance": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "monthlyQuota": {
+          "annotation": "float | None",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "ModelGrantRejectRequest": {
+      "fields": {
+        "reason": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "ModelGrantUpdateRequest": {
+      "fields": {
+        "balance": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "monthlyQuota": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "note": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "status": {
+          "annotation": "Optional",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
+    "ModelMineView": {
+      "fields": {
+        "activeCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "channels": {
+          "annotation": "list",
+          "required": false
+        },
+        "pendingCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "quotaMonthStart": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "quotaResetAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "quotaTimezone": {
+          "annotation": "str",
+          "required": false
+        },
+        "totalMonthCalls": {
+          "annotation": "int",
+          "required": false
+        },
+        "totalMonthCost": {
+          "annotation": "float",
+          "required": false
+        },
+        "totalMonthTokens": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "central_models"
+    },
     "ModelProfileSaveRequest": {
       "fields": {
         "apiKey": {
@@ -4996,6 +5624,15 @@
         }
       },
       "module": "ai"
+    },
+    "ModelRequestCreateRequest": {
+      "fields": {
+        "channelId": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "central_models"
     },
     "NameCandidate": {
       "fields": {
@@ -7704,6 +8341,71 @@
         }
       },
       "module": "studio"
+    },
+    "UserModelChannelView": {
+      "fields": {
+        "balance": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "channelActive": {
+          "annotation": "bool",
+          "required": false
+        },
+        "channelId": {
+          "annotation": "str",
+          "required": true
+        },
+        "channelName": {
+          "annotation": "str",
+          "required": true
+        },
+        "model": {
+          "annotation": "str",
+          "required": true
+        },
+        "monthCalls": {
+          "annotation": "int",
+          "required": false
+        },
+        "monthCompletionTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "monthCost": {
+          "annotation": "float",
+          "required": false
+        },
+        "monthPromptTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "monthTokens": {
+          "annotation": "int",
+          "required": false
+        },
+        "monthlyQuota": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "provider": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "remainingQuota": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "status": {
+          "annotation": "Optional",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "central_models"
     },
     "VersionComparison": {
       "fields": {

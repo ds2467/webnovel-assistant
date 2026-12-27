@@ -93,6 +93,22 @@ function countWords(value: string): number {
   return (value.match(CHINESE_CHAR)?.length ?? 0) + (value.match(ENGLISH_WORD)?.length ?? 0);
 }
 
+function replayPendingBody(current: Runtime, fileHash: string): boolean {
+  const pending = current.pendingBody;
+  current.pendingBody = null;
+  if (pending === null || pending === current.queuedBody) return false;
+  const operation = createTextOperation(current.queuedBody, pending);
+  if (!operation) return false;
+  if (!current.queue) throw new Error("Editor queue is closed");
+  current.queuedBody = pending;
+  const batch: EditBatch = {
+    baseFileHash: fileHash, editorRevision: current.nextRevision++,
+    textOps: [operation], provenanceOps: [toProvenanceOperation(operation)],
+  };
+  current.queue.enqueue({ idempotencyKey: crypto.randomUUID(), batch });
+  return true;
+}
+
 const blockingStatuses: SaveStatus[] = [
   "loading", "conflict", "readonly", "recovery", "recovery-invalid", "error",
 ];
@@ -377,35 +393,26 @@ export function useChapterEditor({
     const operation = (async () => {
       try {
         await current.queue?.whenIdle();
-        const savedBody = current.queuedBody;
-        const result = await api.saveChapter(projectId, chapterId, current.fileHash);
-        // Update the hash and clear the failure marker immediately: the disk is
-        // already written, so nothing after this point may turn the save into a
-        // reported failure that would retry against a stale hash.
-        current.fileHash = result.fileHash;
-        current.failure = null;
-
-        let replayed = false;
-        if (current.pendingBody !== null && current.pendingBody !== current.queuedBody) {
-          const operation = createTextOperation(current.queuedBody, current.pendingBody);
-          if (operation) {
-            current.queuedBody = current.pendingBody;
-            const batch: EditBatch = {
-              baseFileHash: result.fileHash, editorRevision: current.nextRevision++,
-              textOps: [operation], provenanceOps: [toProvenanceOperation(operation)],
-            };
-            current.queue?.enqueue({ idempotencyKey: crypto.randomUUID(), batch });
-            replayed = true;
+        while (true) {
+          const savedBody = current.queuedBody;
+          const result = await api.saveChapter(projectId, chapterId, current.fileHash);
+          current.fileHash = result.fileHash;
+          current.failure = null;
+          if (!replayPendingBody(current, result.fileHash)) {
+            setState((previous) => ({
+              ...previous,
+              status: "saved",
+              wordCount: countWords(savedBody),
+              fileHash: result.fileHash, lastSavedAt: new Date(), message: "",
+            }));
+            return true;
           }
+          // Text typed during the request must be acknowledged and included in
+          // another chapter write before this save can report success.
+          const queue = current.queue;
+          if (!queue) throw new Error("Editor queue is closed");
+          await queue.whenIdle();
         }
-        current.pendingBody = null;
-        setState((previous) => ({
-          ...previous,
-          status: replayed ? "pending" : "saved",
-          wordCount: countWords(savedBody),
-          fileHash: result.fileHash, lastSavedAt: new Date(), message: "",
-        }));
-        return true;
       } catch (error) {
         showFailure(error, "save");
         return false;

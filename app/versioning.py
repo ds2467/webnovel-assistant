@@ -20,10 +20,10 @@ def get_min_client_version() -> str:
 
 
 def parse_version(value: str) -> tuple[int, ...]:
-    parts: list[int] = []
-    for chunk in re.split(r"[.\-+]", (value or "").strip()):
-        match = re.match(r"\d+", chunk)
-        parts.append(int(match.group(0)) if match else 0)
+    raw = (value or "").strip()
+    if not re.fullmatch(r"\d+(?:\.\d+)*", raw):
+        raise ValueError(f"Invalid numeric version: {value!r}")
+    parts = [int(chunk) for chunk in raw.split(".")]
     while len(parts) < 3:
         parts.append(0)
     return tuple(parts)
@@ -43,7 +43,10 @@ def is_client_supported(
     required = (min_version if min_version is not None else get_min_client_version()).strip()
     if not required:
         return True
-    return compare_versions(client_version or "0.0.0", required) >= 0
+    try:
+        return compare_versions(client_version or "0.0.0", required) >= 0
+    except ValueError:
+        return False
 
 
 def upgrade_message(client_version: str, min_version: str) -> str:

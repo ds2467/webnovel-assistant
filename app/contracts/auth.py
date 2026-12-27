@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.contracts.base import ContractModel
 
@@ -99,6 +99,15 @@ class InvitationCreateRequest(ContractModel):
     note: str = Field(default="", max_length=100)
     expires_at: datetime | None = None
     max_uses: int = Field(default=1, ge=1, le=100)
+
+    @field_validator("expires_at")
+    @classmethod
+    def normalize_expiry_timezone(cls, value: datetime | None) -> datetime | None:
+        """Interpret timezone-less expiry values as UTC, matching stored timestamps."""
+
+        if value is not None and value.utcoffset() is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class InvitationView(ContractModel):

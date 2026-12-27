@@ -6,11 +6,34 @@ from pathlib import Path
 import pytest
 
 from app.models import BusinessRuleError, ConflictError, NotFoundError, Platform
+from app.storage.repositories import ProjectRegistry
 from app.use_cases.projects import ProjectService
 
 
 def make_service(tmp_path: Path, name: str = "projects.json") -> ProjectService:
     return ProjectService(registry_path=tmp_path / name)
+
+
+def test_owner_registration_failure_does_not_expose_project(tmp_path: Path, monkeypatch):
+    service = make_service(tmp_path)
+    monkeypatch.setattr("app.use_cases.projects.get_current_user_id", lambda: "user-1")
+
+    def fail_registration(root, owner_id):
+        raise OSError("simulated registry write failure")
+
+    monkeypatch.setattr(service._registry, "remember", fail_registration)
+    with pytest.raises(OSError, match="registry write failure"):
+        service.create_or_open(str(tmp_path / "作品"), "旧梦", Platform.NONE)
+
+    assert service.list_projects() == []
+
+
+def test_corrupt_registry_fails_closed_instead_of_loading_empty(tmp_path: Path):
+    path = tmp_path / "projects.json"
+    path.write_text("{invalid json", encoding="utf-8")
+
+    with pytest.raises(ConflictError, match="登记文件"):
+        ProjectRegistry(path).load_entries()
 
 
 def test_rename_persists_and_survives_restart(tmp_path: Path):

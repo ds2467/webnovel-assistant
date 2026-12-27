@@ -6,6 +6,7 @@ content; it never touches the filesystem (see storage/bible_repository.py).
 """
 
 from datetime import datetime, timezone
+import re
 
 import yaml
 
@@ -21,6 +22,26 @@ from app.models import (
 BIBLE_HEADING = "# 作品圣经"
 SETTING_FENCE = "```setting"
 _CLOSING_FENCE = "```"
+_ENTRY_HEADING = re.compile(r"## s-[0-9a-zA-Z_-]+ \| [a-z_]+ \| .+")
+
+
+def _is_entry_heading(line: str) -> bool:
+    return _ENTRY_HEADING.fullmatch(line.strip()) is not None
+
+
+def _escape_body(body: str) -> str:
+    return "\n".join(
+        f"\\{line}" if _is_entry_heading(line) else line
+        for line in body.split("\n")
+    )
+
+
+def _unescape_body_line(line: str) -> str:
+    stripped = line.strip()
+    if stripped.startswith("\\") and _is_entry_heading(stripped[1:]):
+        slash = line.index("\\")
+        return line[:slash] + line[slash + 1:]
+    return line
 
 
 def parse_bible(text: str) -> BibleDocument:
@@ -166,8 +187,8 @@ def _parse_entry(lines: list[str], start: int) -> tuple[SettingEntry, int]:
         raise ValueError(f"Setting block for {heading_id} is not closed")
     index += 1
     body_lines: list[str] = []
-    while index < total and not lines[index].strip().startswith("## "):
-        body_lines.append(lines[index])
+    while index < total and not _is_entry_heading(lines[index]):
+        body_lines.append(_unescape_body_line(lines[index]))
         index += 1
     body = "\n".join(body_lines).strip("\n")
     try:
@@ -195,7 +216,7 @@ def _serialize_entry(entry: SettingEntry) -> str:
         default_flow_style=False,
     ).rstrip("\n")
     heading = f"## {entry.id} | {entry.type.value} | {entry.name}"
-    body = entry.body.strip("\n")
+    body = _escape_body(entry.body.strip("\n"))
     return f"{heading}\n\n{SETTING_FENCE}\n{yaml_text}\n{_CLOSING_FENCE}\n\n{body}\n"
 
 

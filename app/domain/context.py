@@ -64,6 +64,57 @@ def estimate_tokens(text: str) -> int:
     return cjk + (max(1, other // 4) if other else 0)
 
 
+def _style_blocks(
+    samples: list[StyleSample], parameters: StyleParameters
+) -> list[ContextBlock]:
+    """Build optional style sample and measured parameter blocks."""
+
+    blocks: list[ContextBlock] = []
+    picked = samples[:MAX_SAMPLES]
+    if picked:
+        sample_text = "\n---\n".join(
+            _clip(f"【{sample.label}】{sample.text}", MAX_SAMPLE_CHARS) for sample in picked
+        )
+        blocks.append(ContextBlock(
+            key="style_samples", label="风格样章",
+            text=_clip(sample_text, MAX_BLOCK_CHARS * 2), chars=0,
+        ))
+    if parameters.sample_count:
+        blocks.append(ContextBlock(
+            key="style_params", label="句式参数（参考）",
+            text=(
+                f"平均句长≈{parameters.avg_sentence_chars}字；"
+                f"对话占比≈{parameters.dialogue_ratio:.0%}；"
+                f"感叹号≈{parameters.exclamation_per_1k}/千字；"
+                f"省略号≈{parameters.ellipsis_per_1k}/千字。"
+            ),
+            chars=0,
+        ))
+    return blocks
+
+
+def _bounded_context_preview(
+    blocks: list[ContextBlock], samples: list[StyleSample]
+) -> ContextPreview:
+    """Drop lower-priority blocks until the total context fits its budget."""
+
+    total = 0
+    kept: list[ContextBlock] = []
+    for block in blocks:
+        block.chars = len(block.text)
+        if total + block.chars > MAX_TOTAL_CHARS:
+            continue
+        kept.append(block)
+        total += block.chars
+    return ContextPreview(
+        blocks=kept,
+        totalChars=total,
+        estimatedPromptTokens=sum(estimate_tokens(block.text) for block in kept),
+        containsManuscript=any(block.key == "manuscript_tail" for block in kept),
+        styleSourceHash=style_source_hash(samples),
+    )
+
+
 def assemble_context(
     *,
     chapter: ChapterRecord,
@@ -130,48 +181,9 @@ def assemble_context(
             text=_clip(excerpt, MAX_BLOCK_CHARS * 2), chars=0,
         ))
 
-    picked = samples[:MAX_SAMPLES]
-    if picked:
-        sample_text = "\n---\n".join(
-            _clip(f"【{s.label}】{s.text}", MAX_SAMPLE_CHARS) for s in picked
-        )
-        blocks.append(ContextBlock(
-            key="style_samples", label="风格样章",
-            text=_clip(sample_text, MAX_BLOCK_CHARS * 2), chars=0,
-        ))
-    if parameters.sample_count:
-        blocks.append(ContextBlock(
-            key="style_params", label="句式参数（参考）",
-            text=(
-                f"平均句长≈{parameters.avg_sentence_chars}字；"
-                f"对话占比≈{parameters.dialogue_ratio:.0%}；"
-                f"感叹号≈{parameters.exclamation_per_1k}/千字；"
-                f"省略号≈{parameters.ellipsis_per_1k}/千字。"
-            ),
-            chars=0,
-        ))
+    blocks.extend(_style_blocks(samples, parameters))
 
-    # Global bound: drop trailing (lower-priority) blocks until within budget.
-    total = 0
-    kept: list[ContextBlock] = []
-    for block in blocks:
-        block.chars = len(block.text)
-        if total + block.chars > MAX_TOTAL_CHARS:
-            continue
-        kept.append(block)
-        total += block.chars
-
-    # Rough token estimate reused from the gateway without importing it (keeps
-    # the domain layer dependency-free and deterministic).
-    prompt_tokens = sum(estimate_tokens(b.text) for b in kept)
-    return ContextPreview(
-        blocks=kept,
-        totalChars=total,
-        estimatedPromptTokens=prompt_tokens,
-        # Flag is derived from what actually survived budgeting.
-        containsManuscript=any(b.key == "manuscript_tail" for b in kept),
-        styleSourceHash=style_source_hash(samples),
-    )
+    return _bounded_context_preview(blocks, samples)
 
 
 def _style_note(targets: object | None) -> str:

@@ -393,6 +393,36 @@ def test_stable_default_channel_and_explicit_channel_id(tmp_path: Path) -> None:
         )
         assert still_default.json()["data"]["channelId"] == first["id"]
 
+        assert client.patch(
+            f"/api/central/admin/models/{first['id']}",
+            headers=_admin_headers(admin),
+            json={"active": False},
+        ).status_code == 200
+        fallback = client.post(
+            "/api/central/ai/generate",
+            headers={**headers, "Idempotency-Key": "k-default-active"},
+            json={"messages": [{"role": "user", "content": "写一段"}]},
+        )
+        assert fallback.status_code == 200, fallback.text
+        assert fallback.json()["data"]["channelId"] == second["id"]
+
+        assert client.patch(
+            f"/api/central/admin/models/{first['id']}",
+            headers=_admin_headers(admin),
+            json={"active": True},
+        ).status_code == 200
+        assert client.post(
+            f"/api/central/admin/model-requests/{user['id']}/{first['id']}/approve",
+            headers=_admin_headers(admin),
+            json={"monthlyQuota": 200},
+        ).status_code == 200
+        stable_after_grant_update = client.post(
+            "/api/central/ai/generate",
+            headers={**headers, "Idempotency-Key": "k-default-grant-update"},
+            json={"messages": [{"role": "user", "content": "写一段"}]},
+        )
+        assert stable_after_grant_update.json()["data"]["channelId"] == first["id"]
+
         explicit = client.post(
             "/api/central/ai/generate",
             headers={**headers, "Idempotency-Key": "k-explicit"},
@@ -431,10 +461,18 @@ def test_gateway_idempotency_replays_without_double_billing(tmp_path: Path) -> N
         assert first.status_code == replay.status_code == 200
         assert replay.json() == first.json()
         assert len(transport.calls) == 1
+        with client.app.state.central_db.write() as conn:
+            conn.execute(
+                "UPDATE ai_generate_idempotency SET created_at = ?",
+                ("2000-01-01T00:00:00+00:00",),
+            )
+        expired = client.post("/api/central/ai/generate", headers=headers, json=body)
+        assert expired.status_code == 200, expired.text
+        assert len(transport.calls) == 2
         usage = client.get(
             "/api/central/admin/stats/usage", headers=_admin_headers(admin)
         ).json()["data"]
-        assert usage["summary"]["calls"] == 1
+        assert usage["summary"]["calls"] == 2
 
         conflict = client.post(
             "/api/central/ai/generate",

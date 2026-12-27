@@ -177,7 +177,34 @@ class EmergenceService:
             document.pending_preview = None
         document.active_run = run
 
-        # Stage 2: each character acts independently, seeing only own secrets + public ledger.
+        actions, state_hash = self._run_actions(
+            context, document, run, chapter_no, chapter.metadata.title, payload, state_hash
+        )
+        state_hash = self._ensure_collision(
+            context, document, run, chapter_no, chapter.metadata.title, actions, state_hash
+        )
+        state_hash = self._ensure_draft(
+            context, document, run, chapter_no, chapter.metadata.title, actions, state_hash
+        )
+        document.pending_preview = self._make_preview(
+            document, run, chapter_no, chapter.metadata.title, actions
+        )
+        document.active_run = None
+        self._commit(context, document, expected_before_hash=state_hash)
+        return self._view(context, document)
+
+    def _run_actions(
+        self,
+        context: ProjectContext,
+        document: EmergenceState,
+        run: EmergenceRun,
+        chapter_no: int,
+        chapter_title: str,
+        payload: EmergenceGenerateRequest,
+        state_hash: str,
+    ) -> tuple[list[EmergenceAction], str]:
+        """Generate or reuse each character action, committing every completed step."""
+
         existing_actions = {item.character_id: item for item in run.actions}
         actions: list[EmergenceAction] = []
         for character in document.characters:
@@ -187,12 +214,11 @@ class EmergenceService:
                 actions.append(existing_action)
                 continue
             messages = build_action_messages(
-                character, chapter_no, chapter.metadata.title, document.ledger, payload.hint
+                character, chapter_no, chapter_title, document.ledger, payload.hint
             )
             response = self._invoke(
                 context, document, run, payload.chapter_id, messages,
-                temperature=0.35, max_tokens=700,
-                expected_before_hash=state_hash,
+                temperature=0.35, max_tokens=700, expected_before_hash=state_hash,
             )
             try:
                 action = parse_action(response.text, character)
@@ -201,71 +227,100 @@ class EmergenceService:
                 raise LLMUnavailableError(
                     "E_LLM_FORMAT", "模型返回的角色行动格式无效，请重试"
                 ) from exc
-            action = action.model_copy(update={"character_id": character_key})
-            actions.append(action)
+            actions.append(action.model_copy(update={"character_id": character_key}))
             run.actions = list(actions)
             document.active_run = run
             state_hash = self._commit(context, document, expected_before_hash=state_hash)
         run.actions = actions
         run.stage = "write" if run.collision is not None else "collision"
         document.active_run = run
+        return actions, state_hash
 
-        # Stage 3: collision arbitration (actions only; hidden motives are never sent).
-        if run.collision is None:
-            messages = build_collision_messages(
-                chapter_no, chapter.metadata.title, actions, document.ledger
-            )
-            response = self._invoke(
-                context, document, run, payload.chapter_id, messages,
-                temperature=0.25, max_tokens=1500,
-                expected_before_hash=state_hash,
-            )
-            try:
-                collision = parse_collision(response.text, chapter_no)
-            except (ValueError, TypeError) as exc:
-                state_hash = self._commit(context, document, expected_before_hash=state_hash)
-                raise LLMUnavailableError(
-                    "E_LLM_FORMAT", "模型返回的碰撞裁决格式无效，请重试"
-                ) from exc
-            run.collision = collision
-            run.stage = "write"
-            document.active_run = run
-            state_hash = self._commit(context, document, expected_before_hash=state_hash)
+    def _ensure_collision(
+        self,
+        context: ProjectContext,
+        document: EmergenceState,
+        run: EmergenceRun,
+        chapter_no: int,
+        chapter_title: str,
+        actions: list[EmergenceAction],
+        state_hash: str,
+    ) -> str:
+        """Arbitrate public character actions when no cached collision exists."""
 
-        # Stage 4: prose based on collision facts (still without hidden motives).
-        if not run.draft_prose:
-            messages = build_write_messages(
-                chapter_no, chapter.metadata.title, document.characters,
-                actions, run.collision, document.ledger,
-            )
-            response = self._invoke(
-                context, document, run, payload.chapter_id, messages,
-                temperature=0.8, max_tokens=4096,
-                expected_before_hash=state_hash,
-            )
-            try:
-                title, prose = parse_write(response.text)
-            except (ValueError, TypeError) as exc:
-                state_hash = self._commit(context, document, expected_before_hash=state_hash)
-                raise LLMUnavailableError(
-                    "E_LLM_FORMAT", "模型返回的章节正文格式无效，请重试"
-                ) from exc
-            run.draft_title = title or f"第{chapter_no}章"
-            run.draft_prose = prose
-            run.stage = "write"
-            document.active_run = run
+        if run.collision is not None:
+            return state_hash
+        messages = build_collision_messages(chapter_no, chapter_title, actions, document.ledger)
+        response = self._invoke(
+            context, document, run, run.chapter_id, messages,
+            temperature=0.25, max_tokens=1500, expected_before_hash=state_hash,
+        )
+        try:
+            collision = parse_collision(response.text, chapter_no)
+        except (ValueError, TypeError) as exc:
             state_hash = self._commit(context, document, expected_before_hash=state_hash)
+            raise LLMUnavailableError(
+                "E_LLM_FORMAT", "模型返回的碰撞裁决格式无效，请重试"
+            ) from exc
+        run.collision = collision
+        run.stage = "write"
+        document.active_run = run
+        return self._commit(context, document, expected_before_hash=state_hash)
+
+    def _ensure_draft(
+        self,
+        context: ProjectContext,
+        document: EmergenceState,
+        run: EmergenceRun,
+        chapter_no: int,
+        chapter_title: str,
+        actions: list[EmergenceAction],
+        state_hash: str,
+    ) -> str:
+        """Generate prose from collision facts when no cached draft exists."""
+
+        if run.draft_prose:
+            return state_hash
+        messages = build_write_messages(
+            chapter_no, chapter_title, document.characters, actions, run.collision, document.ledger,
+        )
+        response = self._invoke(
+            context, document, run, run.chapter_id, messages,
+            temperature=0.8, max_tokens=4096, expected_before_hash=state_hash,
+        )
+        try:
+            title, prose = parse_write(response.text)
+        except (ValueError, TypeError) as exc:
+            state_hash = self._commit(context, document, expected_before_hash=state_hash)
+            raise LLMUnavailableError(
+                "E_LLM_FORMAT", "模型返回的章节正文格式无效，请重试"
+            ) from exc
+        run.draft_title = title or f"第{chapter_no}章"
+        run.draft_prose = prose
+        run.stage = "write"
+        document.active_run = run
+        return self._commit(context, document, expected_before_hash=state_hash)
+
+    @staticmethod
+    def _make_preview(
+        document: EmergenceState,
+        run: EmergenceRun,
+        chapter_no: int,
+        chapter_title: str,
+        actions: list[EmergenceAction],
+    ) -> EmergencePreview:
+        """Normalize the ledger delta and build the final staged preview."""
 
         ledger_after, normalized = apply_ledger_delta(
             document.ledger, run.collision.ledger_delta, chapter_no
         )
         collision = run.collision.model_copy(update={"ledger_delta": normalized})
-        preview = EmergencePreview(
+        return EmergencePreview(
             preview_id=f"emp-{uuid4().hex}",
-            chapter_id=payload.chapter_id,
+            chapter_id=run.chapter_id,
             chapter_number=chapter_no,
-            chapter_title=chapter.metadata.title,
-            hint=payload.hint,
+            chapter_title=chapter_title,
+            hint=run.hint,
             base_revision=document.revision,
             actions=actions,
             collision=collision,
@@ -279,10 +334,6 @@ class EmergenceService:
             estimated_cost_cny=round(run.estimated_cost_cny, 6),
             created_at=datetime.now(timezone.utc),
         )
-        document.pending_preview = preview
-        document.active_run = None
-        state_hash = self._commit(context, document, expected_before_hash=state_hash)
-        return self._view(context, document)
 
     def discard_preview(
         self, context: ProjectContext, payload: EmergenceDiscardRequest

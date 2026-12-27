@@ -9,7 +9,6 @@ reversible and idempotent.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-import threading
 
 from app.domain.marketplace_packs import builtin_packs
 from app.models import (
@@ -35,7 +34,7 @@ DELETE_CONFIRMATION = "确认删除"
 class MarketplaceService:
     def __init__(self, store: LocalLibraryStore):
         self._store = store
-        self._lock = threading.RLock()
+        self._lock = store.lock
         self._library = LocalLibraryService(store)
 
     def _all_packages(self, document: MarketplaceDocument) -> list[tuple[PluginPackage, bool]]:

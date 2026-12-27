@@ -61,6 +61,8 @@ def _utc_now() -> datetime:
 
 
 def _iso(value: datetime) -> str:
+    if value.utcoffset() is None:
+        value = value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc).isoformat()
 
 

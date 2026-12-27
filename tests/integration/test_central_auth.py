@@ -88,6 +88,11 @@ def test_central_admin_user_lifecycle_and_permissions(tmp_path: Path) -> None:
         )
         assert login.status_code == 200
         writer_session = login.json()["data"]
+        writer_auth = {"Authorization": f"Bearer {writer_session['token']}"}
+        blocked = client.get("/api/central/models/mine", headers=writer_auth)
+        assert blocked.status_code == 403
+        assert blocked.json()["code"] == "PASSWORD_CHANGE_REQUIRED"
+        assert client.get("/api/central/auth/me", headers=writer_auth).status_code == 200
         changed = client.post(
             "/api/central/auth/password",
             headers={
@@ -234,6 +239,22 @@ def test_central_invitation_and_registration_modes(tmp_path: Path) -> None:
             json={"username": "closeduser", "displayName": "关闭注册", "password": "closed-pass-1"},
         )
         assert closed_register.status_code == 422
+
+
+def test_naive_invitation_expiry_is_normalized_to_utc(tmp_path: Path) -> None:
+    with _central_client(tmp_path) as client:
+        admin = _setup_admin(client)
+        response = client.post(
+            "/api/central/admin/invitations",
+            headers={
+                "Authorization": f"Bearer {admin['token']}",
+                "X-CSRF-Token": admin["csrfToken"],
+            },
+            json={"expiresAt": "2999-01-01T00:00:00"},
+        )
+
+        assert response.status_code == 201, response.text
+        assert response.json()["data"]["expiresAt"] == "2999-01-01T00:00:00Z"
 
 
 def test_central_login_rate_limit(tmp_path: Path) -> None:

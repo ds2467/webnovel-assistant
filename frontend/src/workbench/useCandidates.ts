@@ -31,21 +31,35 @@ export function useCandidates({
   const [candidateError, setCandidateError] = useState("");
   const [candidateBusy, setCandidateBusy] = useState(false);
   const adoptionBases = useRef<Record<string, string>>({});
+  const selectedIdRef = useRef(selectedId);
+  const candidateRequestId = useRef(0);
+  selectedIdRef.current = selectedId;
 
   const refreshCandidates = useCallback(async (chapterId: string) => {
+    const requestId = ++candidateRequestId.current;
+    const isCurrent = () => (
+      selectedIdRef.current === chapterId && candidateRequestId.current === requestId
+    );
     setCandidateLoading(true);
     try {
-      setCandidates(await api.listCandidates(projectId, chapterId));
+      const items = await api.listCandidates(projectId, chapterId);
+      if (!isCurrent()) return;
+      setCandidates(items);
       setCandidateError("");
     } catch {
-      setCandidateError("候选列表读取失败。");
+      if (isCurrent()) setCandidateError("候选列表读取失败。");
     } finally {
-      setCandidateLoading(false);
+      if (isCurrent()) setCandidateLoading(false);
     }
   }, [api, projectId]);
 
   useEffect(() => {
-    if (!selectedId) { setCandidates([]); return; }
+    if (!selectedId) {
+      candidateRequestId.current += 1;
+      setCandidates([]);
+      setCandidateLoading(false);
+      return;
+    }
     void refreshCandidates(selectedId);
   }, [refreshCandidates, selectedId]);
 

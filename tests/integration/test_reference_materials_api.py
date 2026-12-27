@@ -2,7 +2,12 @@
 
 from pathlib import Path
 
+import json
+import pytest
 from fastapi.testclient import TestClient
+
+from app.storage.atomic import AtomicFileWriter
+from app.storage.memo_repository import MEMO_PATH, MEMO_STORE_PATH
 
 from tests.integration.test_chapters_api import create_chapter, open_project
 
@@ -41,6 +46,39 @@ def test_memo_put_get_and_optimistic_conflict(
     assert client.get(f"/api/v1/projects/{pid}/memo", headers=headers).json()["data"]["content"] == (
         "本章别让女二暴露身份"
     )
+
+
+def test_memo_legacy_write_failure_rolls_back_json_store(
+    client: TestClient, auth_headers, tmp_path: Path, monkeypatch
+):
+    root = tmp_path / "备忘录事务"
+    project, headers = open_project(client, auth_headers, root)
+    pid = project["projectId"]
+    saved = client.put(
+        f"/api/v1/projects/{pid}/memo",
+        headers=headers,
+        json={"content": "旧内容"},
+    )
+    assert saved.status_code == 200, saved.text
+    original_write = AtomicFileWriter.write_text
+    legacy_path = root / MEMO_PATH
+
+    def fail_legacy_update(self, path, content, *args):
+        if Path(path) == legacy_path and content == "新内容":
+            raise OSError("simulated legacy memo failure")
+        return original_write(self, path, content, *args)
+
+    monkeypatch.setattr(AtomicFileWriter, "write_text", fail_legacy_update)
+    with pytest.raises(OSError, match="legacy memo failure"):
+        client.put(
+            f"/api/v1/projects/{pid}/memo",
+            headers=headers,
+            json={"content": "新内容"},
+        )
+
+    stored = json.loads((root / MEMO_STORE_PATH).read_text("utf-8"))
+    assert stored["items"][0]["content"] == "旧内容"
+    assert legacy_path.read_text("utf-8") == "旧内容"
 
 
 def test_ai_context_carries_memo_character_library_and_glossary(

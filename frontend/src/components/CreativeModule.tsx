@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useRef } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type {
   ChapterMetadata, CreativeKind, CreativeStudioDraft, CreativeStudioDocument, Project, ProjectSummary,
@@ -97,6 +98,8 @@ export function CreativeModule({
   const [studioSaving, setStudioSaving] = useState(false);
   const [studioError, setStudioError] = useState("");
   const [studioNotice, setStudioNotice] = useState("");
+  const studioEditVersion = useRef(0);
+  const studioSaveVersion = useRef(0);
 
   const standalone = !project || contextMode === "standalone";
 
@@ -144,16 +147,24 @@ export function CreativeModule({
   }, [api, project]);
 
   const updateStudioDraft = (patch: Partial<CreativeStudioDraft>) => {
+    studioEditVersion.current += 1;
     setStudioDraft((current) => ({ ...current, ...patch }));
     setStudioNotice("");
   };
 
   const saveStudio = useCallback(async (next: CreativeStudioDraft): Promise<void> => {
+    const editVersion = studioEditVersion.current;
+    const saveVersion = ++studioSaveVersion.current;
     setStudioSaving(true);
     try {
       const saved = await api.saveCreativeStudio(next);
       const { updatedAt, ...draft } = saved;
-      setStudioDraft(draft);
+      if (
+        studioEditVersion.current === editVersion
+        && studioSaveVersion.current === saveVersion
+      ) {
+        setStudioDraft(draft);
+      }
       setStudioUpdatedAt(updatedAt);
       setStudioError("");
     } finally {

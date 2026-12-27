@@ -327,9 +327,13 @@ class UpdateService:
         if size < MIN_EXE_BYTES:
             return False
         expected_sha = str(release.get("sha256") or "").lower()
-        if expected_sha and self._sha256_file(path).lower() != expected_sha:
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
             return False
-        return True
+        try:
+            actual_sha = self._sha256_file(path).lower()
+        except OSError:
+            return False
+        return actual_sha == expected_sha
 
     @staticmethod
     def _sha256_file(path: Path) -> str:
@@ -363,23 +367,21 @@ class UpdateService:
         return candidates
 
     def _resolve_checksum(self, release: dict[str, Any]) -> str:
-        if release.get("sha256"):
-            return str(release["sha256"]).lower()
+        embedded = str(release.get("sha256") or "").lower()
+        if re.fullmatch(r"[0-9a-f]{64}", embedded):
+            return embedded
         checksum_url = str(release.get("checksumUrl") or "")
         if not checksum_url:
             return ""
         timeout = min(self.download_timeout, DIRECT_DOWNLOAD_TIMEOUT_SECONDS)
-        for candidate in self._candidate_urls(checksum_url):
-            request = Request(candidate, headers={"User-Agent": USER_AGENT})
-            try:
-                with urlopen(request, timeout=timeout) as response:
-                    text = response.read(4096).decode("utf-8", errors="ignore")
-            except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-                continue
-            token = text.strip().split()[0] if text.strip() else ""
-            if re.fullmatch(r"[0-9a-fA-F]{64}", token):
-                return token.lower()
-        return ""
+        request = Request(checksum_url, headers={"User-Agent": USER_AGENT})
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                text = response.read(4096).decode("utf-8", errors="ignore")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            return ""
+        token = text.strip().split()[0] if text.strip() else ""
+        return token.lower() if re.fullmatch(r"[0-9a-fA-F]{64}", token) else ""
 
     def download(self) -> dict[str, Any]:
         if not self.can_install():

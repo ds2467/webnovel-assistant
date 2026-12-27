@@ -11,13 +11,10 @@ CSRF_TOKEN = "test-csrf-token"
 
 
 @pytest.fixture(autouse=True)
-def _isolate_idempotency_store(tmp_path: Path):
-    """Keep durable idempotency results out of the real app data directory.
+def _isolate_idempotency_store(tmp_path: Path, monkeypatch):
+    """Keep every test's durable state out of the real app data directory."""
 
-    Keeps durable idempotency results out of the real app data directory;
-    every test gets a throwaway store unless ``client`` explicitly mounts one
-    under ``tmp_path / "app-data"``.
-    """
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "isolated-appdata"))
 
     from app.storage.idempotency import IdempotencyStore
     from app.use_cases.execution import configure_default_idempotency_store
@@ -35,6 +32,7 @@ def client(tmp_path: Path):
         startup_token=STARTUP_TOKEN,
         csrf_token=CSRF_TOKEN,
         app_data_dir=tmp_path / "app-data",
+        project_registry_path=tmp_path / "projects.json",
     )
     with TestClient(app, base_url="http://127.0.0.1") as test_client:
         yield test_client

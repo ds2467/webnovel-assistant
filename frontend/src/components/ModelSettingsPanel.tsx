@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRef } from "react";
 import { type WorkbenchApi } from "../api/client";
 import type { ConnectionCheckResult, ModelConfigView } from "../types";
 import { CostLedgerSummary } from "./CostLedgerSummary";
@@ -47,11 +48,19 @@ export function ModelSettingsPanel({
   const [checkResult, setCheckResult] = useState<ConnectionCheckResult | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const previousConfig = useRef<ModelConfigView | null>(null);
 
   useEffect(() => {
+    const shouldHydrate = previousConfig.current === null;
+    previousConfig.current = config;
     if (!config) return;
     const known = config.profiles ?? [];
-    if (!known.some((item) => item.id === editingId)) {
+    const current = known.find((item) => item.id === editingId);
+    if (current && shouldHydrate) {
+      setProfileName(current.name);
+      setBaseUrl(current.baseUrl);
+      setModel(current.model);
+    } else if (!current) {
       const active = known.find((item) => item.id === (config.activeProfileId || "default")) ?? known[0];
       if (active) {
         setEditingId(active.id);

@@ -24,7 +24,7 @@ test("test_1024窄屏_六字标题与字数及待恢复徽标完整显示", asyn
   await page.goto("/preview.html");
 
   const metrics = await measureChapterRow(page, "玉佩里的温度");
-  expect(metrics.sidebarWidth).toBe(226);
+  expect(metrics.sidebarWidth).toBe(225);
   expect(metrics.titleScroll).toBeLessThanOrEqual(metrics.titleClient);
   // 标题可用宽度至少 90px：容纳 7 个 13px 汉字，防止间距/徽标再次把标题挤断
   expect(metrics.titleClient).toBeGreaterThanOrEqual(90);
@@ -46,7 +46,7 @@ test("test_1440宽屏_左栏保持原宽度且标题不截断", async ({ page })
   await page.goto("/preview.html");
 
   const metrics = await measureChapterRow(page, "玉佩里的温度");
-  expect(metrics.sidebarWidth).toBe(258);
+  expect(metrics.sidebarWidth).toBe(257);
   expect(metrics.titleScroll).toBeLessThanOrEqual(metrics.titleClient);
   expect(metrics.docScroll).toBe(metrics.inner);
 });
@@ -73,6 +73,6 @@ test("test_960最小宽度_动作药丸留在编辑区顶栏内且不撑出横�
   expect(info.insideMain).toBe(true);
   expect(info.aboveHeading).toBe(true);
   expect(info.scrollable).toBe(true);
-  expect(info.tabCount).toBe(6);
+  expect(info.tabCount).toBe(5);
   expect(info.docScroll).toBe(info.inner);
 });

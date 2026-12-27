@@ -53,6 +53,7 @@ from app.models import (
     ChapterMetadata,
     ChapterProvenance,
     ChapterRecord,
+    ConflictError,
     MaterialRecord,
     OutlineChapter,
     OutlineDocument,
@@ -78,6 +79,7 @@ from app.storage.repositories import (
 from app.storage.style_profile import StyleProfileRepository
 
 NOW = datetime.now(UTC)
+SAMPLE_PROJECT_NAME = "重生2003（演示样本）"
 VOLUMES = [
     "卷一·重逢",
     "卷二·站住",
@@ -612,7 +614,7 @@ def write_project(root: Path, legacy_book: Path, legacy_system: Path, cards_dir:
 
     # 1) 作品配置
     repo = ProjectRepository()
-    config = repo.create_or_load(root, "重生2003（演示样本）", Platform.TOMATO)
+    config = repo.create_or_load(root, SAMPLE_PROJECT_NAME, Platform.TOMATO)
     repo.ensure_layout(root)
     config = repo.save_fields(
         root,
@@ -766,6 +768,27 @@ def _existing_owner_id() -> str | None:
     return os.environ.get("SHIMO_OWNER_ID") or None
 
 
+def reset_target_root(root: Path) -> None:
+    """Delete only a verified sample project, never an arbitrary directory."""
+
+    canonical = root.expanduser().resolve(strict=False)
+    home = Path.home().resolve(strict=False)
+    anchor = Path(canonical.anchor) if canonical.anchor else home
+    protected = {anchor, home, REPO_ROOT}
+    if canonical in protected or canonical in home.parents or canonical in anchor.parents:
+        raise SystemExit(f"拒绝重置危险目录：{canonical}")
+    try:
+        config = ProjectRepository().load(canonical)
+    except ConflictError as exc:
+        raise SystemExit(f"目标目录不是本脚本生成的样本作品，拒绝删除：{canonical}") from exc
+    if config.name != SAMPLE_PROJECT_NAME:
+        raise SystemExit(f"目标目录不是本脚本生成的样本作品，拒绝删除：{canonical}")
+    try:
+        shutil.rmtree(canonical)
+    except OSError as exc:
+        raise SystemExit(f"删除样本目录失败，请关闭占用该目录的程序后重试：{canonical}") from exc
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="导入《重生2003》演示样本到拾墨")
     parser.add_argument("--legacy-dir", default=os.environ.get("LEGACY_WRITING_SYSTEM", ""))
@@ -788,7 +811,7 @@ def main() -> None:
     if root.exists() and any(root.iterdir()):
         if not args.reset:
             raise SystemExit(f"目标目录已存在：{root}；如需重建请加 --reset")
-        shutil.rmtree(root)
+        reset_target_root(root)
     write_project(root, legacy_book, legacy_system, cards_dir, register=not args.no_register)
     print("导入完成。")
 

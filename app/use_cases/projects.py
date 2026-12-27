@@ -80,15 +80,17 @@ class ProjectService:
             ):
                 raise AuthorizationError("该目录已归属其他账号")
             owner = existing_owner if existing_owner is not None else current_owner
+            if self._registry:
+                try:
+                    self._registry.remember(canonical_root, owner)
+                except (OSError, ConflictError):
+                    if owner is not None:
+                        raise
+                    # Personal-mode discovery is rebuildable; account ownership is not.
+                    pass
             self._roots[config.project_id] = canonical_root
             self._configs[config.project_id] = config
             self._owners[config.project_id] = owner
-        if self._registry:
-            try:
-                self._registry.remember(canonical_root, owner)
-            except (OSError, ConflictError):
-                # Discovery is a rebuildable cache; failure must not block writing.
-                pass
         return config
 
     def list_projects(self) -> list[ProjectSummary]:
@@ -107,17 +109,15 @@ class ProjectService:
         """Bind legacy projects without an owner to the initial administrator."""
 
         with self._lock:
-            changed = 0
-            for project_id, owner in list(self._owners.items()):
-                if owner is None:
-                    self._owners[project_id] = owner_id
-                    changed += 1
-        if self._registry:
-            try:
+            project_ids = [
+                project_id for project_id, owner in self._owners.items()
+                if owner is None
+            ]
+            if self._registry:
                 self._registry.assign_unowned(owner_id)
-            except (OSError, ConflictError):
-                pass
-        return changed
+            for project_id in project_ids:
+                self._owners[project_id] = owner_id
+        return len(project_ids)
 
     def _assert_owned(self, project_id: UUID) -> None:
         current_owner = get_current_user_id()

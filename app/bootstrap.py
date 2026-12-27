@@ -84,7 +84,11 @@ def default_project_registry_path() -> Path:
 
 def get_app_mode() -> str:
     mode = os.environ.get("APP_MODE", "personal").strip().lower()
-    return mode if mode in APP_MODES else "personal"
+    if mode not in APP_MODES:
+        raise ValueError(
+            f"无效的 APP_MODE：{mode!r}；可选值：{', '.join(APP_MODES)}"
+        )
+    return mode
 
 
 def _register_client_auth_middleware(app: FastAPI) -> None:
@@ -170,7 +174,9 @@ def create_app(
     configure_logging()
     mode = (app_mode or get_app_mode()).strip().lower()
     if mode not in APP_MODES:
-        mode = "personal"
+        raise ValueError(
+            f"无效的 app_mode：{mode!r}；可选值：{', '.join(APP_MODES)}"
+        )
     base_dir = Path(app_data_dir) if app_data_dir is not None else default_app_data_dir()
 
     @asynccontextmanager
@@ -244,14 +250,11 @@ def create_app(
         registry_path=project_registry_path, trash=app.state.trash_service
     )
     app.state.trash_service.bind_project_service(app.state.project_service)
-    app.state.local_library_service = LocalLibraryService(
-        LocalLibraryStore(base_dir, per_user=per_user)
-    )
-    app.state.marketplace_service = MarketplaceService(
-        LocalLibraryStore(base_dir, per_user=per_user)
-    )
+    local_library_store = LocalLibraryStore(base_dir, per_user=per_user)
+    app.state.local_library_service = LocalLibraryService(local_library_store)
+    app.state.marketplace_service = MarketplaceService(local_library_store)
     app.state.skill_studio_service = SkillStudioService(
-        LocalLibraryStore(base_dir, per_user=per_user),
+        local_library_store,
         app.state.marketplace_service,
         app.state.model_gateway,
     )

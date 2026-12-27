@@ -38,6 +38,7 @@ from app.llm_gateway import (
     DEFAULT_OUTPUT_CNY_PER_M,
     LLMUnavailableError,
     estimate_tokens,
+    parse_token_usage,
 )
 from app.models import BusinessRuleError, NotFoundError, WorkbenchError
 from app.storage.central_db import CentralDB
@@ -355,7 +356,7 @@ class CentralModelService:
                 if status == "active" and quota is not None
                 else None
             )
-            if status == "active":
+            if status == "active" and row["active"]:
                 active_count += 1
             elif status == "pending":
                 pending_count += 1
@@ -629,106 +630,108 @@ class CentralModelService:
                 cached = self._cached_idempotent(user_id, key, request_hash)
                 if cached is not None:
                     return cached
-            with self._db.read() as conn:
-                channel, grant = self._resolve_grant(conn, user_id, payload.channel_id)
-                spent = self._month_cost(conn, user_id, channel["id"])
-                total_spent = self._month_cost(conn, user_id, None)
-                user_quota = self._user_month_quota(conn, user_id)
-            quota = float(grant["monthly_quota"]) if grant["monthly_quota"] is not None else None
-            if quota is not None and spent >= quota - 1e-9:
-                raise WorkbenchError(
-                    "MODEL_QUOTA_EXCEEDED",
-                    "本月 AI 额度不足，请联系管理员调整额度",
-                    429,
-                )
-            if user_quota is not None and total_spent >= user_quota - 1e-9:
-                raise WorkbenchError(
-                    "MODEL_QUOTA_EXCEEDED",
-                    "本月 AI 总额度不足，请联系管理员调整额度",
-                    429,
-                )
-            balance = float(grant["balance"]) if grant["balance"] is not None else None
-            if balance is not None and balance <= 1e-9:
-                raise WorkbenchError(
-                    "MODEL_BALANCE_EXCEEDED",
-                    "该模型通道的预付余额已用尽，请联系管理员充值",
-                    429,
-                )
-            messages = [{"role": m.role, "content": m.content} for m in payload.messages]
-            started = time.monotonic()
-            try:
-                outcome = self._call_upstream(
-                    channel,
-                    messages,
-                    temperature=payload.temperature,
-                    max_tokens=payload.max_tokens,
-                    max_attempts=self._max_attempts,
-                )
-            except LLMUnavailableError as exc:
-                self._record_usage(
-                    user_id=user_id,
-                    channel=channel,
-                    prompt_tokens=0,
-                    completion_tokens=0,
-                    cost=0.0,
-                    ok=False,
-                    error_code=exc.code,
-                    operation=payload.operation.strip()[:50],
-                    latency_ms=_elapsed_ms(started),
-                    usage_reported=False,
-                )
-                raise
-            prompt_tokens = outcome["prompt_tokens"]
-            completion_tokens = outcome["completion_tokens"]
-            total_tokens = prompt_tokens + completion_tokens
-            cost = self._compute_cost(channel, prompt_tokens, completion_tokens)
+            return self._generate_locked(user_id, payload, key, request_hash)
+
+    def _generate_locked(
+        self, user_id: str, payload: AiGenerateRequest, key: str, request_hash: str
+    ) -> AiGenerateResult:
+        """Resolve quotas and execute one upstream generation under the user lock."""
+
+        with self._db.read() as conn:
+            channel, grant = self._resolve_grant(conn, user_id, payload.channel_id)
+            spent = self._month_cost(conn, user_id, channel["id"])
+            total_spent = self._month_cost(conn, user_id, None)
+            user_quota = self._user_month_quota(conn, user_id)
+        quota = float(grant["monthly_quota"]) if grant["monthly_quota"] is not None else None
+        if quota is not None and spent >= quota - 1e-9:
+            raise WorkbenchError(
+                "MODEL_QUOTA_EXCEEDED", "本月 AI 额度不足，请联系管理员调整额度", 429,
+            )
+        if user_quota is not None and total_spent >= user_quota - 1e-9:
+            raise WorkbenchError(
+                "MODEL_QUOTA_EXCEEDED", "本月 AI 总额度不足，请联系管理员调整额度", 429,
+            )
+        balance = float(grant["balance"]) if grant["balance"] is not None else None
+        if balance is not None and balance <= 1e-9:
+            raise WorkbenchError(
+                "MODEL_BALANCE_EXCEEDED", "该模型通道的预付余额已用尽，请联系管理员充值", 429,
+            )
+        messages = [{"role": m.role, "content": m.content} for m in payload.messages]
+        started = time.monotonic()
+        try:
+            outcome = self._call_upstream(
+                channel,
+                messages,
+                temperature=payload.temperature,
+                max_tokens=payload.max_tokens,
+                max_attempts=self._max_attempts,
+            )
+        except LLMUnavailableError as exc:
             self._record_usage(
                 user_id=user_id,
                 channel=channel,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                cost=cost,
-                ok=True,
-                error_code="",
+                prompt_tokens=0,
+                completion_tokens=0,
+                cost=0.0,
+                ok=False,
+                error_code=exc.code,
                 operation=payload.operation.strip()[:50],
-                latency_ms=outcome["latency_ms"],
-                usage_reported=outcome["usage_reported"],
-                deduct_balance=balance is not None,
+                latency_ms=_elapsed_ms(started),
+                usage_reported=False,
             )
-            remaining = (
-                None if quota is None else round(max(0.0, quota - spent - cost), 6)
-            )
-            result = AiGenerateResult(
-                text=outcome["text"],
-                model=channel["model"],
-                channel_id=channel["id"],
-                channel_name=channel["name"],
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                total_tokens=total_tokens,
-                latency_ms=outcome["latency_ms"],
-                attempts=outcome["attempts"],
-                estimated_cost_cny=cost,
-                usage_reported=outcome["usage_reported"],
-                truncated=outcome["finish_reason"] == "length",
-                finish_reason=outcome["finish_reason"],
-                monthly_quota=quota,
-                remaining_quota=remaining,
-            )
-            if key:
-                self._save_idempotent(user_id, key, request_hash, result)
-            return result
+            raise
+        prompt_tokens = outcome["prompt_tokens"]
+        completion_tokens = outcome["completion_tokens"]
+        cost = self._compute_cost(channel, prompt_tokens, completion_tokens)
+        self._record_usage(
+            user_id=user_id,
+            channel=channel,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            cost=cost,
+            ok=True,
+            error_code="",
+            operation=payload.operation.strip()[:50],
+            latency_ms=outcome["latency_ms"],
+            usage_reported=outcome["usage_reported"],
+            deduct_balance=balance is not None,
+        )
+        remaining = None if quota is None else round(max(0.0, quota - spent - cost), 6)
+        result = AiGenerateResult(
+            text=outcome["text"],
+            model=channel["model"],
+            channel_id=channel["id"],
+            channel_name=channel["name"],
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            latency_ms=outcome["latency_ms"],
+            attempts=outcome["attempts"],
+            estimated_cost_cny=cost,
+            usage_reported=outcome["usage_reported"],
+            truncated=outcome["finish_reason"] == "length",
+            finish_reason=outcome["finish_reason"],
+            monthly_quota=quota,
+            remaining_quota=remaining,
+        )
+        if key:
+            self._save_idempotent(user_id, key, request_hash, result)
+        return result
 
     def _cached_idempotent(
         self, user_id: str, key: str, request_hash: str
     ) -> AiGenerateResult | None:
         with self._db.read() as conn:
             row = conn.execute(
-                """SELECT request_hash, result_json FROM ai_generate_idempotency
+                """SELECT request_hash, result_json, created_at FROM ai_generate_idempotency
                    WHERE user_id = ? AND idempotency_key = ?""",
                 (user_id, key),
             ).fetchone()
         if row is None:
+            return None
+        created_at = _parse(row["created_at"])
+        cutoff = _utc_now() - timedelta(seconds=IDEMPOTENCY_TTL_SECONDS)
+        if created_at is None or created_at < cutoff:
             return None
         if row["request_hash"] != request_hash:
             raise WorkbenchError("IDEMPOTENCY_KEY_CONFLICT", "幂等键已用于不同的请求", 409)
@@ -789,12 +792,25 @@ class CentralModelService:
                           c.*
                    FROM model_grants g
                    JOIN model_channels c ON c.id = g.channel_id
-                   WHERE g.user_id = ? AND g.status = 'active'
-                   ORDER BY g.updated_at ASC, g.rowid ASC
+                   WHERE g.user_id = ? AND g.status = 'active' AND c.active = 1
+                   ORDER BY g.rowid ASC
                    LIMIT 1""",
                 (user_id,),
             ).fetchone()
             if row is None:
+                disabled = conn.execute(
+                    """SELECT 1 FROM model_grants g
+                       JOIN model_channels c ON c.id = g.channel_id
+                       WHERE g.user_id = ? AND g.status = 'active' AND c.active = 0
+                       LIMIT 1""",
+                    (user_id,),
+                ).fetchone()
+                if disabled is not None:
+                    raise WorkbenchError(
+                        "MODEL_CHANNEL_DISABLED",
+                        "该 AI 模型通道已停用，请联系管理员",
+                        403,
+                    )
                 pending = conn.execute(
                     "SELECT COUNT(*) AS c FROM model_grants WHERE user_id = ? AND status = 'pending'",
                     (user_id,),
@@ -954,15 +970,7 @@ class CentralModelService:
         if not isinstance(text, str) or not text.strip():
             raise LLMUnavailableError("E_LLM_EMPTY", "模型返回空内容")
         usage = payload.get("usage") if isinstance(payload, dict) else None
-        usage_reported = isinstance(usage, dict)
-        prompt_tokens = completion_tokens = 0
-        if usage_reported:
-            try:
-                prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
-                completion_tokens = int(usage.get("completion_tokens", 0) or 0)
-            except (TypeError, ValueError):
-                usage_reported = False
-                prompt_tokens = completion_tokens = 0
+        prompt_tokens, completion_tokens, usage_reported = parse_token_usage(usage)
         if not usage_reported:
             prompt_chars = sum(len(str(m.get("content", ""))) for m in messages)
             prompt_tokens = estimate_tokens("x" * prompt_chars)
@@ -1031,35 +1039,11 @@ class CentralModelService:
 
     # --- admin usage report ---------------------------------------------
 
-    def usage_report(
-        self,
-        *,
-        user_id: str | None = None,
-        channel_id: str | None = None,
-        start: str | None = None,
-        end: str | None = None,
-        limit: int = 200,
-    ) -> AdminUsageReport:
-        start_iso = _parse_filter_time(start)
-        end_iso = _parse_filter_time(end, end=True)
-        if start_iso and end_iso and start_iso >= end_iso:
-            raise BusinessRuleError("开始时间必须早于结束时间")
-        clauses = ["1 = 1"]
-        params: list = []
-        if user_id:
-            clauses.append("u.user_id = ?")
-            params.append(user_id)
-        if channel_id:
-            clauses.append("u.channel_id = ?")
-            params.append(channel_id)
-        if start_iso:
-            clauses.append("u.created_at >= ?")
-            params.append(start_iso)
-        if end_iso:
-            clauses.append("u.created_at < ?")
-            params.append(end_iso)
-        where = " AND ".join(clauses)
-        safe_limit = max(1, min(int(limit), 5000))
+    def _query_usage_rows(
+        self, where: str, params: list, safe_limit: int
+    ) -> tuple[list, list, list]:
+        """Read detail rows and both aggregate dimensions in one transaction."""
+
         with self._db.read() as conn:
             records = conn.execute(
                 f"""SELECT u.*, COALESCE(usr.username, '') AS username,
@@ -1106,6 +1090,54 @@ class CentralModelService:
                     ORDER BY cost DESC, calls DESC""",
                 params,
             ).fetchall()
+        return records, user_rows, channel_rows
+
+    @staticmethod
+    def _usage_summary(by_user: list[AdminUsageBucket]) -> AdminUsageSummary:
+        """Summarize totals from the authoritative per-user aggregation."""
+
+        calls = sum(bucket.calls for bucket in by_user)
+        failed = sum(bucket.failed_calls for bucket in by_user)
+        return AdminUsageSummary(
+            calls=calls,
+            failed_calls=failed,
+            success_rate=round((calls - failed) / calls, 4) if calls else 1.0,
+            prompt_tokens=sum(bucket.prompt_tokens for bucket in by_user),
+            completion_tokens=sum(bucket.completion_tokens for bucket in by_user),
+            total_tokens=sum(bucket.total_tokens for bucket in by_user),
+            cost=round(sum(bucket.cost for bucket in by_user), 6),
+        )
+
+    def usage_report(
+        self,
+        *,
+        user_id: str | None = None,
+        channel_id: str | None = None,
+        start: str | None = None,
+        end: str | None = None,
+        limit: int = 200,
+    ) -> AdminUsageReport:
+        start_iso = _parse_filter_time(start)
+        end_iso = _parse_filter_time(end, end=True)
+        if start_iso and end_iso and start_iso >= end_iso:
+            raise BusinessRuleError("开始时间必须早于结束时间")
+        clauses = ["1 = 1"]
+        params: list = []
+        if user_id:
+            clauses.append("u.user_id = ?")
+            params.append(user_id)
+        if channel_id:
+            clauses.append("u.channel_id = ?")
+            params.append(channel_id)
+        if start_iso:
+            clauses.append("u.created_at >= ?")
+            params.append(start_iso)
+        if end_iso:
+            clauses.append("u.created_at < ?")
+            params.append(end_iso)
+        where = " AND ".join(clauses)
+        safe_limit = max(1, min(int(limit), 5000))
+        records, user_rows, channel_rows = self._query_usage_rows(where, params, safe_limit)
         view_records = [
             AdminUsageRecordView(
                 id=int(row["id"]),
@@ -1156,21 +1188,7 @@ class CentralModelService:
             )
             for row in channel_rows
         ]
-        calls = sum(bucket.calls for bucket in by_user)
-        failed = sum(bucket.failed_calls for bucket in by_user)
-        prompt_tokens = sum(bucket.prompt_tokens for bucket in by_user)
-        completion_tokens = sum(bucket.completion_tokens for bucket in by_user)
-        total_tokens = sum(bucket.total_tokens for bucket in by_user)
-        cost = round(sum(bucket.cost for bucket in by_user), 6)
-        summary = AdminUsageSummary(
-            calls=calls,
-            failed_calls=failed,
-            success_rate=round((calls - failed) / calls, 4) if calls else 1.0,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=total_tokens,
-            cost=cost,
-        )
+        summary = self._usage_summary(by_user)
         return AdminUsageReport(
             summary=summary,
             by_user=by_user,

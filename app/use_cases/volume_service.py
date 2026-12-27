@@ -215,17 +215,25 @@ class VolumeService:
             ):
                 raise ConflictError("章节目标路径已被其他文件占用，已阻止覆盖")
         operations: list[JournalOperation] = []
+        before_hashes = {
+            record.relative_path: record.file_hash for record in records
+        }
         for record in records:
             chapter = updated.get(record.metadata.id)
             if chapter is None:
                 continue
             target = chapter.model_copy(update={"relative_path": placement[record.metadata.id]})
-            operations.append(self._chapters.operation_for(root, target))
+            expected_before_hash = before_hashes.get(target.relative_path)
+            operations.append(
+                self._chapters.operation_for(root, target, expected_before_hash)
+            )
         live_paths = set(placement.values())
         for record in records:
             if record.relative_path in live_paths:
                 continue
-            operations.append(delete_operation(root, record.relative_path))
+            operations.append(
+                delete_operation(root, record.relative_path, record.file_hash)
+            )
         return operations
 
     def _volume_order_operation(self, root: Path, names: list[str]) -> JournalOperation:

@@ -113,11 +113,14 @@ def spawn_local_central(
 ) -> subprocess.Popen | None:
     """Start the central service in a background process for a loopback HTTP URL."""
 
-    parsed = urllib.parse.urlsplit((central_url or "").strip())
-    host = (parsed.hostname or "").lower()
+    try:
+        parsed = urllib.parse.urlsplit((central_url or "").strip())
+        host = (parsed.hostname or "").lower()
+        port = parsed.port or 80
+    except ValueError:
+        return None
     if parsed.scheme != "http" or host not in LOCAL_CENTRAL_HOSTS:
         return None
-    port = parsed.port or 80
     target_dir = (
         Path(data_dir)
         if data_dir is not None

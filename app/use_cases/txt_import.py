@@ -16,6 +16,7 @@ from app.domain.txt_import import (
 from app.models import (
     ChapterMetadata,
     ChapterProvenance,
+    ChapterRecord,
     DocumentImportChapterPreview,
     DocumentImportPreview,
     DocumentImportRequest,
@@ -99,6 +100,32 @@ class TxtImportService:
         ).hexdigest()
         return self._persist(context, parsed.chapters, fingerprint, idempotency_key)
 
+    def _prepare_chapter(
+        self,
+        context: ProjectContext,
+        item: ImportedChapter,
+        now: datetime,
+        reserved_paths: set[str],
+    ) -> tuple[ChapterRecord, ChapterProvenance]:
+        record = self._chapters.create_record(
+            context.root, item.title, TXT_IMPORT_VOLUME, reserved_paths
+        )
+        body = normalize_text(item.body)
+        metadata = record.metadata.model_copy(update={
+            "word_count": count_words(body),
+            "content_hash": body_hash(body),
+            "last_applied_seq": 0,
+            "updated_at": now,
+        })
+        updated = record.model_copy(update={"metadata": metadata, "body": body})
+        provenance = ChapterProvenance(
+            chapter_id=record.metadata.id,
+            spans=initial_spans(body, "unknown"),
+            last_applied_seq=0,
+            updated_at=now,
+        )
+        return updated, provenance
+
     def _persist(
         self,
         context: ProjectContext,
@@ -113,33 +140,22 @@ class TxtImportService:
                 if cached is not None:
                     return cached
             imported: list[ChapterMetadata] = []
+            operations = []
+            provenances: list[ChapterProvenance] = []
+            reserved_paths: set[str] = set()
             now = datetime.now(timezone.utc)
             for item in chapters:
-                record = self._chapters.create_record(context.root, item.title, TXT_IMPORT_VOLUME)
-                body = normalize_text(item.body)
-                metadata = record.metadata.model_copy(
-                    update={
-                        "word_count": count_words(body),
-                        "content_hash": body_hash(body),
-                        "last_applied_seq": 0,
-                        "updated_at": now,
-                    }
+                record, provenance = self._prepare_chapter(
+                    context, item, now, reserved_paths
                 )
-                updated = record.model_copy(update={"metadata": metadata, "body": body})
-                # Imported text was never typed in this app: mark it unknown, mirroring
-                # external disk edits, so provenance never miscredits it as in-app typing.
-                provenance = ChapterProvenance(
-                    chapter_id=record.metadata.id,
-                    spans=initial_spans(body, "unknown"),
-                    last_applied_seq=0,
-                    updated_at=now,
-                )
-                operations = [
-                    self._chapters.operation_for(context.root, updated),
-                    self._provenance.operation_for(context.root, provenance),
-                ]
-                JournalStore(context.root, f"chapter-{record.metadata.id}").execute(operations)
-                imported.append(metadata)
+                reserved_paths.add(record.relative_path)
+                imported.append(record.metadata)
+                provenances.append(provenance)
+                operations.append(self._chapters.operation_for(context.root, record))
+            operations.append(
+                self._provenance.operation_for_many(context.root, provenances)
+            )
+            JournalStore(context.root, "document-import").execute(operations)
             result = TxtImportResult(
                 volume=TXT_IMPORT_VOLUME,
                 chapter_count=len(imported),

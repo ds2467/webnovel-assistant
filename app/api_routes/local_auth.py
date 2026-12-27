@@ -68,18 +68,6 @@ def _report_stats(request: Request, record: dict | None) -> None:
         pass
 
 
-def _notify_stats(request: Request, record: dict | None) -> None:
-    """Queue a best-effort report so sign-out stays fast even if central is down."""
-
-    service = getattr(request.app.state, "client_stats_service", None)
-    if service is None or not isinstance(record, dict):
-        return
-    try:
-        service.notify(record, "logout")
-    except Exception:  # noqa: BLE001 - stats never block login/logout
-        pass
-
-
 def _central_status(service) -> tuple[bool, bool, str, bool, str, str, bool]:
     """Return (available, initialized, mode, supported, min_version, upgrade_msg, setup_allowed)."""
 
@@ -194,7 +182,8 @@ def register_local_auth_routes(app: FastAPI) -> None:
         service = _service(request)
         token = _cookie_token(request)
         record = service.record_for_token(token)
-        _notify_stats(request, record)
+        # Send the final snapshot before revoking its central credentials.
+        _report_stats(request, record)
         service.logout(token)
         response = success({"loggedOut": True})
         response.delete_cookie(LOCAL_SESSION_COOKIE, path="/")

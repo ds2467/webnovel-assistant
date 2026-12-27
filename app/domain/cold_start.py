@@ -131,21 +131,25 @@ def scan_candidates(
     samples: dict[str, str] = {}
 
     for body in normalized:
-        for run in CJK_RUN.findall(body):
-            for term in _all_ngrams(run):
+        flat = " ".join(body.split())
+        for run_match in CJK_RUN.finditer(flat):
+            run = run_match.group(0)
+            for term, offset in _all_ngrams(run):
                 counts[term] = counts.get(term, 0) + 1
                 if term not in samples:
-                    samples[term] = _sample_around(body, term)
+                    samples[term] = _sample_at(
+                        flat, run_match.start() + offset, len(term)
+                    )
             for term, category in _signalled_terms(run):
                 reasons.setdefault(term, category)
-        for match in ENGLISH_WORD_PATTERN.finditer(body):
+        for match in ENGLISH_WORD_PATTERN.finditer(flat):
             term = match.group(0)
             if len(term) < 3 or term.lower() in _STOPWORDS:
                 continue
             counts[term] = counts.get(term, 0) + 1
             reasons.setdefault(term, ColdStartCategory.CHARACTER)
             if term not in samples:
-                samples[term] = _sample_around(body, term)
+                samples[term] = _sample_at(flat, match.start(), len(term))
 
     excluded = {term.strip() for term in existing_terms | ignored if term and term.strip()}
     kept = _dedupe_overlaps(counts, reasons, min_count)
@@ -176,11 +180,11 @@ def scan_candidates(
 
 
 def _all_ngrams(run: str):
-    """Yield every 2..6 char substring of a CJK run for frequency counting."""
+    """Yield every 2..6 char substring with its offset in the CJK run."""
 
     for length in range(MIN_CANDIDATE_LEN, MAX_CANDIDATE_LEN + 1):
         for start in range(len(run) - length + 1):
-            yield run[start:start + length]
+            yield run[start:start + length], start
 
 
 def _signalled_terms(run: str) -> list[tuple[str, ColdStartCategory]]:
@@ -262,26 +266,22 @@ def _dedupe_overlaps(
     terms = list(eligible)
     drop: set[str] = set()
     for term in terms:
-        for other in terms:
-            if other == term or reasons[term] != reasons[other]:
+        for length in range(MIN_CANDIDATE_LEN, len(term)):
+            other = term[-length:]
+            if other not in eligible or reasons[term] != reasons[other]:
                 continue
-            if not (term.endswith(other) or other.endswith(term)):
-                continue
-            if (eligible[other], len(other)) > (eligible[term], len(term)):
+            if (eligible[term], len(term)) > (eligible[other], len(other)):
+                drop.add(other)
+            else:
                 drop.add(term)
-                break
     return {term: count for term, count in eligible.items() if term not in drop}
 
 
-def _sample_around(body: str, term: str) -> str:
-    """Return a compact, single-line context snippet around the first hit."""
+def _sample_at(flat: str, position: int, term_length: int) -> str:
+    """Return a compact snippet using the match position known by the scanner."""
 
-    flat = " ".join(body.split())
-    pos = flat.find(term)
-    if pos < 0:
-        return term
-    start = max(0, pos - _SAMPLE_RADIUS)
-    end = min(len(flat), pos + len(term) + _SAMPLE_RADIUS)
+    start = max(0, position - _SAMPLE_RADIUS)
+    end = min(len(flat), position + term_length + _SAMPLE_RADIUS)
     prefix = "…" if start > 0 else ""
     suffix = "…" if end < len(flat) else ""
     return f"{prefix}{flat[start:end]}{suffix}"

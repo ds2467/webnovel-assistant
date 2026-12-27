@@ -295,33 +295,42 @@ describe("useChapterEditor", () => {
     expect(result.current.body).toBe("正文");
   });
 
-  it("test_保存期间继续输入_不丢失且保存后重放", async () => {
+  it("test_保存期间继续输入_全部落盘后才返回成功", async () => {
     type SaveResult = Awaited<ReturnType<EditorApi["saveChapter"]>>;
-    let resolveSave: ((value: SaveResult) => void) | null = null;
-    const api = fakeApi({
-      saveChapter: vi.fn().mockImplementationOnce(
-        () => new Promise<SaveResult>((resolve) => { resolveSave = resolve; }),
-      ),
-    });
+    let resolveFirstSave: ((value: SaveResult) => void) | null = null;
+    let resolveSecondSave: ((value: SaveResult) => void) | null = null;
+    const saveChapter = vi.fn()
+      .mockImplementationOnce(
+        () => new Promise<SaveResult>((resolve) => { resolveFirstSave = resolve; }),
+      )
+      .mockImplementationOnce(
+        () => new Promise<SaveResult>((resolve) => { resolveSecondSave = resolve; }),
+      );
+    const api = fakeApi({ saveChapter });
     const { result } = renderEditor(api);
     await waitFor(() => expect(result.current.body).toBe("正文"));
     act(() => result.current.changeBody("保存前"));
 
     let savePromise!: Promise<boolean>;
     await act(async () => { savePromise = result.current.save(); });
-    // While the save is in flight, textarea stays editable and typing is accepted.
     expect(result.current.readOnly).toBe(false);
     act(() => result.current.changeBody("保存期间继续写"));
 
     await act(async () => {
-      resolveSave?.({ fileHash: "b".repeat(64), contentHash: "c".repeat(64), lastAppliedSeq: 1 });
-      await savePromise;
+      resolveFirstSave?.({ fileHash: "b".repeat(64), contentHash: "c".repeat(64), lastAppliedSeq: 1 });
     });
-
-    // The deferred text is replayed as a fresh edit after the new hash is known.
     await waitFor(() => expect(api.appendEdit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(saveChapter).toHaveBeenCalledTimes(2));
     const secondBatch = vi.mocked(api.appendEdit).mock.calls[1][2];
     expect(secondBatch.baseFileHash).toBe("b".repeat(64));
+    expect(result.current.status).toBe("saving");
+
+    await act(async () => {
+      resolveSecondSave?.({ fileHash: "d".repeat(64), contentHash: "e".repeat(64), lastAppliedSeq: 2 });
+      expect(await savePromise).toBe(true);
+    });
+    expect(result.current.status).toBe("saved");
+    expect(result.current.fileHash).toBe("d".repeat(64));
   });
 
   it("test_连续击键_防抖合并为一次编辑批次", async () => {
