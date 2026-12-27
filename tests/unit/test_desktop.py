@@ -1,5 +1,9 @@
+from types import SimpleNamespace
+import subprocess
+
 import pytest
 
+import app.desktop as desktop
 from app.desktop import ShellBridge, SingleInstanceGuard
 
 
@@ -111,4 +115,149 @@ def test_shell_bridge_quit_for_update_destroys_attached_window():
     bridge.attach(window)
     assert bridge.quit_for_update() is True
     assert window.destroyed is True
+
+
+class FakeProcess:
+    """Minimal stand-in for the spawned --run-central subprocess."""
+
+    def __init__(self, alive: bool = True, wait_timeouts: tuple[float, ...] = ()):
+        self.alive = alive
+        self.terminated = 0
+        self.killed = 0
+        self.waited: list[float | None] = []
+        self._wait_timeouts = list(wait_timeouts)
+
+    def poll(self):
+        return None if self.alive else 0
+
+    def terminate(self):
+        self.terminated += 1
+        self.alive = False
+
+    def kill(self):
+        self.killed += 1
+        self.alive = False
+
+    def wait(self, timeout=None):
+        self.waited.append(timeout)
+        if self._wait_timeouts:
+            pending = self._wait_timeouts.pop(0)
+            if pending:
+                raise subprocess.TimeoutExpired("ShiMo.exe", pending)
+        return 0
+
+
+def test_stop_spawned_local_central_terminates_and_awaits_child(monkeypatch):
+    """The shared-extraction central child must be gone before the bootloader cleans _MEI."""
+
+    proc = FakeProcess()
+    monkeypatch.setattr(desktop, "_SPAWNED_CENTRAL", proc)
+
+    desktop.stop_spawned_local_central(timeout=1.5)
+
+    assert proc.terminated == 1
+    assert proc.waited == [1.5]
+    assert desktop._SPAWNED_CENTRAL is None
+
+
+def test_stop_spawned_local_central_skips_already_exited_child(monkeypatch):
+    proc = FakeProcess(alive=False)
+    monkeypatch.setattr(desktop, "_SPAWNED_CENTRAL", proc)
+
+    desktop.stop_spawned_local_central()
+
+    assert proc.terminated == 0
+    assert proc.waited == []
+
+
+def test_stop_spawned_local_central_kills_after_timeout(monkeypatch):
+    proc = FakeProcess(wait_timeouts=(1.0,))
+    monkeypatch.setattr(desktop, "_SPAWNED_CENTRAL", proc)
+
+    desktop.stop_spawned_local_central(timeout=1.0)
+
+    assert proc.terminated == 1
+    assert proc.killed == 1
+    assert proc.waited == [1.0, 1.0]
+
+
+def test_stop_spawned_local_central_never_raises(monkeypatch):
+    class BrokenProcess(FakeProcess):
+        def terminate(self):
+            raise OSError("access denied")
+
+    proc = BrokenProcess()
+    monkeypatch.setattr(desktop, "_SPAWNED_CENTRAL", proc)
+
+    desktop.stop_spawned_local_central()
+
+    assert desktop._SPAWNED_CENTRAL is None
+
+
+def _patch_desktop_main(monkeypatch, tmp_path, events: list[str], *, stop_error: bool = False):
+    """Isolate main() from real window, server and single-instance mutex."""
+
+    class FakeServer:
+        def __init__(self, _app):
+            self.url = "http://127.0.0.1:9"
+
+        def start(self):
+            events.append("server.start")
+
+        def stop(self):
+            events.append("server.stop")
+            if stop_error:
+                raise OSError("server stop failed")
+
+    class FakeGuard:
+        def acquire(self):
+            return True
+
+        def release(self):
+            events.append("guard.release")
+
+    monkeypatch.setenv("APP_MODE", "client")
+    monkeypatch.setattr(desktop, "SingleInstanceGuard", lambda: FakeGuard())
+    monkeypatch.setattr(desktop, "ensure_central_service", lambda _url: True)
+    monkeypatch.setattr(
+        desktop,
+        "create_app",
+        lambda *_a, **_k: SimpleNamespace(
+            state=SimpleNamespace(client_session_service=None)
+        ),
+    )
+    monkeypatch.setattr(desktop, "LocalServer", FakeServer)
+    monkeypatch.setattr(
+        desktop, "default_project_registry_path", lambda: tmp_path / "registry.json"
+    )
+    monkeypatch.setattr(desktop.webview, "create_window", lambda *_a, **_k: FakeWindow(None))
+    monkeypatch.setattr(
+        desktop.webview, "start", lambda **_k: events.append("webview.start")
+    )
+    proc = FakeProcess()
+    monkeypatch.setattr(desktop, "_SPAWNED_CENTRAL", proc)
+    return proc
+
+
+def test_main_stops_spawned_central_on_close(monkeypatch, tmp_path):
+    events: list[str] = []
+    proc = _patch_desktop_main(monkeypatch, tmp_path, events)
+
+    desktop.main([])
+
+    assert events == ["server.start", "webview.start", "server.stop", "guard.release"]
+    assert proc.terminated == 1
+    assert desktop._SPAWNED_CENTRAL is None
+
+
+def test_main_stops_spawned_central_even_if_server_stop_fails(monkeypatch, tmp_path):
+    events: list[str] = []
+    proc = _patch_desktop_main(monkeypatch, tmp_path, events, stop_error=True)
+
+    with pytest.raises(OSError, match="server stop failed"):
+        desktop.main([])
+
+    assert events[-1] == "guard.release"
+    assert proc.terminated == 1
+    assert desktop._SPAWNED_CENTRAL is None
 

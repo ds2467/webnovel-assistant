@@ -457,10 +457,16 @@ def main(argv: list[str] | None = None) -> None:
             storage_path=str(webview_storage),
         )
     finally:
-        if "server" in locals() and server is not None:
-            server.stop()
-        stop_spawned_local_central()
-        guard.release()
+        # 任一步清理失败都不能跳过后续清理：本机中心子进程共享 onefile 解压目录，
+        # 它若仍存活，PyInstaller 退出时会弹「Failed to remove temporary directory」。
+        try:
+            if "server" in locals() and server is not None:
+                server.stop()
+        finally:
+            try:
+                stop_spawned_local_central()
+            finally:
+                guard.release()
 
 
 if __name__ == "__main__":
