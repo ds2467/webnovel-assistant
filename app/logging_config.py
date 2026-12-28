@@ -12,12 +12,14 @@ from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 
-from filelock import FileLock
+from filelock import FileLock, Timeout
 
 LOG_DIR_NAME = "ShimoWritingWorkbench"
 LOG_FILE_NAME = "error.log"
 MAX_BYTES = 2 * 1024 * 1024
 BACKUP_COUNT = 3
+# 跨进程日志锁的最长等待时间：超时宁可丢弃本条日志，也不能阻塞业务线程。
+LOCK_TIMEOUT_SECONDS = 5.0
 
 # Operation names used for audit-style info records. Keeping them centralized
 # avoids ad-hoc strings scattered through the routes.
@@ -34,13 +36,18 @@ class ProcessSafeRotatingFileHandler(RotatingFileHandler):
     """Serialize rotation across processes and do not hold the log file open."""
 
     def __init__(self, filename: Path, **kwargs) -> None:
-        self._process_lock = FileLock(f"{filename}.lock")
+        self._process_lock = FileLock(
+            f"{filename}.lock", timeout=LOCK_TIMEOUT_SECONDS
+        )
         super().__init__(filename, delay=True, **kwargs)
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
             with self._process_lock:
                 super().emit(record)
+        except Timeout:
+            # 另一个进程长时间持有日志锁时降级丢弃，避免无限阻塞请求线程。
+            self.handleError(record)
         except Exception:  # Logging must never interrupt the writing workflow.
             self.handleError(record)
         finally:
