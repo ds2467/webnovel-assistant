@@ -105,16 +105,69 @@ describe("P3-28 template and plugin market", () => {
     await waitFor(() => expect(api.deleteMarketplacePlugin).toHaveBeenCalledWith("my-pack"));
   });
 
-  it("opens the market from the prompt module", async () => {
+  it("opens the template and plugin plaza from the skill module", async () => {
     const api = {
       listPrompts: vi.fn().mockResolvedValue([]),
       getMarketplace: vi.fn().mockResolvedValue(marketView()),
     } as unknown as WorkbenchApi;
     render(<PromptModule api={api} project={null} />);
     await waitFor(() => expect(api.listPrompts).toHaveBeenCalled());
-    await userEvent.click(screen.getByRole("button", { name: "模板与插件市场" }));
+    await userEvent.click(screen.getByRole("tab", { name: "广场" }));
     await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
-    expect(screen.getByRole("dialog", { name: "模板与插件市场" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "模板与插件" })).toBeInTheDocument();
+    expect(screen.getByLabelText("批量导入插件包文件")).toBeInTheDocument();
+  });
+
+  it("batch imports multiple plugin packages and reports partial failures", async () => {
+    let view = marketView();
+    const api = {
+      getMarketplace: vi.fn().mockImplementation(async () => view),
+      importMarketplacePlugin: vi.fn().mockImplementation(async (payload: { id: string; name: string }) => {
+        const pack = {
+          id: payload.id, name: payload.name, version: "1.0.0", author: "石三",
+          description: "本地模板", kind: "pack" as const, tags: ["本地"],
+          promptCount: 1, cardCount: 0, promptTitles: ["自定义模板"],
+          cardTitles: [] as string[], builtin: false, installed: false, installedAt: null,
+        };
+        view = { ...view, packs: [...view.packs, pack] };
+        return view;
+      }),
+    } as unknown as WorkbenchApi;
+    render(<MarketDialog open onClose={() => {}} api={api} />);
+    await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
+
+    const makeFile = (text: string, name: string) => {
+      const file = new File([text], name, { type: "application/json" });
+      if (typeof file.text !== "function") {
+        Object.defineProperty(file, "text", { value: async () => text });
+      }
+      return file;
+    };
+    const packA = JSON.stringify({
+      id: "pack-a", name: "批量包甲", kind: "pack",
+      prompts: [{ title: "模板甲", content: "正文甲" }],
+    });
+    const packB = JSON.stringify({
+      id: "pack-b", name: "批量包乙", kind: "pack",
+      prompts: [{ title: "模板乙", content: "正文乙" }],
+      knowledge_cards: [{ title: "知识卡乙", content: "知识卡正文" }],
+    });
+    const bad = "{ not json";
+    fireEvent.change(screen.getByLabelText("批量导入插件包文件"), {
+      target: { files: [makeFile(packA, "pack-a.json"), makeFile(packB, "pack-b.json"), makeFile(bad, "bad.json")] },
+    });
+
+    await waitFor(() => expect(api.importMarketplacePlugin).toHaveBeenCalledTimes(2));
+    expect(api.importMarketplacePlugin).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      id: "pack-a", name: "批量包甲", prompts: [{ title: "模板甲", content: "正文甲" }], knowledgeCards: [],
+    }));
+    expect(api.importMarketplacePlugin).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      id: "pack-b", name: "批量包乙",
+      knowledgeCards: [{ title: "知识卡乙", content: "知识卡正文" }],
+    }));
+    expect(await screen.findByText(/已批量导入 2 个插件包/)).toHaveTextContent("批量包甲、批量包乙");
+    expect(screen.getByRole("alert")).toHaveTextContent("1 个文件导入失败");
+    expect(screen.getByRole("alert")).toHaveTextContent("bad.json");
   });
 
   it("exports a pack as a shareable JSON file", async () => {

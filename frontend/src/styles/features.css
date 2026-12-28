@@ -424,7 +424,11 @@
 .market-panel { width: min(900px, 94vw); max-height: 88vh; overflow-y: auto; }
 
 /* P3-28 template / plugin market */
+.market-panel-inline { max-width: 1040px; margin: 0 auto; }
+.skills-plaza-title { margin: 0 0 6px; font-size: 20px; font-weight: 600; color: var(--ink); }
+.skills-plaza-desc { margin: 0 0 8px; max-width: 860px; font-size: 13px; line-height: 1.7; color: var(--muted); }
 .market-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0 6px; }
+.market-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .market-import { position: relative; overflow: hidden; cursor: pointer; }
 .market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-top: 10px; }
 .market-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }

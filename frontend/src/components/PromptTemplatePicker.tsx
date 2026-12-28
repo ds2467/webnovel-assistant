@@ -98,7 +98,7 @@ export function PromptTemplatePicker({
           <ul className="creative-template-list">
             {filtered.length === 0 && (
               <li className="s1-hint">
-                {prompts.length === 0 ? "提示词库还没有模板，可到「提示词」页添加。" : "没有匹配的模板。"}
+                {prompts.length === 0 ? "提示词库还没有模板，可到「技能」页添加。" : "没有匹配的模板。"}
               </li>
             )}
             {filtered.slice(0, 30).map((prompt) => (

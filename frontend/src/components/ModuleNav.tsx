@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NAV_COLLAPSED_KEY, readPreference, writePreference } from "../lib/preferences";
 import { Icon, type IconName } from "./Icon";
 
-/** 工作室功能分层：作品、创意、拆书（app 级只读参考）、提示词、知识卡。 */
+/** 工作室功能分层：作品、创意、拆书（app 级只读参考）、技能、知识卡。 */
 export type StudioModule = "works" | "ideas" | "analysis" | "prompts" | "cards";
 
 export const STUDIO_MODULES: readonly {
@@ -11,7 +11,7 @@ export const STUDIO_MODULES: readonly {
   { key: "works", label: "作品", icon: "book", hint: "管理作品与草稿 · 导入 TXT / Markdown / DOCX" },
   { key: "ideas", label: "创意", icon: "bulb", hint: "大纲 · 细纲 · 开篇 · 脑洞 · 起名" },
   { key: "analysis", label: "拆书", icon: "analysis", hint: "导入参考 TXT · AI 拆解报告" },
-  { key: "prompts", label: "提示词", icon: "spark", hint: "我自己总结的提示词" },
+  { key: "prompts", label: "技能", icon: "spark", hint: "我的技能 · 模板与插件包" },
   { key: "cards", label: "知识卡", icon: "cards", hint: "写作技巧小知识库" },
 ];
 

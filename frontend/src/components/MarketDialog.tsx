@@ -13,6 +13,13 @@ interface MarketDialogProps {
   onLibraryChanged?: () => void;
 }
 
+interface MarketPanelProps {
+  api: WorkbenchApi;
+  onLibraryChanged?: () => void;
+  /** 内嵌到技能页「广场」时显示的栏目标题；弹窗模式由 ModalWindow 提供标题。 */
+  heading?: string;
+}
+
 const KIND_LABELS: Record<string, string> = {
   template: "模板包", plugin: "插件", pack: "组合包",
 };
@@ -29,8 +36,29 @@ function downloadJson(filename: string, payload: unknown): void {
   URL.revokeObjectURL(url);
 }
 
-/** P3-28: local template / plugin market. Packs only contain prompts + knowledge cards. */
-export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDialogProps) {
+async function readPluginPackage(file: File): Promise<PluginPackage> {
+  const text = await file.text();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error("插件包不是有效的 JSON 文件");
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("插件包内容需为 JSON 对象");
+  }
+  const record = raw as Record<string, unknown>;
+  return {
+    ...record,
+    prompts: Array.isArray(record.prompts) ? record.prompts : [],
+    knowledgeCards: Array.isArray(record.knowledgeCards)
+      ? record.knowledgeCards
+      : Array.isArray(record.knowledge_cards) ? record.knowledge_cards : [],
+  } as unknown as PluginPackage;
+}
+
+/** P3-28: local template / plugin market panel. Packs only contain prompts + knowledge cards. */
+export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps) {
   const [view, setView] = useState<MarketplaceView | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState("");
@@ -51,12 +79,8 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
   }, [api]);
 
   useEffect(() => {
-    if (!open) return;
-    setNotice(""); setError(""); setConfirmUninstallId(""); setConfirmDeleteId(""); setGeneratorOpen(false);
     void load();
-  }, [open, load]);
-
-  if (!open) return null;
+  }, [load]);
 
   const install = async (pack: MarketPackView) => {
     if (busyId) return;
@@ -120,27 +144,9 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
     const file = input.files?.[0];
     if (!file) return;
     setError(""); setNotice("");
+    setBusyId("__import__");
     try {
-      const text = await file.text();
-      let raw: Record<string, unknown>;
-      try {
-        raw = JSON.parse(text);
-      } catch {
-        setError("插件包不是有效的 JSON 文件。");
-        return;
-      }
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-        setError("插件包内容需为 JSON 对象。");
-        return;
-      }
-      const payload = {
-        ...raw,
-        prompts: Array.isArray(raw.prompts) ? raw.prompts : [],
-        knowledgeCards: Array.isArray(raw.knowledgeCards)
-          ? raw.knowledgeCards
-          : Array.isArray(raw.knowledge_cards) ? raw.knowledge_cards : [],
-      } as unknown as PluginPackage;
-      setBusyId("__import__");
+      const payload = await readPluginPackage(file);
       const next = await api.importMarketplacePlugin(payload);
       setView(next);
       setNotice(`已导入插件包「${payload.name || payload.id}」，点击安装即可写入模板库。`);
@@ -152,22 +158,64 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
     }
   };
 
+  const importFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    if (files.length === 0) return;
+    setError(""); setNotice("");
+    setBusyId("__import__");
+    const importedNames: string[] = [];
+    const failures: string[] = [];
+    let latest: MarketplaceView | null = null;
+    try {
+      for (const file of files) {
+        try {
+          const payload = await readPluginPackage(file);
+          latest = await api.importMarketplacePlugin(payload);
+          importedNames.push(payload.name?.trim() || payload.id || file.name);
+        } catch (err) {
+          failures.push(`${file.name}：${messageOf(err, "导入失败")}`);
+        }
+      }
+      if (latest) setView(latest);
+      if (importedNames.length > 0) {
+        setNotice(`已批量导入 ${importedNames.length} 个插件包：${importedNames.join("、")}，点击安装即可写入模板库。`);
+      }
+      if (failures.length > 0) {
+        setError(`${failures.length} 个文件导入失败：${failures.join("；")}`);
+      }
+    } finally {
+      setBusyId("");
+      input.value = "";
+    }
+  };
+
+  const importing = busyId === "__import__";
+
   return (
-    <ModalWindow label="模板与插件市场" title="模板与插件市场" panelClassName="market-panel" onClose={onClose}>
-      <p className="modal-subtitle">模板与插件包只包含提示词模板和知识卡，不执行任何脚本。内置插件包默认对每个账号生效，已经写入本机提示词/知识卡库；卸载后同步移除，且不会自动装回，可在本页重新安装。</p>
+    <section className="market-panel-inline" aria-label="模板与插件">
+      {heading && <h2 className="skills-plaza-title">{heading}</h2>}
+      <p className="skills-plaza-desc">模板与插件包只包含提示词模板和知识卡，不执行任何脚本。内置插件包默认对每个账号生效，已经写入本机提示词/知识卡库；卸载后同步移除，且不会自动装回，可在本页重新安装。</p>
       <div className="market-toolbar">
         <span className="s1-hint" role="status">
           已安装 {view?.installedCount ?? 0} 个包 · 已写入 {view?.promptCount ?? 0} 条提示词、{view?.cardCount ?? 0} 张知识卡
         </span>
-        <label className="secondary-button market-import">
-          <Icon name="plus" />{busyId === "__import__" ? "导入中…" : "导入插件包（JSON）"}
-          <input type="file" accept=".json,application/json" aria-label="导入插件包文件"
-            className="sr-only" disabled={busyId !== ""} onChange={(event) => void importFile(event)} />
-        </label>
-        <button type="button" className="secondary-button" disabled={busyId !== "" || generatorOpen}
-          onClick={() => { setGeneratorOpen(true); setNotice(""); setError(""); }}>
-          <Icon name="spark" />AI 生成技能包
-        </button>
+        <div className="market-toolbar-actions">
+          <label className="secondary-button market-import">
+            <Icon name="plus" />{importing ? "导入中…" : "导入插件包（JSON）"}
+            <input type="file" accept=".json,application/json" aria-label="导入插件包文件"
+              className="sr-only" disabled={busyId !== ""} onChange={(event) => void importFile(event)} />
+          </label>
+          <label className="secondary-button market-import">
+            <Icon name="upload" />{importing ? "导入中…" : "批量导入插件包（JSON）"}
+            <input type="file" accept=".json,application/json" multiple aria-label="批量导入插件包文件"
+              className="sr-only" disabled={busyId !== ""} onChange={(event) => void importFiles(event)} />
+          </label>
+          <button type="button" className="secondary-button" disabled={busyId !== "" || generatorOpen}
+            onClick={() => { setGeneratorOpen(true); setNotice(""); setError(""); }}>
+            <Icon name="spark" />AI 生成技能包
+          </button>
+        </div>
       </div>
       {generatorOpen && (
         <SkillPackGenerator
@@ -249,6 +297,16 @@ export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDia
           ))}
         </div>
       )}
+    </section>
+  );
+}
+
+/** 弹窗入口：保留给需要模态展示的入口使用；技能页「广场」直接内嵌 MarketPanel。 */
+export function MarketDialog({ open, onClose, api, onLibraryChanged }: MarketDialogProps) {
+  if (!open) return null;
+  return (
+    <ModalWindow label="模板与插件市场" title="模板与插件市场" panelClassName="market-panel" onClose={onClose}>
+      <MarketPanel api={api} onLibraryChanged={onLibraryChanged} />
     </ModalWindow>
   );
 }

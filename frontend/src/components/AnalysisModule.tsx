@@ -237,7 +237,7 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
         setNotice("已沉淀为知识卡，可在「知识卡」模块查看。");
       } else if (kind === "prompt") {
         await api.createPrompt({ title: `拆书·${current.title}`, category: "拆书", content: text });
-        setNotice("已保存为提示词草稿，可在「提示词」模块查看和改写。");
+        setNotice("已保存为提示词草稿，可在「技能」模块查看和改写。");
       } else if (kind === "material") {
         if (!project) return;
         await api.createMaterial(project.projectId, {

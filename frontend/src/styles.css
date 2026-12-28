@@ -815,6 +815,56 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .tool-card-badge { @apply absolute right-4 top-4 rounded bg-ink/[0.06] px-1.5 py-0.5 text-[12px] not-italic text-muted; }
   .creative-tool-panel { @apply mt-5 max-w-[600px] space-y-4 rounded-md border border-line bg-paper p-5; }
 
+  /* 技能页：参考写域的阅读型布局 —— 顶部标题 + 我的/广场切换，左列卡片列表，右侧详情与编辑 */
+  .skills-page { @apply flex min-h-0 flex-1 flex-col; }
+  .skills-topbar { @apply flex flex-wrap items-center justify-between gap-3 border-b border-line/70 px-6 py-4; }
+  .skills-topbar-main { @apply flex flex-wrap items-center gap-4; }
+  .skills-topbar h1 { @apply font-manuscript text-[24px] font-medium tracking-wide text-ink; }
+  .skills-tabs { @apply inline-flex items-center rounded-lg bg-black/[0.05] p-0.5; }
+  .skills-tab { @apply rounded-md px-4 py-1.5 text-[13px] text-muted transition hover:text-ink; }
+  .skills-tab.is-active { @apply bg-paper font-medium text-ink shadow-sm; }
+  .skills-topbar-actions { @apply flex flex-wrap items-center gap-2; }
+  .skills-topbar-actions .primary-button, .skills-topbar-actions .secondary-button { @apply h-9 gap-1.5 px-3.5 text-xs; }
+  .skills-topbar-actions .primary-button svg, .skills-topbar-actions .secondary-button svg { @apply h-4 w-4; }
+  .skills-split { @apply grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(300px,380px)_minmax(0,1fr)]; }
+  .skills-list-pane { @apply flex min-h-0 flex-col border-r border-line/70 bg-canvas/40 px-5 py-4; }
+  .skills-search { @apply relative; }
+  .skills-search svg { @apply pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted; }
+  .skills-search input { @apply h-10 w-full rounded-lg border border-line bg-paper pl-9 pr-3 text-xs text-ink outline-none transition placeholder:text-muted/60 focus:border-accent; }
+  .skills-chips { @apply mt-3 flex flex-wrap gap-2; }
+  .skills-chip { @apply inline-flex items-center gap-1 rounded-full border border-line bg-paper px-3 py-1 text-[13px] text-muted transition hover:border-accent/50 hover:text-ink; }
+  .skills-chip span { @apply font-mono text-[12px] leading-none text-muted/70; }
+  .skills-chip.is-active { @apply border-accent bg-accent text-white hover:text-white; }
+  .skills-chip.is-active span { @apply text-white/80; }
+  .skills-list-scroll { @apply mt-3 min-h-0 flex-1 overflow-y-auto pr-1; }
+  .skills-cards { @apply space-y-2; }
+  .skills-card { @apply flex w-full flex-col gap-1.5 rounded-lg border border-line/70 bg-paper px-4 py-3 text-left transition hover:border-accent/40; }
+  .skills-card.is-active { @apply border-accent/60 bg-accent/[0.05] shadow-sm; }
+  .skills-card-head { @apply flex items-start justify-between gap-2; }
+  .skills-card-head strong { @apply min-w-0 break-words text-sm font-medium text-ink; }
+  .skills-card-flag { @apply shrink-0 rounded bg-accent/10 px-1.5 py-0.5 text-[12px] font-normal not-italic text-accent; }
+  .skills-card-desc { @apply line-clamp-2 text-[13px] leading-5 text-muted; }
+  .skills-card-meta { @apply flex items-center justify-between gap-2 text-[12px] text-muted/80; }
+  .skills-detail-pane { @apply min-h-0 overflow-y-auto px-8 py-7; }
+  .skills-detail { @apply mx-auto max-w-[760px]; }
+  .skills-detail-head { @apply flex flex-wrap items-start justify-between gap-4; }
+  .skills-detail-kicker { @apply text-[13px] tracking-wide text-muted; }
+  .skills-detail h2 { @apply mt-2 font-manuscript text-[28px] font-medium leading-tight tracking-wide text-ink; }
+  .skills-detail-actions { @apply flex flex-wrap items-center gap-2; }
+  .skills-detail-actions .secondary-button { @apply h-9 gap-1.5 px-3.5 text-xs; }
+  .skills-detail-actions .secondary-button svg { @apply h-4 w-4; }
+  .skills-detail-status { @apply mt-4 text-[13px] text-[#6e8973]; }
+  .skills-detail-section { @apply mt-7 border-t border-line/70 pt-5; }
+  .skills-detail-section h3 { @apply text-[13px] tracking-wide text-muted; }
+  .skills-detail-content { @apply mt-3 whitespace-pre-wrap break-words font-manuscript text-[15px] leading-8 text-ink; }
+  .skills-detail-foot { @apply mt-8 border-t border-line/50 pt-4 text-[12px] leading-5 text-muted/80; }
+  .skills-edit-form { @apply mx-auto max-w-[760px] space-y-4; }
+  .skills-edit-form .field-label { @apply text-[13px]; }
+  .skills-empty { @apply mx-auto flex max-w-[520px] flex-col items-center py-16 text-center; }
+  .skills-empty h2 { @apply mt-4 font-manuscript text-xl font-medium text-ink; }
+  .skills-empty p { @apply mt-2 max-w-sm text-xs leading-6 text-muted; }
+  .skills-plaza { @apply min-h-0 flex-1 overflow-y-auto px-8 py-6; }
+
   /* 提示词 / 知识卡：左侧列表 + 右侧编辑，以及卡片网格 */
   .library-split { @apply mt-6 grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]; }
   .library-list { @apply flex max-h-[62vh] min-h-[320px] flex-col rounded-md border border-line bg-paper p-3; }

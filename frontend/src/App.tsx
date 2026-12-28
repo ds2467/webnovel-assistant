@@ -24,7 +24,7 @@ import type { CentralUserView, LocalAuthStatus } from "./types/auth";
 import { messageOf } from "./lib/errors";
 
 /**
- * Studio shell: global module rail (作品 / 创意 / 提示词 / 知识卡) + one stage.
+ * Studio shell: global module rail (作品 / 创意 / 技能 / 知识卡) + one stage.
  * The existing Workbench stays mounted (hidden) while other modules are shown
  * so switching modules never drops editor state for the open work.
  */
