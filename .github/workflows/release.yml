@@ -50,7 +50,18 @@ jobs:
 
       - name: Test backend
         shell: pwsh
-        run: python -m pytest -q
+        run: |
+          python -m pytest -q --tb=short 2>&1 | Tee-Object -FilePath pytest-output.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-Content pytest-output.log -Tail 60
+            Select-String -Path pytest-output.log -Pattern '^(FAILED|ERROR)' |
+              Select-Object -First 8 |
+              ForEach-Object { Write-Output "::error::$($_.Line)" }
+            Get-Content pytest-output.log -Tail 3 |
+              ForEach-Object { Write-Output "::error::tail: $_" }
+            exit $code
+          }
 
       - name: Build desktop executable
         shell: pwsh
