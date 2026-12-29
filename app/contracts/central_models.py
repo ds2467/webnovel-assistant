@@ -76,6 +76,7 @@ class UserModelChannelView(ContractModel):
     channel_name: str
     provider: ModelProvider
     model: str
+    description: str = ""
     channel_active: bool = True
     status: ModelGrantStatus | None = None
     monthly_quota: float | None = None

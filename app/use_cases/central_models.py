@@ -376,6 +376,7 @@ class CentralModelService:
                 channel_name=row["name"],
                 provider=row["provider"],
                 model=row["model"],
+                description=row["description"] or "",
                 channel_active=bool(row["active"]),
                 status=status,
                 monthly_quota=quota,

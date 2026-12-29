@@ -36,6 +36,7 @@ const centralConfig: ModelConfigView = {
         channelName: "DeepSeek 共享通道",
         provider: "deepseek",
         model: "deepseek-chat",
+        description: "通用均衡模型，适合日常写作",
         channelActive: true,
         status: "active",
         monthlyQuota: 10,
@@ -154,4 +155,40 @@ it("test_模型设置_中心态可在写作页直接切换模型通道", async (
 
   await waitFor(() => expect(api.setAiServiceChannel).toHaveBeenCalledWith("c2"));
   await waitFor(() => expect(onConfigChange).toHaveBeenCalledWith(nextConfig));
+});
+
+it("test_模型设置_当前模型名旁悬停提示展示所选模型的特点说明", () => {
+  const speedChannel = {
+    ...centralConfig.central!.channels[0],
+    channelId: "c2",
+    channelName: "智慧Pro版",
+    model: "glm-5-4-261123",
+    description: "最新一代 GLM 旗舰，适合世界观、大纲和复杂改稿",
+  };
+  const config: ModelConfigView = {
+    ...centralConfig,
+    model: speedChannel.model,
+    activeProfileId: "c2",
+    central: {
+      ...centralConfig.central!,
+      channels: [centralConfig.central!.channels[0], speedChannel],
+    },
+  };
+  const api = { checkModelConnection: vi.fn() } as unknown as WorkbenchApi;
+  render(
+    <ModelSettingsPanel
+      api={api}
+      readOnly={false}
+      config={config}
+      onConfigChange={() => {}}
+    />,
+  );
+
+  expect(screen.getByText("当前模型")).toBeInTheDocument();
+  const current = screen.getByLabelText(`智慧Pro版：${speedChannel.description}`);
+  expect(current).toHaveTextContent("智慧Pro版");
+  expect(current).toHaveTextContent(speedChannel.description);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(speedChannel.description);
+  // 未选中的模型说明不会一直铺在界面上
+  expect(screen.queryByText(centralConfig.central!.channels[0].description!)).not.toBeInTheDocument();
 });

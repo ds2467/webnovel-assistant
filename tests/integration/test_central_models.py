@@ -636,6 +636,11 @@ def test_channel_description_is_saved_updated_and_cleared(tmp_path: Path) -> Non
         assert channel["name"] == "DS经济版"
         assert channel["description"] == "价格最低的一档，适合粗稿和大量试写"
 
+        mine = client.get("/api/central/models/mine", headers=_bearer(admin)).json()["data"]
+        mine_channel = next(item for item in mine["channels"] if item["channelId"] == channel["id"])
+        assert mine_channel["channelName"] == "DS经济版"
+        assert mine_channel["description"] == "价格最低的一档，适合粗稿和大量试写"
+
         patched = client.patch(
             f"/api/central/admin/models/{channel['id']}",
             headers=_admin_headers(admin),

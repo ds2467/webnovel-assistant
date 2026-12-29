@@ -8376,6 +8376,10 @@
           "annotation": "str",
           "required": true
         },
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
         "model": {
           "annotation": "str",
           "required": true

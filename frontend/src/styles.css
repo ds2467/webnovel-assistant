@@ -624,6 +624,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-style-samples pre { @apply mt-1 whitespace-pre-wrap break-words font-manuscript text-[13px] leading-5 text-ink/75; }
   /* 2.0 A11 candidate draft */
   .s1-config-box { @apply space-y-3 rounded border border-line/70 bg-white/40 p-4; }
+  .model-current-row { @apply flex items-center gap-2 text-xs text-muted; }
+  .model-current-tip { @apply relative inline-flex cursor-help items-center gap-1 rounded-sm outline-none; }
+  .model-current-name { @apply font-medium text-ink underline decoration-dotted decoration-line underline-offset-4; }
+  .model-current-mark { @apply inline-flex h-4 w-4 items-center justify-center rounded-full border border-line/80 bg-white/70 text-[10px] leading-none text-muted; }
+  .model-current-bubble { @apply pointer-events-none invisible absolute left-0 top-full z-50 mt-1.5 w-64 max-w-[min(18rem,80vw)] whitespace-normal rounded-md border border-line bg-paper px-3 py-2 text-left text-xs font-normal leading-5 text-ink opacity-0 shadow-lg transition; }
+  .model-current-tip:hover .model-current-bubble,
+  .model-current-tip:focus-within .model-current-bubble { @apply visible opacity-100; }
   /* 右栏说明文字：默认收成「说明」小标签，悬停/聚焦时再浮出完整内容 */
   .hint-tip { @apply relative inline-flex items-center align-middle; }
   .hint-tip-trigger { @apply inline-flex cursor-help items-center rounded-full border border-line/80 bg-white/60 px-1.5 py-0.5 text-[11px] leading-none text-muted transition hover:border-accent/50 hover:text-accent; }

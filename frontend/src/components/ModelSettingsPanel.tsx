@@ -243,6 +243,26 @@ export function ModelSettingsPanel({
         ) : (
           <p className="s1-hint">暂未开通模型</p>
         )}
+        {selectedChannel && (
+          <div className="model-current-row">
+            <span className="model-current-label">当前模型</span>
+            <span
+              className="model-current-tip"
+              tabIndex={0}
+              aria-label={selectedChannel.description
+                ? `${shortModelName(selectedChannel.channelName)}：${selectedChannel.description}`
+                : undefined}
+            >
+              <span className="model-current-name">{shortModelName(selectedChannel.channelName)}</span>
+              {selectedChannel.description && (
+                <>
+                  <span className="model-current-mark" aria-hidden="true">?</span>
+                  <span className="model-current-bubble" role="tooltip">{selectedChannel.description}</span>
+                </>
+              )}
+            </span>
+          </div>
+        )}
         {error && <p className="s1-error" role="alert">{error}</p>}
         <CostLedgerSummary projectId={projectId} api={api} refreshKey={ledgerRefresh} readOnly={readOnly} />
       </div>
