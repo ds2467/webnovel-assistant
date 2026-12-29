@@ -286,9 +286,11 @@ class CentralModelService:
                 channel,
                 [{"role": "user", "content": "只回复一个字：好"}],
                 temperature=0.0,
-                # 64（而非 8）给部分模型关闭思考后残留的一两个思考 token 留余量，
-                # 避免探测误报“空内容”。
-                max_tokens=64,
+                # 64（而非 8）给部分模型关闭思考后残留的一两个思考 token 留余量；
+                # Kimi K3 系列默认带思考，多留一些预算避免探测时只输出思考而内容为空。
+                max_tokens=(
+                    256 if str(channel["model"]).startswith("kimi-k3-") else 64
+                ),
                 max_attempts=1,
             )
             return ModelChannelTestResult(
@@ -917,10 +919,13 @@ class CentralModelService:
         body_payload = {
             "model": channel["model"],
             "messages": messages,
-            "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": False,
         }
+        # Kimi K3 系列只接受固定温度（如 0.6 / 1.0），传入其它值会直接报
+        # InvalidParameter；省略 temperature 让上游使用其默认值即可兼容。
+        if not str(channel["model"]).startswith("kimi-k3-"):
+            body_payload["temperature"] = temperature
         if channel["disable_thinking"]:
             # Ark-compatible switch: keeps reasoning tokens from eating the
             # max_tokens budget (which otherwise yields empty content).

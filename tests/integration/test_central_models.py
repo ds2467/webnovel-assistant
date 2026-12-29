@@ -586,6 +586,43 @@ def test_disable_thinking_flag_is_stored_and_sent_upstream(tmp_path: Path) -> No
         assert other["disableThinking"] is False
 
 
+def test_kimi_k3_omits_temperature_and_uses_thinking_budget_for_test(tmp_path: Path) -> None:
+    _app, client, transport = _build(tmp_path)
+    with client:
+        admin = _setup(client)
+        channel = _create_channel(
+            client,
+            admin,
+            name="Kimi K3 Flash",
+            provider="compatible",
+            baseUrl="https://ark.example.test/api/v3",
+            model="kimi-k3-2-flash-261221",
+            disableThinking=True,
+        )
+
+        tested = client.post(
+            f"/api/central/admin/models/{channel['id']}/test",
+            headers=_admin_headers(admin),
+        )
+        assert tested.status_code == 200, tested.text
+        assert tested.json()["data"]["ok"] is True
+        body = transport.calls[-1]["body"]
+        assert "temperature" not in body
+        assert body["max_tokens"] == 256
+        assert body["thinking"] == {"type": "disabled"}
+
+        # 普通模型仍按请求携带 temperature 和原有的 64 token 测试预算
+        other = _create_channel(client, admin, name="普通通道")
+        tested = client.post(
+            f"/api/central/admin/models/{other['id']}/test",
+            headers=_admin_headers(admin),
+        )
+        assert tested.status_code == 200, tested.text
+        body = transport.calls[-1]["body"]
+        assert body["temperature"] == 0.0
+        assert body["max_tokens"] == 64
+
+
 def test_legacy_central_db_gains_disable_thinking_column(tmp_path: Path) -> None:
     import sqlite3
 
