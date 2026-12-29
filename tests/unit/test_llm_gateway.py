@@ -148,3 +148,31 @@ def test_missing_or_stop_finish_reason_is_not_truncated(tmp_path):
 def test_estimate_tokens_cjk():
     assert estimate_tokens("你好世界") == 4
     assert estimate_tokens("hello world") >= 1
+
+
+def test_kimi_k3_omits_temperature_case_insensitively_in_personal_mode(tmp_path):
+    bodies = []
+
+    def transport(url, headers, body, timeout):
+        bodies.append(json.loads(body))
+        return 200, ok_payload()
+
+    store = CredentialStore(tmp_path / "kimi.json")
+    store.save(
+        "sk-secret",
+        ModelConfig.normalize(
+            "compatible", "https://ark.example.test/api/v3", "Kimi-K3-2-Flash-261221"
+        ),
+    )
+    gw = ModelGateway(store, transport=transport, backoff=0, sleep=lambda _: None)
+    gw.generate(LLMRequest(messages=[{"role": "user", "content": "续写"}], temperature=0.9))
+    assert bodies[-1]["model"] == "Kimi-K3-2-Flash-261221"
+    assert "temperature" not in bodies[-1]
+
+    # 普通模型仍携带用户设定温度
+    store.save(
+        "sk-secret",
+        ModelConfig.normalize("deepseek", "https://api.deepseek.com/v1", "deepseek-chat"),
+    )
+    gw.generate(LLMRequest(messages=[{"role": "user", "content": "续写"}], temperature=0.9))
+    assert bodies[-1]["temperature"] == 0.9

@@ -453,7 +453,7 @@
 .market-cover-glyph { position: absolute; right: 20px; bottom: -26px; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 108px; font-weight: 600; line-height: 1; color: rgba(255, 255, 255, 0.24); user-select: none; }
 .market-cover-mark { position: absolute; left: 16px; bottom: 14px; display: inline-flex; opacity: 0.78; }
 .market-cover-mark svg { width: 24px; height: 24px; }
-.market-card-body { display: flex; flex-direction: column; gap: 4px; padding: 12px 13px 10px; cursor: pointer; }
+.market-card-body { display: flex; flex-direction: column; gap: 4px; padding: 12px 13px 10px; }
 .market-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .market-card-title { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
 .market-card-head strong { font-size: 15px; color: var(--ink); }

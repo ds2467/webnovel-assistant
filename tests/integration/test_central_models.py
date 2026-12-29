@@ -622,6 +622,25 @@ def test_kimi_k3_omits_temperature_and_uses_thinking_budget_for_test(tmp_path: P
         assert body["temperature"] == 0.0
         assert body["max_tokens"] == 64
 
+        # 模型名大小写混写时仍按 Kimi K3 处理（省略温度并放宽探测预算）
+        mixed = _create_channel(
+            client,
+            admin,
+            name="Kimi K3 大写",
+            provider="compatible",
+            baseUrl="https://ark.example.test/api/v3",
+            model="Kimi-K3-Flash",
+            disableThinking=True,
+        )
+        tested = client.post(
+            f"/api/central/admin/models/{mixed['id']}/test",
+            headers=_admin_headers(admin),
+        )
+        assert tested.status_code == 200, tested.text
+        body = transport.calls[-1]["body"]
+        assert "temperature" not in body
+        assert body["max_tokens"] == 256
+
 
 def test_channel_description_is_saved_updated_and_cleared(tmp_path: Path) -> None:
     _app, client, _transport = _build(tmp_path)

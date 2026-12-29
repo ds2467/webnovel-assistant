@@ -290,19 +290,13 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
                   type="button"
                   className="market-cover-button"
                   aria-expanded={expanded}
-                  aria-controls={detailsId}
+                  aria-controls={expanded ? detailsId : undefined}
                   aria-label={`${pack.name}（${expanded ? "点击收起详情" : "点击展开详情"}）`}
                   onClick={() => togglePack(pack.id)}
                 >
                   <PackCover pack={pack} />
                 </button>
-                <div
-                  className="market-card-body"
-                  onClick={(event) => {
-                    if ((event.target as HTMLElement).closest("button")) return;
-                    togglePack(pack.id);
-                  }}
-                >
+                <div className="market-card-body">
                   <div className="market-card-head">
                     <div className="market-card-title">
                       <strong>{pack.name}</strong>
@@ -320,7 +314,7 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
                       type="button"
                       className={`market-toggle ${expanded ? "is-open" : ""}`}
                       aria-expanded={expanded}
-                      aria-controls={detailsId}
+                      aria-controls={expanded ? detailsId : undefined}
                       onClick={() => togglePack(pack.id)}
                     >
                       {expanded ? "收起" : "展开详情"}<Icon name="chevron" />

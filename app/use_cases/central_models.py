@@ -40,6 +40,7 @@ from app.llm_gateway import (
     estimate_tokens,
     parse_token_usage,
 )
+from app.model_compat import is_kimi_k3_model
 from app.models import BusinessRuleError, NotFoundError, WorkbenchError
 from app.storage.central_db import CentralDB
 from app.upstream_guard import validate_upstream_url
@@ -292,9 +293,7 @@ class CentralModelService:
                 temperature=0.0,
                 # 64（而非 8）给部分模型关闭思考后残留的一两个思考 token 留余量；
                 # Kimi K3 系列默认带思考，多留一些预算避免探测时只输出思考而内容为空。
-                max_tokens=(
-                    256 if str(channel["model"]).startswith("kimi-k3-") else 64
-                ),
+                max_tokens=256 if is_kimi_k3_model(channel["model"]) else 64,
                 max_attempts=1,
             )
             return ModelChannelTestResult(
@@ -929,7 +928,7 @@ class CentralModelService:
         }
         # Kimi K3 系列只接受固定温度（如 0.6 / 1.0），传入其它值会直接报
         # InvalidParameter；省略 temperature 让上游使用其默认值即可兼容。
-        if not str(channel["model"]).startswith("kimi-k3-"):
+        if not is_kimi_k3_model(channel["model"]):
             body_payload["temperature"] = temperature
         if channel["disable_thinking"]:
             # Ark-compatible switch: keeps reasoning tokens from eating the

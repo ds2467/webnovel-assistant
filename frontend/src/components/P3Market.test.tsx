@@ -58,8 +58,8 @@ describe("P3-28 template and plugin market", () => {
     } as unknown as WorkbenchApi;
     const onLibraryChanged = vi.fn();
     render(<MarketDialog open onClose={() => {}} api={api} onLibraryChanged={onLibraryChanged} />);
-    await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
-    expect(screen.getByText("悬疑开篇模板包")).toBeInTheDocument();
+    expect(await screen.findByText("悬疑开篇模板包")).toBeInTheDocument();
+    expect(api.getMarketplace).toHaveBeenCalled();
     expect(screen.getByText(/已安装 1 个包/)).toBeInTheDocument();
     expect(screen.getByText("悬疑开篇模板与线索检查卡")).toBeInTheDocument();
     expect(screen.queryByText("悬疑黄金三章大纲")).not.toBeInTheDocument();
@@ -68,8 +68,15 @@ describe("P3-28 template and plugin market", () => {
     // 点击图片封面后才展开详细介绍与操作区
     const coverButton = screen.getByRole("button", { name: /悬疑开篇模板包（点击展开详情）/ });
     expect(coverButton).toHaveAttribute("aria-expanded", "false");
+    expect(coverButton).not.toHaveAttribute("aria-controls");
+    // 正文区域不再整体可点击：点/拖选文字不会误触折叠，展开只由图片卡和明确按钮触发
+    await userEvent.click(screen.getByText("悬疑开篇模板与线索检查卡"));
+    expect(coverButton).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(coverButton);
-    expect(screen.getByRole("button", { name: /悬疑开篇模板包（点击收起详情）/ })).toHaveAttribute("aria-expanded", "true");
+    const expandedCover = screen.getByRole("button", { name: /悬疑开篇模板包（点击收起详情）/ });
+    expect(expandedCover).toHaveAttribute("aria-expanded", "true");
+    expect(expandedCover).toHaveAttribute("aria-controls", "market-pack-details-suspense-starter");
+    expect(document.getElementById("market-pack-details-suspense-starter")).not.toBeNull();
     expect(screen.getByText("悬疑黄金三章大纲")).toBeInTheDocument();
     expect(screen.getByText("悬念钩子清单")).toBeInTheDocument();
 
@@ -199,9 +206,7 @@ describe("P3-28 template and plugin market", () => {
       }),
     } as unknown as WorkbenchApi;
     render(<MarketDialog open onClose={() => {}} api={api} />);
-    await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
-
-    await userEvent.click(screen.getByRole("button", { name: /悬疑开篇模板包（点击展开详情）/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /悬疑开篇模板包（点击展开详情）/ }));
     await userEvent.click(screen.getByRole("button", { name: "导出 JSON" }));
     await waitFor(() => expect(api.exportMarketplacePack).toHaveBeenCalledWith("suspense-starter"));
     expect(createObjectURL).toHaveBeenCalledTimes(1);
@@ -222,9 +227,7 @@ describe("P3-28 template and plugin market", () => {
       getMarketplace: vi.fn().mockResolvedValue(view),
     } as unknown as WorkbenchApi;
     render(<MarketDialog open onClose={() => {}} api={api} />);
-    await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
-
-    const card = screen.getByRole("article");
+    const card = await screen.findByRole("article");
     expect(within(card).getByText(/这是一段很长的技能介绍/)).toBeInTheDocument();
     expect(within(card).queryByText(longDescription)).not.toBeInTheDocument();
     expect(within(card).queryByText("包含内容")).not.toBeInTheDocument();

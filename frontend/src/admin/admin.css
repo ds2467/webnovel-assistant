@@ -251,13 +251,10 @@ input:focus, select:focus {
   cursor: help;
 }
 .admin-model-tip-pop {
-  display: none;
-  position: absolute;
-  top: calc(100% + 6px);
-  left: -8px;
-  z-index: 30;
+  position: fixed;
+  z-index: 1000;
   width: 260px;
-  max-width: 70vw;
+  max-width: min(70vw, calc(100vw - 16px));
   padding: 8px 10px;
   border-radius: 8px;
   background: #2f2a22;
@@ -266,10 +263,10 @@ input:focus, select:focus {
   font-weight: 400;
   line-height: 1.5;
   white-space: normal;
+  text-align: left;
+  pointer-events: none;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
 }
-.admin-model-tip:hover .admin-model-tip-pop,
-.admin-model-tip:focus-within .admin-model-tip-pop { display: block; }
 .admin-empty { text-align: center !important; color: var(--admin-muted); padding: 28px 12px !important; }
 
 .admin-edit-stack { display: flex; flex-direction: column; gap: 6px; }

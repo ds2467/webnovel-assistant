@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import {
   approveAdminModelGrant,
   createAdminModel,
@@ -22,12 +22,45 @@ import type {
   ModelProvider,
 } from "../types/admin";
 import type { ModelGrantStatus } from "../types/aiService";
+import { AnchoredTip, useAnchoredTip } from "../components/AnchoredTip";
 import { formatNumber, formatTime } from "./format";
 
 const PROVIDER_OPTIONS: Array<{ value: ModelProvider; label: string }> = [
   { value: "deepseek", label: "DeepSeek" },
   { value: "compatible", label: "OpenAI 兼容" },
 ];
+
+function ChannelDescriptionTip({ name, description }: { name: string; description: string }) {
+  const tip = useAnchoredTip();
+  const tipId = useId();
+  return (
+    <span
+      className="admin-model-tip"
+      ref={tip.anchorRef}
+      onMouseEnter={tip.show}
+      onMouseLeave={tip.hide}
+      onFocus={tip.show}
+      onBlur={tip.hide}
+    >
+      <button
+        type="button"
+        className="admin-model-tip-btn"
+        aria-label={`查看「${name}」的特点说明`}
+        aria-describedby={tip.open ? tipId : undefined}
+      >
+        ?
+      </button>
+      <AnchoredTip
+        id={tipId}
+        open={tip.open}
+        anchorRef={tip.anchorRef}
+        className="admin-model-tip-pop"
+      >
+        {description}
+      </AnchoredTip>
+    </span>
+  );
+}
 
 function formatCost(value: number): string {
   return `¥${Number(value || 0).toFixed(4)}`;
@@ -447,7 +480,7 @@ export function AiAdminPanel({
             <label className="admin-check">
               <input type="checkbox" checked={disableThinking}
                 onChange={(e) => setDisableThinking(e.target.checked)} />
-              关闭深度思考（仅支持 thinking 开关的模型，如方舟 DeepSeek / GLM / 豆包 Seed）
+              关闭深度思考（仅支持 thinking 开关的模型，如方舟 DeepSeek / GLM / 豆包 Seed；Kimi K3 默认带思考，建议勾选，避免思考 token 占满输出预算）
             </label>
             <div className="admin-form-span admin-actions-row">
               <button type="submit" className="admin-btn admin-btn-primary" disabled={busy}>
@@ -484,17 +517,7 @@ export function AiAdminPanel({
                       <div className="admin-model-name-row">
                         <span>{channel.name}</span>
                         {channel.description && (
-                          <span className="admin-model-tip">
-                            <button
-                              type="button"
-                              className="admin-model-tip-btn"
-                              aria-label={`查看「${channel.name}」的特点说明`}
-                              title={channel.description}
-                            >
-                              ?
-                            </button>
-                            <span role="tooltip" className="admin-model-tip-pop">{channel.description}</span>
-                          </span>
+                          <ChannelDescriptionTip name={channel.name} description={channel.description} />
                         )}
                       </div>
                     </td>

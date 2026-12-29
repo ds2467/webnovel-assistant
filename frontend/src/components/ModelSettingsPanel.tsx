@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRef } from "react";
 import { type WorkbenchApi } from "../api/client";
 import type { ConnectionCheckResult, ModelConfigView } from "../types";
+import { AnchoredTip, useAnchoredTip } from "./AnchoredTip";
 import { CostLedgerSummary } from "./CostLedgerSummary";
 import { HintTip } from "./HintTip";
 import { messageOf } from "../lib/errors";
@@ -24,6 +25,39 @@ const PRESETS: readonly {
   { key: "openai", label: "OpenAI 兼容", provider: "compatible", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
   { key: "ollama", label: "本机 Ollama", provider: "compatible", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b" },
 ];
+
+function CurrentModelTip({ name, description }: { name: string; description?: string }) {
+  const tipId = useId();
+  const tip = useAnchoredTip();
+  return (
+    <span
+      className="model-current-tip"
+      ref={tip.anchorRef}
+      tabIndex={description ? 0 : undefined}
+      aria-label={description ? `${name}：${description}` : undefined}
+      aria-describedby={description && tip.open ? tipId : undefined}
+      onMouseEnter={description ? tip.show : undefined}
+      onMouseLeave={description ? tip.hide : undefined}
+      onFocus={description ? tip.show : undefined}
+      onBlur={description ? tip.hide : undefined}
+    >
+      <span className="model-current-name">{name}</span>
+      {description && (
+        <>
+          <span className="model-current-mark" aria-hidden="true">?</span>
+          <AnchoredTip
+            id={tipId}
+            open={tip.open}
+            anchorRef={tip.anchorRef}
+            className="model-current-bubble"
+          >
+            {description}
+          </AnchoredTip>
+        </>
+      )}
+    </span>
+  );
+}
 
 /**
  * Shared model-settings form used by the right-rail assistant tabs (draft,
@@ -246,21 +280,10 @@ export function ModelSettingsPanel({
         {selectedChannel && (
           <div className="model-current-row">
             <span className="model-current-label">当前模型</span>
-            <span
-              className="model-current-tip"
-              tabIndex={0}
-              aria-label={selectedChannel.description
-                ? `${shortModelName(selectedChannel.channelName)}：${selectedChannel.description}`
-                : undefined}
-            >
-              <span className="model-current-name">{shortModelName(selectedChannel.channelName)}</span>
-              {selectedChannel.description && (
-                <>
-                  <span className="model-current-mark" aria-hidden="true">?</span>
-                  <span className="model-current-bubble" role="tooltip">{selectedChannel.description}</span>
-                </>
-              )}
-            </span>
+            <CurrentModelTip
+              name={shortModelName(selectedChannel.channelName)}
+              description={selectedChannel.description}
+            />
           </div>
         )}
         {error && <p className="s1-error" role="alert">{error}</p>}

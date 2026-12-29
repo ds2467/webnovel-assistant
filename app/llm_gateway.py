@@ -25,6 +25,7 @@ from typing import Callable, Protocol
 from uuid import uuid4
 
 from app.llm_credentials import CredentialStore, ModelConfig
+from app.model_compat import is_kimi_k3_model
 from app.upstream_guard import validate_upstream_url
 from app.models import (
     AIBudgetExceededError,
@@ -325,13 +326,16 @@ class ModelGateway:
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
         }
-        body = json.dumps({
+        payload: dict[str, object] = {
             "model": config.model,
             "messages": request.messages,
-            "temperature": request.temperature,
             "max_tokens": request.max_tokens,
             "stream": False,
-        }).encode("utf-8")
+        }
+        # Kimi K3 系列只接受固定温度，省略 temperature 让上游使用默认值。
+        if not is_kimi_k3_model(config.model):
+            payload["temperature"] = request.temperature
+        body = json.dumps(payload).encode("utf-8")
 
         started = time.monotonic()
         last_code = "E_LLM_UNAVAILABLE"
