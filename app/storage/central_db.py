@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS model_channels (
   price_in REAL,
   price_out REAL,
   disable_thinking INTEGER NOT NULL DEFAULT 0,
+  description TEXT NOT NULL DEFAULT '',
   updated_by TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
@@ -188,6 +189,11 @@ class CentralDB:
             connection.execute(
                 "ALTER TABLE model_channels "
                 "ADD COLUMN disable_thinking INTEGER NOT NULL DEFAULT 0"
+            )
+        if "description" not in columns:
+            connection.execute(
+                "ALTER TABLE model_channels "
+                "ADD COLUMN description TEXT NOT NULL DEFAULT ''"
             )
 
     @contextmanager

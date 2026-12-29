@@ -623,6 +623,42 @@ def test_kimi_k3_omits_temperature_and_uses_thinking_budget_for_test(tmp_path: P
         assert body["max_tokens"] == 64
 
 
+def test_channel_description_is_saved_updated_and_cleared(tmp_path: Path) -> None:
+    _app, client, _transport = _build(tmp_path)
+    with client:
+        admin = _setup(client)
+        channel = _create_channel(
+            client,
+            admin,
+            name="DS经济版",
+            description="价格最低的一档，适合粗稿和大量试写",
+        )
+        assert channel["name"] == "DS经济版"
+        assert channel["description"] == "价格最低的一档，适合粗稿和大量试写"
+
+        patched = client.patch(
+            f"/api/central/admin/models/{channel['id']}",
+            headers=_admin_headers(admin),
+            json={"description": "  新的特点说明  "},
+        )
+        assert patched.status_code == 200, patched.text
+        assert patched.json()["data"]["description"] == "新的特点说明"
+
+        # 不传 description 时保留原说明，传空串才清空
+        name_only = client.patch(
+            f"/api/central/admin/models/{channel['id']}",
+            headers=_admin_headers(admin),
+            json={"name": "DS省钱版"},
+        )
+        assert name_only.json()["data"]["description"] == "新的特点说明"
+        cleared = client.patch(
+            f"/api/central/admin/models/{channel['id']}",
+            headers=_admin_headers(admin),
+            json={"description": ""},
+        )
+        assert cleared.json()["data"]["description"] == ""
+
+
 def test_legacy_central_db_gains_disable_thinking_column(tmp_path: Path) -> None:
     import sqlite3
 
@@ -641,7 +677,9 @@ def test_legacy_central_db_gains_disable_thinking_column(tmp_path: Path) -> None
             row["name"] for row in conn.execute("PRAGMA table_info(model_channels)")
         }
         row = conn.execute(
-            "SELECT disable_thinking FROM model_channels WHERE id = 'mc-1'"
+            "SELECT disable_thinking, description FROM model_channels WHERE id = 'mc-1'"
         ).fetchone()
     assert "disable_thinking" in columns
+    assert "description" in columns
     assert row["disable_thinking"] == 0
+    assert row["description"] == ""

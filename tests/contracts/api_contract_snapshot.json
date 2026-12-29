@@ -5271,6 +5271,10 @@
           "annotation": "str",
           "required": true
         },
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
         "disableThinking": {
           "annotation": "bool",
           "required": false
@@ -5337,6 +5341,10 @@
           "annotation": "str | None",
           "required": false
         },
+        "description": {
+          "annotation": "str | None",
+          "required": false
+        },
         "disableThinking": {
           "annotation": "bool | None",
           "required": false
@@ -5373,6 +5381,10 @@
         "baseUrl": {
           "annotation": "str",
           "required": true
+        },
+        "description": {
+          "annotation": "str",
+          "required": false
         },
         "disableThinking": {
           "annotation": "bool",

@@ -183,18 +183,19 @@ class CentralModelService:
         if not api_key:
             raise BusinessRuleError("API Key 不能为空")
         config = ModelConfig.normalize(payload.provider, payload.base_url, payload.model)
+        description = payload.description.strip()
         channel_id = f"mc-{secrets.token_hex(8)}"
         now = _utc_now()
         with self._db.write() as conn:
             conn.execute(
                 """INSERT INTO model_channels
                    (id, name, provider, base_url, model, api_key, active, price_in, price_out,
-                    disable_thinking, updated_by, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    disable_thinking, description, updated_by, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     channel_id, name, config.provider, config.base_url, config.model,
                     api_key, 1 if payload.active else 0, payload.price_in, payload.price_out,
-                    1 if payload.disable_thinking else 0, actor_id, _iso(now),
+                    1 if payload.disable_thinking else 0, description, actor_id, _iso(now),
                 ),
             )
             self._audit(
@@ -219,6 +220,7 @@ class CentralModelService:
             price_in = row["price_in"]
             price_out = row["price_out"]
             disable_thinking = bool(row["disable_thinking"])
+            description = row["description"] or ""
             key_updated = False
             if payload.name is not None:
                 name = payload.name.strip()
@@ -242,16 +244,18 @@ class CentralModelService:
                 price_out = payload.price_out
             if payload.disable_thinking is not None:
                 disable_thinking = payload.disable_thinking
+            if payload.description is not None:
+                description = payload.description.strip()
             conn.execute(
                 """UPDATE model_channels
                    SET name = ?, provider = ?, base_url = ?, model = ?, api_key = ?,
                        active = ?, price_in = ?, price_out = ?, disable_thinking = ?,
-                       updated_by = ?, updated_at = ?
+                       description = ?, updated_by = ?, updated_at = ?
                    WHERE id = ?""",
                 (
                     name, config.provider, config.base_url, config.model, api_key,
                     1 if active else 0, price_in, price_out,
-                    1 if disable_thinking else 0, actor_id, _iso(_utc_now()),
+                    1 if disable_thinking else 0, description, actor_id, _iso(_utc_now()),
                     channel_id,
                 ),
             )
@@ -1262,6 +1266,7 @@ class CentralModelService:
             price_in=float(row["price_in"]) if row["price_in"] is not None else None,
             price_out=float(row["price_out"]) if row["price_out"] is not None else None,
             disable_thinking=bool(row["disable_thinking"]),
+            description=row["description"] or "",
             updated_by=row["updated_by"] or "",
             updated_at=_parse(row["updated_at"]),
         )

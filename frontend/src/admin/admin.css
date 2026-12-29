@@ -236,6 +236,40 @@ input:focus, select:focus {
 .admin-table input, .admin-table select { padding: 5px 7px; }
 
 .admin-cell-strong { font-weight: 600; }
+.admin-model-name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.admin-model-tip { position: relative; display: inline-flex; }
+.admin-model-tip-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #d8cbb5;
+  border-radius: 50%;
+  background: #faf6ee;
+  color: #8a6d3b;
+  font-size: 12px;
+  line-height: 1;
+  cursor: help;
+}
+.admin-model-tip-pop {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -8px;
+  z-index: 30;
+  width: 260px;
+  max-width: 70vw;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #2f2a22;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  white-space: normal;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}
+.admin-model-tip:hover .admin-model-tip-pop,
+.admin-model-tip:focus-within .admin-model-tip-pop { display: block; }
 .admin-empty { text-align: center !important; color: var(--admin-muted); padding: 28px 12px !important; }
 
 .admin-edit-stack { display: flex; flex-direction: column; gap: 6px; }

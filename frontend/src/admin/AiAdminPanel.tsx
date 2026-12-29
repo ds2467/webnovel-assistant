@@ -74,6 +74,7 @@ export function AiAdminPanel({
   const [priceOut, setPriceOut] = useState("");
   const [active, setActive] = useState(true);
   const [disableThinking, setDisableThinking] = useState(false);
+  const [description, setDescription] = useState("");
   const [testingId, setTestingId] = useState("");
   const [testResults, setTestResults] = useState<Record<string, ModelChannelTestResult>>({});
 
@@ -159,6 +160,7 @@ export function AiAdminPanel({
     setPriceOut("");
     setActive(true);
     setDisableThinking(false);
+    setDescription("");
     setLocalError("");
     setFormOpen(true);
   }
@@ -174,6 +176,7 @@ export function AiAdminPanel({
     setPriceOut(channel.priceOut === null ? "" : String(channel.priceOut));
     setActive(channel.active);
     setDisableThinking(Boolean(channel.disableThinking));
+    setDescription(channel.description || "");
     setLocalError("");
     setFormOpen(true);
   }
@@ -209,6 +212,7 @@ export function AiAdminPanel({
       priceIn: priceInValue,
       priceOut: priceOutValue,
       disableThinking,
+      description: description.trim(),
     };
     const ok = await runAction(
       () => (editId
@@ -406,6 +410,11 @@ export function AiAdminPanel({
               <label htmlFor="channel-model">模型名</label>
               <input id="channel-model" value={model} onChange={(e) => setModel(e.target.value)} required maxLength={120} />
             </div>
+            <div className="admin-form-span">
+              <label htmlFor="channel-description">特点说明（悬停或点击模型旁问号时显示）</label>
+              <input id="channel-description" value={description} onChange={(e) => setDescription(e.target.value)}
+                maxLength={240} placeholder="例如：速度快、成本低，适合日常润色和短篇草稿" />
+            </div>
             <div>
               <label htmlFor="channel-base-url">接口地址</label>
               <input id="channel-base-url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required
@@ -471,7 +480,24 @@ export function AiAdminPanel({
                 const tested = testResults[channel.id];
                 return (
                   <tr key={channel.id}>
-                    <td className="admin-cell-strong">{channel.name}</td>
+                    <td className="admin-cell-strong">
+                      <div className="admin-model-name-row">
+                        <span>{channel.name}</span>
+                        {channel.description && (
+                          <span className="admin-model-tip">
+                            <button
+                              type="button"
+                              className="admin-model-tip-btn"
+                              aria-label={`查看「${channel.name}」的特点说明`}
+                              title={channel.description}
+                            >
+                              ?
+                            </button>
+                            <span role="tooltip" className="admin-model-tip-pop">{channel.description}</span>
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td>
                       <div>{channel.provider}</div>
                       <div className="admin-muted">{channel.model}</div>

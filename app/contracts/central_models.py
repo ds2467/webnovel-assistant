@@ -28,6 +28,7 @@ class ModelChannelView(ContractModel):
     price_in: float | None = None
     price_out: float | None = None
     disable_thinking: bool = False
+    description: str = ""
     updated_by: str = ""
     updated_at: datetime
 
@@ -42,6 +43,7 @@ class ModelChannelCreateRequest(ContractModel):
     price_in: float | None = Field(default=None, ge=0)
     price_out: float | None = Field(default=None, ge=0)
     disable_thinking: bool = False
+    description: str = Field(default="", max_length=240)
 
 
 class ModelChannelUpdateRequest(ContractModel):
@@ -55,6 +57,7 @@ class ModelChannelUpdateRequest(ContractModel):
     price_in: float | None = Field(default=None, ge=0)
     price_out: float | None = Field(default=None, ge=0)
     disable_thinking: bool | None = None
+    description: str | None = Field(default=None, max_length=240)
 
 
 class ModelChannelTestResult(ContractModel):
