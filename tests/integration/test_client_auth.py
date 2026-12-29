@@ -550,3 +550,177 @@ def test_client_standalone_fresh_install_only_registers_normal_user(tmp_path: Pa
         # 普通用户不能进入管理后台或获取后台票据
         ticket = client.post("/api/auth/admin-ticket", headers=BOOTSTRAP_HEADERS)
         assert ticket.status_code == 403
+
+
+AUTO_LOGIN_COOKIE = "shimo_auto_login"
+
+
+def _replace_auto_login_cookie(client: TestClient, value: str) -> None:
+    target = next(
+        (cookie for cookie in client.cookies.jar if cookie.name == AUTO_LOGIN_COOKIE),
+        None,
+    )
+    client.cookies.set(
+        AUTO_LOGIN_COOKIE,
+        value,
+        domain=target.domain if target else "127.0.0.1",
+        path=target.path if target else "/",
+    )
+
+
+def test_auto_login_cookie_reuses_same_account_and_switches_account(tmp_path: Path) -> None:
+    central, client = _build_clients(tmp_path)
+    with central, client:
+        setup = client.post(
+            "/api/auth/setup",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "author", "displayName": "石三", "password": "strong-pass-1"},
+        )
+        assert setup.status_code == 201, setup.text
+        assert AUTO_LOGIN_COOKIE in client.cookies
+        admin_session = central.post(
+            "/api/central/auth/login",
+            json={"username": "author", "password": "strong-pass-1"},
+        ).json()["data"]
+        _create_central_user(central, admin_session, "writer1")
+
+        login = client.post(
+            "/api/auth/login",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "writer1", "password": "initial-pass-1"},
+        )
+        assert login.status_code == 200, login.text
+        set_cookie = " ".join(login.headers.get_list("set-cookie"))
+        assert AUTO_LOGIN_COOKIE in set_cookie
+        assert "HttpOnly" in set_cookie
+        assert "initial-pass-1" not in set_cookie
+
+        # 模拟重启：本机会话清空，WebView 仍保留自动登录 cookie。
+        client.app.state.client_session_service.clear_local_sessions()
+        status = client.get("/api/auth/status").json()["data"]
+        assert status["authenticated"] is False
+        assert status["autoLoginAvailable"] is True
+
+        resumed = client.post("/api/auth/auto-login", headers=BOOTSTRAP_HEADERS)
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()["data"]["username"] == "writer1"
+        assert client.get("/api/v1/projects", headers=BOOTSTRAP_HEADERS).status_code == 200
+        status = client.get("/api/auth/status").json()["data"]
+        assert status["authenticated"] is True
+        assert status["user"]["username"] == "writer1"
+
+        # 手动切换账号后 cookie 覆盖为新账号，只保留最近一次成功登录的账号。
+        switch = client.post(
+            "/api/auth/login",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "author", "password": "strong-pass-1"},
+        )
+        assert switch.status_code == 200, switch.text
+        client.app.state.client_session_service.clear_local_sessions()
+        resumed = client.post("/api/auth/auto-login", headers=BOOTSTRAP_HEADERS)
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()["data"]["username"] == "author"
+
+
+def test_auto_login_cookie_cleared_on_logout_password_change_and_failure(
+    tmp_path: Path,
+) -> None:
+    central, client = _build_clients(tmp_path)
+    with central, client:
+        setup = client.post(
+            "/api/auth/setup",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "author", "displayName": "石三", "password": "strong-pass-1"},
+        )
+        assert setup.status_code == 201, setup.text
+        admin_session = central.post(
+            "/api/central/auth/login",
+            json={"username": "author", "password": "strong-pass-1"},
+        ).json()["data"]
+        _create_central_user(central, admin_session, "writer1")
+
+        login = client.post(
+            "/api/auth/login",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "writer1", "password": "initial-pass-1"},
+        )
+        assert login.status_code == 200, login.text
+        old_cookie = client.cookies.get(AUTO_LOGIN_COOKIE)
+        assert old_cookie
+
+        # 修改密码同步更新 cookie；旧 cookie（旧密码）失效时被清除。
+        changed = client.post(
+            "/api/auth/password",
+            headers=BOOTSTRAP_HEADERS,
+            json={"oldPassword": "initial-pass-1", "newPassword": "new-pass-123"},
+        )
+        assert changed.status_code == 200, changed.text
+        new_cookie = client.cookies.get(AUTO_LOGIN_COOKIE)
+        assert new_cookie and new_cookie != old_cookie
+
+        client.app.state.client_session_service.clear_local_sessions()
+        _replace_auto_login_cookie(client, old_cookie)
+        failed = client.post("/api/auth/auto-login", headers=BOOTSTRAP_HEADERS)
+        assert failed.status_code == 401
+        assert failed.json()["code"] == "AUTO_LOGIN_UNAVAILABLE"
+        assert AUTO_LOGIN_COOKIE not in client.cookies
+        assert client.get("/api/auth/status").json()["data"]["autoLoginAvailable"] is False
+
+        # 更新后的新 cookie 可正常自动登录。
+        _replace_auto_login_cookie(client, new_cookie)
+        resumed = client.post("/api/auth/auto-login", headers=BOOTSTRAP_HEADERS)
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()["data"]["username"] == "writer1"
+
+        # 损坏的 cookie 视为失效并清除。
+        _replace_auto_login_cookie(client, "broken-cookie")
+        broken = client.post("/api/auth/auto-login", headers=BOOTSTRAP_HEADERS)
+        assert broken.status_code == 401
+        assert broken.json()["code"] == "AUTO_LOGIN_UNAVAILABLE"
+        assert AUTO_LOGIN_COOKIE not in client.cookies
+
+        # 退出登录删除 cookie，之后不再自动登录。
+        login_again = client.post(
+            "/api/auth/login",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "writer1", "password": "new-pass-123"},
+        )
+        assert login_again.status_code == 200, login_again.text
+        assert AUTO_LOGIN_COOKIE in client.cookies
+        logout = client.post("/api/auth/logout", headers=BOOTSTRAP_HEADERS)
+        assert logout.status_code == 200, logout.text
+        assert AUTO_LOGIN_COOKIE not in client.cookies
+        status = client.get("/api/auth/status").json()["data"]
+        assert status["autoLoginAvailable"] is False
+        denied = client.post("/api/auth/auto-login", headers=BOOTSTRAP_HEADERS)
+        assert denied.status_code == 401
+        assert denied.json()["code"] == "AUTO_LOGIN_UNAVAILABLE"
+
+
+def test_auto_login_cookie_lifetime_and_attributes_follow_env(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """自动登录 cookie 的有效期与权限属性来自配置，而非写死。"""
+
+    monkeypatch.setenv("SHIMO_AUTO_LOGIN_DAYS", "7")
+    monkeypatch.setenv("SHIMO_AUTO_LOGIN_SAMESITE", "lax")
+    monkeypatch.setenv("SHIMO_AUTO_LOGIN_SECURE", "always")
+
+    central, client = _build_clients(tmp_path)
+    with central, client:
+        setup = client.post(
+            "/api/auth/setup",
+            headers=BOOTSTRAP_HEADERS,
+            json={"username": "author", "displayName": "石三", "password": "strong-pass-1"},
+        )
+        assert setup.status_code == 201, setup.text
+        line = next(
+            value for value in setup.headers.get_list("set-cookie")
+            if value.startswith(f"{AUTO_LOGIN_COOKIE}=")
+        )
+        lowered = line.lower()
+        assert "max-age=604800" in lowered
+        assert "httponly" in lowered
+        assert "samesite=lax" in lowered
+        assert "secure" in lowered
+        assert "path=/" in lowered

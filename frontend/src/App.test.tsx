@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { autoLoginAccount, getAuthStatus } from "./api/auth";
 import { WorkbenchApi } from "./api/client";
 import App from "./App";
 import type { ProjectSummary, SessionInfo } from "./types";
@@ -29,6 +30,12 @@ vi.mock("./api/auth", () => ({
     upgradeMessage: "",
   } satisfies LocalAuthStatus),
   logoutAccount: vi.fn(),
+  autoLoginAccount: vi.fn(),
+  loginAccount: vi.fn(),
+  registerAccount: vi.fn(),
+  setupAdmin: vi.fn(),
+  changeAccountPassword: vi.fn(),
+  getAdminTicket: vi.fn(),
 }));
 
 vi.mock("./components/UpdateGate", () => ({ UpdateGate: () => null }));
@@ -159,5 +166,93 @@ describe("App", () => {
 
     await waitFor(() => expect(harness.importResult.current?.ok).toBe(false));
     expect(harness.api.current?.session?.projectId).toBe("p-1");
+  });
+
+  it("test_启动存在自动登录cookie_自动进入工作台", async () => {
+    vi.mocked(getAuthStatus).mockResolvedValueOnce({
+      appMode: "client",
+      authenticated: false,
+      user: null,
+      initialized: true,
+      registrationMode: "invite",
+      setupAllowed: false,
+      centralUrl: "http://127.0.0.1:8000",
+      centralAvailable: true,
+      clientVersion: "2.0.0",
+      minClientVersion: "2.0.0",
+      clientSupported: true,
+      upgradeMessage: "",
+      autoLoginAvailable: true,
+    });
+    vi.mocked(autoLoginAccount).mockResolvedValueOnce({
+      id: "u-1", username: "author", displayName: "石三", role: "user",
+      status: "active", mustChangePassword: false, signupSource: "open",
+      createdAt: "2026-12-24T00:00:00+00:00", lastLoginAt: null,
+    });
+    render(<App />);
+
+    expect(await screen.findByRole("button", { name: "open-work" })).toBeInTheDocument();
+    expect(autoLoginAccount).toHaveBeenCalledWith({
+      startupToken: "startup", csrfToken: "csrf",
+    });
+    expect(screen.queryByRole("heading", { name: "登录拾墨" })).not.toBeInTheDocument();
+  });
+
+  it("test_自动登录失败_停在账号密码登录页且不重试", async () => {
+    vi.mocked(getAuthStatus).mockResolvedValueOnce({
+      appMode: "client",
+      authenticated: false,
+      user: null,
+      initialized: true,
+      registrationMode: "invite",
+      setupAllowed: false,
+      centralUrl: "http://127.0.0.1:8000",
+      centralAvailable: true,
+      clientVersion: "2.0.0",
+      minClientVersion: "2.0.0",
+      clientSupported: true,
+      upgradeMessage: "",
+      autoLoginAvailable: true,
+    });
+    vi.mocked(autoLoginAccount).mockRejectedValueOnce(new Error("自动登录失败"));
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "登录拾墨" })).toBeInTheDocument();
+    expect(screen.getByLabelText("用户名")).toBeInTheDocument();
+    expect(screen.getByLabelText("密码")).toBeInTheDocument();
+    expect(autoLoginAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("test_会话失效进入登录页_使用cookie自动登录一次", async () => {
+    const clientUser = {
+      id: "u-1", username: "author", displayName: "石三", role: "user" as const,
+      status: "active" as const, mustChangePassword: false, signupSource: "open" as const,
+      createdAt: "2026-12-24T00:00:00+00:00", lastLoginAt: null,
+    };
+    vi.mocked(getAuthStatus).mockResolvedValueOnce({
+      appMode: "client",
+      authenticated: true,
+      user: clientUser,
+      initialized: true,
+      registrationMode: "invite",
+      setupAllowed: false,
+      centralUrl: "http://127.0.0.1:8000",
+      centralAvailable: true,
+      clientVersion: "2.0.0",
+      minClientVersion: "2.0.0",
+      clientSupported: true,
+      upgradeMessage: "",
+      autoLoginAvailable: true,
+    });
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "open-work" })).toBeInTheDocument();
+
+    vi.mocked(autoLoginAccount).mockResolvedValueOnce(clientUser);
+    await act(async () => {
+      window.dispatchEvent(new Event("shimo-unauthorized"));
+    });
+
+    await waitFor(() => expect(autoLoginAccount).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("button", { name: "open-work" })).toBeInTheDocument();
   });
 });

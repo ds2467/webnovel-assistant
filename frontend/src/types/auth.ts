@@ -41,4 +41,5 @@ export interface LocalAuthStatus {
   minClientVersion: string;
   clientSupported: boolean;
   upgradeMessage: string;
+  autoLoginAvailable?: boolean;
 }

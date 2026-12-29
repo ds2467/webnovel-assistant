@@ -14,6 +14,7 @@ from pathlib import Path
 from app.central_client import CentralClient
 from app.models import WorkbenchError
 from app.storage.atomic import atomic_write_text
+from app.use_cases.auto_login import AutoLoginCookie
 from app.user_context import get_current_user_id
 from app.versioning import APP_VERSION, is_client_supported, upgrade_message
 
@@ -69,6 +70,7 @@ class ClientSessionService:
         self._central_url = (central_url or "").strip().rstrip("/")
         self._client = client or CentralClient(self._central_url)
         self._path = self._base_dir / CLIENT_SESSION_FILE_NAME
+        self._auto_login = AutoLoginCookie(self._base_dir)
         self._lock = threading.RLock()
         self._check_lock = threading.Lock()
         self._cooldown_until = 0.0
@@ -81,6 +83,12 @@ class ClientSessionService:
     @property
     def sessions_path(self) -> Path:
         return self._path
+
+    def encode_auto_login(self, username: str, password: str) -> str:
+        return self._auto_login.encode(username, password)
+
+    def decode_auto_login(self, value: str | None) -> tuple[str, str] | None:
+        return self._auto_login.decode(value)
 
     # --- central config / auth proxying ----------------------------------
 

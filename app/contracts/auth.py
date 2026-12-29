@@ -227,6 +227,7 @@ class LocalAuthStatus(ContractModel):
     min_client_version: str = ""
     client_supported: bool = True
     upgrade_message: str = ""
+    auto_login_available: bool = False
 
 
 __all__ = [

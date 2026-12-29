@@ -4824,6 +4824,10 @@
           "annotation": "bool",
           "required": true
         },
+        "autoLoginAvailable": {
+          "annotation": "bool",
+          "required": false
+        },
         "centralAvailable": {
           "annotation": "bool",
           "required": false

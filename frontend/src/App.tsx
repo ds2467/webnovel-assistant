@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, WorkbenchApi } from "./api/client";
-import { getAuthStatus, logoutAccount } from "./api/auth";
+import { autoLoginAccount, getAuthStatus, logoutAccount } from "./api/auth";
 import { AccountMenu, ForcedPasswordScreen } from "./components/AccountMenu";
 import { AnalysisModule } from "./components/AnalysisModule";
 import { AuthScreen } from "./components/AuthScreen";
@@ -22,6 +22,9 @@ import type {
 } from "./types";
 import type { CentralUserView, LocalAuthStatus } from "./types/auth";
 import { messageOf } from "./lib/errors";
+
+// 自动登录成功后短暂冷却：避免刚自动登录就被 401 时进入反复登录循环。
+const AUTO_LOGIN_GUARD_MS = 30_000;
 
 /**
  * Studio shell: global module rail (作品 / 创意 / 技能 / 知识卡) + one stage.
@@ -48,6 +51,14 @@ export default function App() {
   // The mounted workbench registers its flush/save hook here so a project
   // switch can finish pending edits before the old page token is replaced.
   const leaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
+  const mountedRef = useRef(true);
+  const autoLoginRef = useRef({ busy: false, guardUntil: 0 });
+  const [autoLoginPending, setAutoLoginPending] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const loadWorkspaceData = async (client: WorkbenchApi) => {
     // 多账号共用同一台电脑时，先清掉上一个账号的浏览器缓存再灌入当前账号偏好。
@@ -76,15 +87,35 @@ export default function App() {
         const credentials = await bridge.getBootstrap();
         if (!active) return;
         const client = new WorkbenchApi(credentials);
-        const status = await getAuthStatus(credentials);
+        let status = await getAuthStatus(credentials);
         if (!active) return;
+        let activeUser = status.appMode === "client" && status.authenticated && status.user
+          ? status.user
+          : null;
+        if (
+          status.appMode === "client"
+          && !activeUser
+          && status.autoLoginAvailable
+          && status.centralAvailable
+          && status.clientSupported !== false
+        ) {
+          try {
+            activeUser = await autoLoginAccount(credentials);
+            if (!active) return;
+            autoLoginRef.current.guardUntil = Date.now() + AUTO_LOGIN_GUARD_MS;
+          } catch {
+            if (!active) return;
+            status = { ...status, autoLoginAvailable: false };
+          }
+        }
         setShell(bridge);
         setApi(client);
         setBootstrap(credentials);
         setAuthStatus(status);
         if (status.appMode === "client") {
-          if (!status.authenticated || !status.user) return;
-          setUser(status.user);
+          if (!activeUser) return;
+          setUser(activeUser);
+          if (activeUser.mustChangePassword) return;
         }
         await loadWorkspaceData(client);
       } catch {
@@ -98,6 +129,8 @@ export default function App() {
   useEffect(() => {
     const onUnauthorized = () => {
       if (!authStatus || authStatus.appMode !== "client") return;
+      autoLoginRef.current.busy = false;
+      setAutoLoginPending(false);
       setUser(null);
       setAuthStatus((current) => current ? {
         ...current, authenticated: false, user: null,
@@ -129,7 +162,40 @@ export default function App() {
     }
   };
 
+  // 进入登录页（启动后或会话失效）时读取自动登录 cookie 尝试一次。
+  useEffect(() => {
+    if (!bootstrap || !api || !authStatus || user) return;
+    if (authStatus.appMode !== "client") return;
+    if (!authStatus.autoLoginAvailable || !authStatus.centralAvailable) return;
+    if (authStatus.clientSupported === false) return;
+    const state = autoLoginRef.current;
+    if (state.busy || Date.now() < state.guardUntil) return;
+    state.busy = true;
+    setAutoLoginPending(true);
+    void (async () => {
+      try {
+        const restored = await autoLoginAccount(bootstrap);
+        if (!mountedRef.current) return;
+        autoLoginRef.current.guardUntil = Date.now() + AUTO_LOGIN_GUARD_MS;
+        setUser(restored);
+        setAuthStatus((current) => current ? {
+          ...current, authenticated: true, user: restored,
+        } : current);
+        if (!restored.mustChangePassword) await loadWorkspaceData(api);
+      } catch {
+        if (!mountedRef.current) return;
+        setAuthStatus((current) => current ? {
+          ...current, authenticated: false, user: null, autoLoginAvailable: false,
+        } : current);
+      } finally {
+        autoLoginRef.current.busy = false;
+        if (mountedRef.current) setAutoLoginPending(false);
+      }
+    })();
+  }, [bootstrap, api, authStatus, user]);
+
   const handleAuthenticated = async (nextUser: CentralUserView) => {
+    autoLoginRef.current.guardUntil = 0;
     setUser(nextUser);
     setAuthStatus((current) => current ? {
       ...current, authenticated: true, user: nextUser,
@@ -147,6 +213,8 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    autoLoginRef.current.guardUntil = Date.now() + AUTO_LOGIN_GUARD_MS;
+    setAutoLoginPending(false);
     if (bootstrap) {
       try {
         await logoutAccount(bootstrap);
@@ -156,7 +224,7 @@ export default function App() {
     }
     setUser(null);
     setAuthStatus((current) => current ? {
-      ...current, authenticated: false, user: null,
+      ...current, authenticated: false, user: null, autoLoginAvailable: false,
     } : current);
     setProject(null);
     setSession(null);
@@ -378,6 +446,20 @@ export default function App() {
   ) : null;
   if (authStatus?.appMode === "client") {
     if (!user) {
+      if (autoLoginPending) {
+        return (
+          <>
+            <main className="auth-screen">
+              <section className="auth-card" aria-labelledby="auth-title">
+                <p className="eyebrow">拾墨 · 创作工作台</p>
+                <h1 id="auth-title">正在自动登录</h1>
+                <p className="auth-hint">正在使用本机记住的账号进入工作台…</p>
+              </section>
+            </main>
+            {updateGate}
+          </>
+        );
+      }
       return (
         <>
           <AuthScreen

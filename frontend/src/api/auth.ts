@@ -38,6 +38,15 @@ export function getAuthStatus(
   return authRequest<LocalAuthStatus>(bootstrap, "/api/auth/status", {}, fetcher);
 }
 
+export function autoLoginAccount(
+  bootstrap: ShellBootstrap,
+  fetcher: Fetcher = globalThis.fetch.bind(globalThis),
+): Promise<CentralUserView> {
+  return authRequest<CentralUserView>(bootstrap, "/api/auth/auto-login", {
+    method: "POST",
+  }, fetcher);
+}
+
 export function setupAdmin(
   bootstrap: ShellBootstrap,
   payload: { username: string; displayName: string; password: string },

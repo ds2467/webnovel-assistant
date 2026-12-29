@@ -21,6 +21,7 @@ from app.contracts.auth import (
     LocalAuthStatus,
 )
 from app.models import BusinessRuleError, WorkbenchError
+from app.use_cases.auto_login import AUTO_LOGIN_COOKIE, auto_login_cookie_attributes
 from app.use_cases.client_auth import LOCAL_SESSION_COOKIE
 from app.use_cases.client_migration import ensure_legacy_migration
 from app.versioning import APP_VERSION
@@ -49,6 +50,37 @@ def _set_session_cookie(response: JSONResponse, request: Request, token: str) ->
         secure=request.url.scheme == "https",
         path="/",
     )
+
+
+def _set_auto_login_cookie(
+    response: JSONResponse, request: Request, service, username: str, password: str
+) -> None:
+    """Remember the last successful account in one encrypted HttpOnly cookie."""
+
+    try:
+        value = service.encode_auto_login(username, password)
+    except Exception:  # noqa: BLE001 - cookie persistence is best effort
+        response.delete_cookie(AUTO_LOGIN_COOKIE, path="/")
+        return
+    response.set_cookie(
+        key=AUTO_LOGIN_COOKIE,
+        value=value,
+        **auto_login_cookie_attributes(request.url.scheme),
+    )
+
+
+def _auto_login_failed(clear_cookie: bool = True) -> JSONResponse:
+    response = JSONResponse(
+        status_code=401,
+        content={
+            "code": "AUTO_LOGIN_UNAVAILABLE",
+            "message": "自动登录失败，请输入账号密码登录",
+            "data": None,
+        },
+    )
+    if clear_cookie:
+        response.delete_cookie(AUTO_LOGIN_COOKIE, path="/")
+    return response
 
 
 def _migrate_if_needed(request: Request, user: dict) -> None:
@@ -127,6 +159,9 @@ def register_local_auth_routes(app: FastAPI) -> None:
             min_client_version=min_version,
             client_supported=supported,
             upgrade_message=message,
+            auto_login_available=bool(
+                request.cookies.get(AUTO_LOGIN_COOKIE, "")
+            ),
         ))
 
     @app.get("/api/auth/me")
@@ -148,6 +183,9 @@ def register_local_auth_routes(app: FastAPI) -> None:
         _report_stats(request, record)
         response = success(record["user"], 201)
         _set_session_cookie(response, request, token)
+        _set_auto_login_cookie(
+            response, request, service, payload.username, payload.password
+        )
         return response
 
     @app.post("/api/auth/login")
@@ -159,6 +197,9 @@ def register_local_auth_routes(app: FastAPI) -> None:
         _report_stats(request, record)
         response = success(record["user"])
         _set_session_cookie(response, request, token)
+        _set_auto_login_cookie(
+            response, request, service, payload.username, payload.password
+        )
         return response
 
     @app.post("/api/auth/register", status_code=201)
@@ -174,6 +215,38 @@ def register_local_auth_routes(app: FastAPI) -> None:
         _report_stats(request, record)
         response = success(record["user"], 201)
         _set_session_cookie(response, request, token)
+        _set_auto_login_cookie(
+            response, request, service, payload.username, payload.password
+        )
+        return response
+
+    @app.post("/api/auth/auto-login")
+    def auth_auto_login(request: Request):
+        """Sign in with the remembered account cookie when the same account returns."""
+
+        require_bootstrap_write(request)
+        service = _service(request)
+        credentials = service.decode_auto_login(
+            request.cookies.get(AUTO_LOGIN_COOKIE, "")
+        )
+        if credentials is None:
+            return _auto_login_failed()
+        try:
+            token, record = service.login(credentials[0], credentials[1])
+        except WorkbenchError as exc:
+            # 凭据失效（密码变更、账号停用等）清除 cookie；中心离线或版本不兼容
+            # 等临时失败保留 cookie，下次进入仍可尝试。
+            return _auto_login_failed(clear_cookie=exc.status_code in (401, 403))
+        user = record.get("user") if isinstance(record, dict) else None
+        if not isinstance(user, dict):
+            return _auto_login_failed(clear_cookie=False)
+        _migrate_if_needed(request, user)
+        _report_stats(request, record)
+        response = success(user)
+        _set_session_cookie(response, request, token)
+        _set_auto_login_cookie(
+            response, request, service, credentials[0], credentials[1]
+        )
         return response
 
     @app.post("/api/auth/logout")
@@ -187,6 +260,7 @@ def register_local_auth_routes(app: FastAPI) -> None:
         service.logout(token)
         response = success({"loggedOut": True})
         response.delete_cookie(LOCAL_SESSION_COOKIE, path="/")
+        response.delete_cookie(AUTO_LOGIN_COOKIE, path="/")
         return response
 
     @app.post("/api/auth/admin-ticket")
@@ -203,7 +277,15 @@ def register_local_auth_routes(app: FastAPI) -> None:
         user = service.change_password(
             _cookie_token(request), payload.old_password, payload.new_password
         )
-        return success(user)
+        response = success(user)
+        username = str(user.get("username") or "")
+        if username:
+            _set_auto_login_cookie(
+                response, request, service, username, payload.new_password
+            )
+        else:
+            response.delete_cookie(AUTO_LOGIN_COOKIE, path="/")
+        return response
 
 
 __all__ = ["register_local_auth_routes"]

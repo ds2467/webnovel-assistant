@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  autoLoginAccount,
   changeAccountPassword,
   getAuthStatus,
   loginAccount,
@@ -47,6 +48,16 @@ describe("auth api", () => {
     expect(new Headers(fetcher.mock.calls[4][1].headers).get("X-CSRF-Token")).toBe("csrf-secret");
     expect(new Headers(fetcher.mock.calls[0][1].headers).get("Content-Type")).toBeNull();
     expect(new Headers(fetcher.mock.calls[1][1].headers).get("Content-Type")).toBe("application/json");
+  });
+
+  it("test_自动登录_携带启动凭证并提交POST与CSRF", async () => {
+    const fetcher = vi.fn().mockResolvedValue(envelope({ id: "u-1" }));
+    await autoLoginAccount(bootstrap, fetcher as unknown as typeof fetch);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0];
+    expect(String(url)).toBe("/api/auth/auto-login");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("X-CSRF-Token")).toBe("csrf-secret");
   });
 
   it("test_认证失败_抛出带服务端消息的错误", async () => {
