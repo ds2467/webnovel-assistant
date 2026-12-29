@@ -303,13 +303,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .modal-panel.is-minimized .window-titlebar { @apply static m-0 rounded-none border-b-0 p-0; }
   .modal-panel.is-minimized > :not(.window-titlebar) { @apply hidden; }
   /* 知识卡编辑窗：默认就给足宽高，内容区随窗口伸展，打开即可直接阅读和编辑 */
-  .modal-panel.knowledge-editor-panel:not(.is-maximized) { width: min(960px, calc(100vw - 3rem)); max-width: none; height: min(760px, calc(100vh - 3rem)); overflow: hidden; }
+  .modal-panel.knowledge-editor-panel:not(.is-maximized):not(.is-minimized) { width: min(960px, calc(100vw - 3rem)); max-width: none; height: min(760px, calc(100vh - 3rem)); overflow: hidden; }
   .modal-panel.is-maximized.knowledge-editor-panel { overflow: hidden; }
   .knowledge-editor-form { @apply flex min-h-0 flex-1 flex-col gap-4 pt-4; }
   .knowledge-editor-content { @apply flex min-h-0 flex-1 flex-col; }
   .knowledge-editor-panel .text-field { @apply h-10 bg-white/70 px-3 text-sm; }
   .knowledge-editor-panel .knowledge-editor-textarea { @apply mt-2 min-h-0 flex-1 resize-none px-3.5 py-3 text-sm leading-7; }
-  .knowledge-editor-actions { @apply mt-0 shrink-0 border-t border-line/60 pt-3; }
+  .modal-actions.knowledge-editor-actions { @apply mt-0 shrink-0 border-t border-line/60 pt-3; }
   /* 常规窗口标题栏：左侧标题，右侧最小化 / 最大化 / 关闭三按钮；吸顶并铺满面板宽度 */
   .window-titlebar { @apply sticky top-0 z-10 -mx-5 -mt-5 flex shrink-0 items-center justify-between gap-4 rounded-t-lg border-b border-line/70 bg-paper px-5 pb-3 pt-5; }
   .window-title { @apply truncate font-manuscript text-lg text-ink; }

@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { autoLoginAccount, getAuthStatus } from "./api/auth";
+import { autoLoginAccount, getAuthStatus, loginAccount, logoutAccount } from "./api/auth";
 import { WorkbenchApi } from "./api/client";
 import App from "./App";
 import type { ProjectSummary, SessionInfo } from "./types";
@@ -254,5 +254,104 @@ describe("App", () => {
 
     await waitFor(() => expect(autoLoginAccount).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole("button", { name: "open-work" })).toBeInTheDocument();
+  });
+
+  it("test_自动登录失败后手动登录_恢复cookie自动登录能力", async () => {
+    const clientUser = {
+      id: "u-1", username: "author", displayName: "石三", role: "user" as const,
+      status: "active" as const, mustChangePassword: false, signupSource: "open" as const,
+      createdAt: "2026-12-24T00:00:00+00:00", lastLoginAt: null,
+    };
+    vi.mocked(getAuthStatus).mockResolvedValueOnce({
+      appMode: "client",
+      authenticated: false,
+      user: null,
+      initialized: true,
+      registrationMode: "invite",
+      setupAllowed: false,
+      centralUrl: "http://127.0.0.1:8000",
+      centralAvailable: true,
+      clientVersion: "2.0.0",
+      minClientVersion: "2.0.0",
+      clientSupported: true,
+      upgradeMessage: "",
+      autoLoginAvailable: true,
+    });
+    vi.mocked(autoLoginAccount).mockRejectedValueOnce(new Error("自动登录失败"));
+    vi.mocked(loginAccount).mockResolvedValueOnce(clientUser);
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "登录拾墨" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("用户名"), "author");
+    await user.type(screen.getByLabelText("密码"), "password123");
+    await user.click(screen.getByRole("button", { name: "登录" }));
+    expect(await screen.findByRole("button", { name: "open-work" })).toBeInTheDocument();
+    expect(autoLoginAccount).toHaveBeenCalledTimes(1);
+
+    // 手动登录成功后后端已重新写入自动登录 cookie，本会话后续会话失效应能自动恢复。
+    vi.mocked(autoLoginAccount).mockResolvedValueOnce(clientUser);
+    await act(async () => {
+      window.dispatchEvent(new Event("shimo-unauthorized"));
+    });
+    await waitFor(() => expect(autoLoginAccount).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("button", { name: "open-work" })).toBeInTheDocument();
+  });
+
+  it("test_退出登录请求失败_冷却期过后也不会自动登回", async () => {
+    const forcedUser = {
+      id: "u-1", username: "author", displayName: "石三", role: "user" as const,
+      status: "active" as const, mustChangePassword: true, signupSource: "open" as const,
+      createdAt: "2026-12-24T00:00:00+00:00", lastLoginAt: null,
+    };
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      vi.mocked(getAuthStatus).mockResolvedValueOnce({
+        appMode: "client",
+        authenticated: true,
+        user: forcedUser,
+        initialized: true,
+        registrationMode: "invite",
+        setupAllowed: false,
+        centralUrl: "http://127.0.0.1:8000",
+        centralAvailable: false,
+        clientVersion: "2.0.0",
+        minClientVersion: "2.0.0",
+        clientSupported: true,
+        upgradeMessage: "",
+        autoLoginAvailable: true,
+      });
+      vi.mocked(logoutAccount).mockRejectedValueOnce(new Error("本地服务不可用"));
+      const user = userEvent.setup();
+      render(<App />);
+
+      await user.click(await screen.findByRole("button", { name: "退出登录" }));
+      expect(await screen.findByRole("heading", { name: "无法连接中心服务" })).toBeInTheDocument();
+      expect(logoutAccount).toHaveBeenCalledTimes(1);
+
+      // 退出失败后 cookie 可能仍在；超过 30 秒冷却再刷新状态，也不应把刚退出的账号自动登回。
+      now.mockReturnValue(1_000_000 + 31_000);
+      vi.mocked(getAuthStatus).mockResolvedValueOnce({
+        appMode: "client",
+        authenticated: false,
+        user: null,
+        initialized: true,
+        registrationMode: "invite",
+        setupAllowed: false,
+        centralUrl: "http://127.0.0.1:8000",
+        centralAvailable: true,
+        clientVersion: "2.0.0",
+        minClientVersion: "2.0.0",
+        clientSupported: true,
+        upgradeMessage: "",
+        autoLoginAvailable: true,
+      });
+      await user.click(screen.getByRole("button", { name: "重新连接" }));
+      expect(await screen.findByRole("heading", { name: "登录拾墨" })).toBeInTheDocument();
+      await act(async () => { await Promise.resolve(); });
+      expect(autoLoginAccount).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
   });
 });

@@ -22,6 +22,7 @@ import type {
 } from "./types";
 import type { CentralUserView, LocalAuthStatus } from "./types/auth";
 import { messageOf } from "./lib/errors";
+import { signedInStatus } from "./lib/authStatus";
 
 // 自动登录成功后短暂冷却：避免刚自动登录就被 401 时进入反复登录循环。
 const AUTO_LOGIN_GUARD_MS = 30_000;
@@ -52,7 +53,7 @@ export default function App() {
   // switch can finish pending edits before the old page token is replaced.
   const leaveGuardRef = useRef<(() => Promise<boolean>) | null>(null);
   const mountedRef = useRef(true);
-  const autoLoginRef = useRef({ busy: false, guardUntil: 0 });
+  const autoLoginRef = useRef({ busy: false, guardUntil: 0, blocked: false });
   const [autoLoginPending, setAutoLoginPending] = useState(false);
 
   useEffect(() => {
@@ -102,6 +103,7 @@ export default function App() {
           try {
             activeUser = await autoLoginAccount(credentials);
             if (!active) return;
+            status = signedInStatus(status, activeUser) ?? status;
             autoLoginRef.current.guardUntil = Date.now() + AUTO_LOGIN_GUARD_MS;
           } catch {
             if (!active) return;
@@ -169,7 +171,7 @@ export default function App() {
     if (!authStatus.autoLoginAvailable || !authStatus.centralAvailable) return;
     if (authStatus.clientSupported === false) return;
     const state = autoLoginRef.current;
-    if (state.busy || Date.now() < state.guardUntil) return;
+    if (state.busy || state.blocked || Date.now() < state.guardUntil) return;
     state.busy = true;
     setAutoLoginPending(true);
     void (async () => {
@@ -178,9 +180,7 @@ export default function App() {
         if (!mountedRef.current) return;
         autoLoginRef.current.guardUntil = Date.now() + AUTO_LOGIN_GUARD_MS;
         setUser(restored);
-        setAuthStatus((current) => current ? {
-          ...current, authenticated: true, user: restored,
-        } : current);
+        setAuthStatus((current) => signedInStatus(current, restored));
         if (!restored.mustChangePassword) await loadWorkspaceData(api);
       } catch {
         if (!mountedRef.current) return;
@@ -196,24 +196,25 @@ export default function App() {
 
   const handleAuthenticated = async (nextUser: CentralUserView) => {
     autoLoginRef.current.guardUntil = 0;
+    autoLoginRef.current.blocked = false;
     setUser(nextUser);
-    setAuthStatus((current) => current ? {
-      ...current, authenticated: true, user: nextUser,
-    } : current);
+    setAuthStatus((current) => signedInStatus(current, nextUser));
     if (nextUser.mustChangePassword) return;
     if (api) await loadWorkspaceData(api);
   };
 
   const handlePasswordChanged = async (nextUser: CentralUserView) => {
+    autoLoginRef.current.blocked = false;
     setUser(nextUser);
-    setAuthStatus((current) => current ? {
-      ...current, authenticated: true, user: nextUser,
-    } : current);
+    setAuthStatus((current) => signedInStatus(current, nextUser));
     if (api) await loadWorkspaceData(api);
   };
 
   const handleLogout = async () => {
     autoLoginRef.current.guardUntil = Date.now() + AUTO_LOGIN_GUARD_MS;
+    // 退出后本会话内禁止自动登录兜底：即便退出请求失败、cookie 没删掉，
+    // 也不把刚退出的账号在后续状态刷新后自动登回去，直到用户再次手动登录。
+    autoLoginRef.current.blocked = true;
     setAutoLoginPending(false);
     if (bootstrap) {
       try {
