@@ -65,6 +65,7 @@ it("test_知识卡_搜索编辑与删除", async () => {
   const card = screen.getByRole("heading", { name: "冰山理论" }).closest("article") as HTMLElement;
   await userEvent.click(within(card).getByRole("button", { name: /编辑/ }));
   const dialog = screen.getByRole("dialog", { name: "编辑知识卡" });
+  expect(dialog.querySelector(".modal-panel")).toHaveClass("knowledge-editor-panel");
   expect(within(dialog).getByLabelText("标题")).toHaveValue("冰山理论");
   await userEvent.clear(within(dialog).getByLabelText("标题"));
   await userEvent.type(within(dialog).getByLabelText("标题"), "冰山理论（修订）");

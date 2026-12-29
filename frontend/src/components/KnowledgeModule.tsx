@@ -264,9 +264,9 @@ export function KnowledgeModule({ api, project, onContinue, accountMenu }: Knowl
       </div>
       {editorOpen && (
         <ModalWindow label={editingId ? "编辑知识卡" : "新建知识卡"} title={editingId ? "编辑知识卡" : "新建知识卡"}
-          onClose={() => setEditorOpen(false)}>
-          <form className="space-y-4 pt-4" onSubmit={save}>
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_140px]">
+          panelClassName="knowledge-editor-panel" onClose={() => setEditorOpen(false)}>
+          <form className="knowledge-editor-form" onSubmit={save}>
+            <div className="knowledge-editor-meta grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
               <label className="field-label">标题
                 <input className="text-field" value={draft.title} maxLength={120} placeholder="例如：三幕式结构"
                   onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
@@ -276,13 +276,13 @@ export function KnowledgeModule({ api, project, onContinue, accountMenu }: Knowl
                   onChange={(event) => setDraft({ ...draft, tag: event.target.value })} />
               </label>
             </div>
-            <label className="field-label">内容
-              <textarea className="library-textarea" rows={8} value={draft.content}
+            <label className="field-label knowledge-editor-content">内容
+              <textarea className="library-textarea knowledge-editor-textarea" rows={12} value={draft.content}
                 placeholder="记下这条写作技巧或读书笔记…"
                 onChange={(event) => setDraft({ ...draft, content: event.target.value })} />
             </label>
             {error && <p role="alert" className="form-error">{error}</p>}
-            <div className="modal-actions">
+            <div className="modal-actions knowledge-editor-actions">
               <button type="button" className="secondary-button" onClick={() => setEditorOpen(false)}>取消</button>
               <button type="submit" className="primary-button" disabled={saving}>{saving ? "保存中…" : "保存"}</button>
             </div>
