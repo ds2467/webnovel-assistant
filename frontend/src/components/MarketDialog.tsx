@@ -24,6 +24,42 @@ const KIND_LABELS: Record<string, string> = {
   template: "模板包", plugin: "插件", pack: "组合包",
 };
 
+const KIND_ICONS = {
+  template: "format", plugin: "spark", pack: "cards",
+} as const;
+
+/** 用包名哈希固定一张渐变色封面，让同一技能包每次都有稳定的“图片卡”外观。 */
+function coverTheme(packId: string): number {
+  let hash = 0;
+  for (let index = 0; index < packId.length; index += 1) {
+    hash = (hash * 31 + packId.charCodeAt(index)) % 997;
+  }
+  return hash % 6;
+}
+
+function summaryOf(description: string): string {
+  const compact = description.replace(/\s+/g, " ").trim();
+  if (!compact) return "暂无简介";
+  return compact.length > 52 ? `${compact.slice(0, 52)}…` : compact;
+}
+
+function PackCover({ pack }: { pack: MarketPackView }) {
+  const glyph = pack.name.trim().slice(0, 1) || "技";
+  const kindIcon = KIND_ICONS[pack.kind] ?? "cards";
+  return (
+    <div className={`market-cover theme-${coverTheme(pack.id)}`} aria-hidden="true">
+      <span className="market-cover-kind">
+        <Icon name={kindIcon} />{KIND_LABELS[pack.kind] ?? "组合包"}
+      </span>
+      <span className={`market-cover-status ${pack.installed ? "is-installed" : ""}`}>
+        {pack.installed ? "已安装" : "未安装"}
+      </span>
+      <span className="market-cover-glyph">{glyph}</span>
+      <span className="market-cover-mark"><Icon name="spark" /></span>
+    </div>
+  );
+}
+
 function downloadJson(filename: string, payload: unknown): void {
   const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -65,8 +101,13 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
   const [confirmUninstallId, setConfirmUninstallId] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const [generatorOpen, setGeneratorOpen] = useState(false);
+  const [expandedId, setExpandedId] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const togglePack = (packId: string) => {
+    setExpandedId((current) => (current === packId ? "" : packId));
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -195,7 +236,7 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
   return (
     <section className="market-panel-inline" aria-label="模板与插件">
       {heading && <h2 className="skills-plaza-title">{heading}</h2>}
-      <p className="skills-plaza-desc">模板与插件包只包含提示词模板和知识卡，不执行任何脚本。内置插件包默认对每个账号生效，已经写入本机提示词/知识卡库；卸载后同步移除，且不会自动装回，可在本页重新安装。</p>
+      <p className="skills-plaza-desc">点击技能图片卡展开详情，安装后模板与知识卡写入本机。</p>
       <div className="market-toolbar">
         <span className="s1-hint" role="status">
           已安装 {view?.installedCount ?? 0} 个包 · 已写入 {view?.promptCount ?? 0} 条提示词、{view?.cardCount ?? 0} 张知识卡
@@ -236,65 +277,127 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
         <p className="s1-hint">正在读取模板与插件市场…</p>
       ) : (
         <div className="market-grid">
-          {(view?.packs ?? []).map((pack) => (
-            <article key={pack.id} className={`market-card ${pack.installed ? "is-installed" : ""}`}>
-              <div className="market-card-head">
-                <div>
-                  <strong>{pack.name}</strong>
-                  <span className="market-version">v{pack.version}</span>
-                </div>
-                <div className="market-badges">
-                  <span className="market-badge">{KIND_LABELS[pack.kind] ?? "组合包"}</span>
-                  <span className="market-badge">{pack.builtin ? "内置" : "已导入"}</span>
-                </div>
-              </div>
-              <p className="market-author">{pack.author || "本地作者"}{pack.installed ? " · 已安装" : ""}</p>
-              <p className="market-desc">{pack.description || "无描述"}</p>
-              {pack.tags.length > 0 && (
-                <p className="market-tags">{pack.tags.map((tag) => <span key={tag}>#{tag}</span>)}</p>
-              )}
-              <div className="market-preview">
-                {pack.promptTitles.length > 0 && <p>提示词 {pack.promptCount} 条：{pack.promptTitles.join("、")}</p>}
-                {pack.cardTitles.length > 0 && <p>知识卡 {pack.cardCount} 张：{pack.cardTitles.join("、")}</p>}
-              </div>
-              <div className="market-actions">
-                {!pack.installed && (
-                  <button type="button" className="primary-button" disabled={busyId !== ""}
-                    onClick={() => void install(pack)}>
-                    <Icon name="spark" />{busyId === pack.id ? "处理中…" : "安装"}
-                  </button>
-                )}
-                {pack.installed && (confirmUninstallId === pack.id ? (
-                  <>
-                    <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
-                      onClick={() => void uninstall(pack)}>确认卸载</button>
-                    <button type="button" className="secondary-button"
-                      onClick={() => setConfirmUninstallId("")}>取消</button>
-                  </>
-                ) : (
-                  <button type="button" className="secondary-button" disabled={busyId !== ""}
-                    onClick={() => void uninstall(pack)}>
-                    <Icon name="trash" />卸载
-                  </button>
-                ))}
-                {!pack.builtin && !pack.installed && (confirmDeleteId === pack.id ? (
-                  <>
-                    <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
-                      onClick={() => void removeImported(pack)}>确认移除</button>
-                    <button type="button" className="secondary-button"
-                      onClick={() => setConfirmDeleteId("")}>取消</button>
-                  </>
-                ) : (
-                  <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
-                    onClick={() => void removeImported(pack)}>移除插件包</button>
-                ))}
-                <button type="button" className="secondary-button" disabled={busyId !== ""}
-                  onClick={() => void exportPack(pack)}>
-                  <Icon name="export" />{busyId === `export:${pack.id}` ? "导出中…" : "导出 JSON"}
+          {(view?.packs ?? []).map((pack) => {
+            const expanded = expandedId === pack.id;
+            const detailsId = `market-pack-details-${pack.id}`;
+            return (
+              <article
+                key={pack.id}
+                className={`market-card ${pack.installed ? "is-installed" : ""} ${expanded ? "is-expanded" : ""}`}
+                data-pack-id={pack.id}
+              >
+                <button
+                  type="button"
+                  className="market-cover-button"
+                  aria-expanded={expanded}
+                  aria-controls={detailsId}
+                  aria-label={`${pack.name}（${expanded ? "点击收起详情" : "点击展开详情"}）`}
+                  onClick={() => togglePack(pack.id)}
+                >
+                  <PackCover pack={pack} />
                 </button>
-              </div>
-            </article>
-          ))}
+                <div
+                  className="market-card-body"
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest("button")) return;
+                    togglePack(pack.id);
+                  }}
+                >
+                  <div className="market-card-head">
+                    <div className="market-card-title">
+                      <strong>{pack.name}</strong>
+                      <span className="market-version">v{pack.version}</span>
+                    </div>
+                    <div className="market-badges">
+                      <span className="market-badge">{pack.builtin ? "内置" : "已导入"}</span>
+                    </div>
+                  </div>
+                  <p className="market-author">{pack.author || "本地作者"}</p>
+                  <p className="market-summary">{summaryOf(pack.description)}</p>
+                  <div className="market-card-foot">
+                    <span className="market-count">模板 {pack.promptCount} · 知识卡 {pack.cardCount}</span>
+                    <button
+                      type="button"
+                      className={`market-toggle ${expanded ? "is-open" : ""}`}
+                      aria-expanded={expanded}
+                      aria-controls={detailsId}
+                      onClick={() => togglePack(pack.id)}
+                    >
+                      {expanded ? "收起" : "展开详情"}<Icon name="chevron" />
+                    </button>
+                  </div>
+                </div>
+                {expanded && (
+                  <div className="market-details" id={detailsId}>
+                    <div className="market-detail-block">
+                      <h4>详细介绍</h4>
+                      <p className="market-desc">{pack.description || "无描述"}</p>
+                    </div>
+                    {pack.tags.length > 0 && (
+                      <p className="market-tags">{pack.tags.map((tag) => <span key={tag}>#{tag}</span>)}</p>
+                    )}
+                    {(pack.promptTitles.length > 0 || pack.cardTitles.length > 0) && (
+                      <div className="market-detail-block market-includes">
+                        <h4>包含内容</h4>
+                        {pack.promptTitles.length > 0 && (
+                          <div className="market-include-group">
+                            <span className="market-include-label">提示词模板 {pack.promptCount} 条</span>
+                            <div className="market-include-chips">
+                              {pack.promptTitles.map((title) => <span key={title}>{title}</span>)}
+                            </div>
+                          </div>
+                        )}
+                        {pack.cardTitles.length > 0 && (
+                          <div className="market-include-group">
+                            <span className="market-include-label">知识卡 {pack.cardCount} 张</span>
+                            <div className="market-include-chips">
+                              {pack.cardTitles.map((title) => <span key={title}>{title}</span>)}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div className="market-actions">
+                      {!pack.installed && (
+                        <button type="button" className="primary-button" disabled={busyId !== ""}
+                          onClick={() => void install(pack)}>
+                          <Icon name="spark" />{busyId === pack.id ? "处理中…" : "安装"}
+                        </button>
+                      )}
+                      {pack.installed && (confirmUninstallId === pack.id ? (
+                        <>
+                          <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
+                            onClick={() => void uninstall(pack)}>确认卸载</button>
+                          <button type="button" className="secondary-button"
+                            onClick={() => setConfirmUninstallId("")}>取消</button>
+                        </>
+                      ) : (
+                        <button type="button" className="secondary-button" disabled={busyId !== ""}
+                          onClick={() => void uninstall(pack)}>
+                          <Icon name="trash" />卸载
+                        </button>
+                      ))}
+                      {!pack.builtin && !pack.installed && (confirmDeleteId === pack.id ? (
+                        <>
+                          <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
+                            onClick={() => void removeImported(pack)}>确认移除</button>
+                          <button type="button" className="secondary-button"
+                            onClick={() => setConfirmDeleteId("")}>取消</button>
+                        </>
+                      ) : (
+                        <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
+                          onClick={() => void removeImported(pack)}>移除插件包</button>
+                      ))}
+                      <button type="button" className="secondary-button" disabled={busyId !== ""}
+                        onClick={() => void exportPack(pack)}>
+                        <Icon name="export" />{busyId === `export:${pack.id}` ? "导出中…" : "导出 JSON"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </section>

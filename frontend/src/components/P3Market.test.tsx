@@ -61,6 +61,17 @@ describe("P3-28 template and plugin market", () => {
     await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
     expect(screen.getByText("悬疑开篇模板包")).toBeInTheDocument();
     expect(screen.getByText(/已安装 1 个包/)).toBeInTheDocument();
+    expect(screen.getByText("悬疑开篇模板与线索检查卡")).toBeInTheDocument();
+    expect(screen.queryByText("悬疑黄金三章大纲")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /卸载/ })).not.toBeInTheDocument();
+
+    // 点击图片封面后才展开详细介绍与操作区
+    const coverButton = screen.getByRole("button", { name: /悬疑开篇模板包（点击展开详情）/ });
+    expect(coverButton).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(coverButton);
+    expect(screen.getByRole("button", { name: /悬疑开篇模板包（点击收起详情）/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("悬疑黄金三章大纲")).toBeInTheDocument();
+    expect(screen.getByText("悬念钩子清单")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /卸载/ }));
     await userEvent.click(screen.getByRole("button", { name: "确认卸载" }));
@@ -100,6 +111,8 @@ describe("P3-28 template and plugin market", () => {
       installedCount: 1, promptCount: 2, cardCount: 2,
     };
     const customCard = (await screen.findByText("本地测试包")).closest("article")!;
+    expect(within(customCard).queryByRole("button", { name: "移除插件包" })).not.toBeInTheDocument();
+    await userEvent.click(within(customCard).getByRole("button", { name: /本地测试包（点击展开详情）/ }));
     await userEvent.click(within(customCard).getByRole("button", { name: "移除插件包" }));
     await userEvent.click(within(customCard).getByRole("button", { name: "确认移除" }));
     await waitFor(() => expect(api.deleteMarketplacePlugin).toHaveBeenCalledWith("my-pack"));
@@ -188,12 +201,42 @@ describe("P3-28 template and plugin market", () => {
     render(<MarketDialog open onClose={() => {}} api={api} />);
     await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
 
+    await userEvent.click(screen.getByRole("button", { name: /悬疑开篇模板包（点击展开详情）/ }));
     await userEvent.click(screen.getByRole("button", { name: "导出 JSON" }));
     await waitFor(() => expect(api.exportMarketplacePack).toHaveBeenCalledWith("suspense-starter"));
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(clickSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/已导出「悬疑开篇模板包」/)).toBeInTheDocument();
     clickSpy.mockRestore();
+  });
+
+  it("collapses long descriptions into short cards and toggles details on click", async () => {
+    const longDescription = "这是一段很长的技能介绍，用来验证常规展示只保留简短摘要，不会把所有说明性文字全部铺在卡片上，只有点击图片卡之后才会展开看到完整说明。";
+    const view = marketView({
+      packs: [{
+        ...marketView().packs[0],
+        description: longDescription,
+      }],
+    });
+    const api = {
+      getMarketplace: vi.fn().mockResolvedValue(view),
+    } as unknown as WorkbenchApi;
+    render(<MarketDialog open onClose={() => {}} api={api} />);
+    await waitFor(() => expect(api.getMarketplace).toHaveBeenCalled());
+
+    const card = screen.getByRole("article");
+    expect(within(card).getByText(/这是一段很长的技能介绍/)).toBeInTheDocument();
+    expect(within(card).queryByText(longDescription)).not.toBeInTheDocument();
+    expect(within(card).queryByText("包含内容")).not.toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole("button", { name: /点击展开详情）/ }));
+    expect(within(card).getByText(longDescription)).toBeInTheDocument();
+    expect(within(card).getByText("包含内容")).toBeInTheDocument();
+    expect(within(card).getByText("悬疑黄金三章大纲")).toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole("button", { name: /点击收起详情）/ }));
+    expect(within(card).queryByText(longDescription)).not.toBeInTheDocument();
+    expect(within(card).queryByText("包含内容")).not.toBeInTheDocument();
   });
 
   it("generates a skill pack preview, keeps author edits and saves it to the library", async () => {
