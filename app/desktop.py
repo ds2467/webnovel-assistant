@@ -246,7 +246,7 @@ def parse_launch_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--keep-session",
         action="store_true",
-        help="启动时保留上次登录状态（默认每次启动都需重新登录）",
+        help="启动时保留上次本地登录会话（默认每次启动先清空本地会话，再由登录页凭自动登录 cookie 恢复登录）",
     )
     return parser.parse_args(argv)
 
