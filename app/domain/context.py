@@ -129,6 +129,7 @@ def assemble_context(
     memo: str = "",
     character_library: str = "",
     glossary: str = "",
+    memory_recall: list[str] | None = None,
 ) -> ContextPreview:
     """Assemble the ordered, bounded context blocks for one draft request.
 
@@ -172,6 +173,11 @@ def assemble_context(
         blocks.append(ContextBlock(
             key="summaries", label="前文摘要",
             text=_clip("；".join(recent_summaries[:5]), MAX_BLOCK_CHARS), chars=0,
+        ))
+    if memory_recall:
+        blocks.append(ContextBlock(
+            key="memory_recall", label="相关记忆（自动召回）",
+            text=_clip("；".join(memory_recall[:5]), MAX_BLOCK_CHARS), chars=0,
         ))
 
     excerpt = (manuscript_excerpt or "").strip()

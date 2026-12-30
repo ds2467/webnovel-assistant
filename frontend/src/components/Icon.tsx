@@ -6,7 +6,8 @@ export type IconName =
   | "alert" | "retry" | "close" | "shield" | "edit" | "trash"
   | "minimize" | "maximize" | "restore"
   | "bulb" | "spark" | "cards" | "upload" | "more" | "analysis"
-  | "undo" | "redo" | "copy" | "paste" | "selectAll" | "search" | "format" | "user" | "speaker";
+  | "undo" | "redo" | "copy" | "paste" | "selectAll" | "search" | "format" | "user" | "speaker"
+  | "highlight" | "typewriter" | "markdown" | "paragraphFocus" | "wordHud";
 
 const paths: Record<IconName, ReactNode> = {
   book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H11v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H13v16h4.5a2.5 2.5 0 0 1 2.5 2.5z"/></>,
@@ -44,6 +45,11 @@ const paths: Record<IconName, ReactNode> = {
   format: <><path d="M4 6h16M4 12h10M4 18h12"/><path d="m18 13 .9 2.1L21 16l-2.1.9L18 19l-.9-2.1L15 16l2.1-.9z"/></>,
   user: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></>,
   speaker: <><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></>,
+  highlight: <><path d="M9.5 14.5 4 20l5.5-1 8.5-8.5-4-4z"/><path d="m13.5 4.5 2-2 4 4-2 2"/><path d="M4 20h6"/></>,
+  typewriter: <><rect x="4" y="4" width="16" height="11" rx="2"/><path d="M7.5 8h9M7.5 11.5h5"/><path d="M8 19h8"/></>,
+  markdown: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9l2.5 3L12 9v6M15 9v6M13.5 13l1.5 2 1.5-2"/></>,
+  paragraphFocus: <><path d="M4 8V5a1 1 0 0 1 1-1h3M20 8V5a1 1 0 0 0-1-1h-3M4 16v3a1 1 0 0 0 1 1h3M20 16v3a1 1 0 0 1-1 1h-3"/><path d="M8 12h8"/></>,
+  wordHud: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6M7 14h4M16 10v4M14.5 12.5 16 14l1.5-1.5"/></>,
 };
 
 /** Render one consistent manuscript-line icon without an external UI library. */

@@ -12,6 +12,8 @@ import {
   type CreativeBriefValue,
 } from "./CreativeBriefPanel";
 import { messageOf } from "../lib/errors";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
+import { AiStreamStatus } from "./AiStreamStatus";
 
 interface OutlineGeneratorProps {
   api: WorkbenchApi;
@@ -119,6 +121,8 @@ export function OutlineGenerator({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [itemNotices, setItemNotices] = useState<Record<number, string>>({});
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   const reload = useCallback(async () => {
     try {
@@ -164,21 +168,27 @@ export function OutlineGenerator({
       return;
     }
     if (standalone && !studioDraft) return;
-    setBusy(true); setError(""); setNotice(""); setResult(null); setItemNotices({});
+    const controller = begin();
+    setBusy(true); setError(""); setNotice(""); setResult(null); setItemNotices({}); setLiveChars(0);
+    const stream = {
+      signal: controller.signal,
+      onDelta: (text: string) => setLiveChars((value) => value + text.length),
+    };
     try {
       const payload = briefToPayload(brief);
       const next = standalone
         ? await api.generateCreativeStudio({
           kind: "outline", ...payload, count, consentSendContext: true, draft: studioDraft!,
-        })
+        }, stream)
         : await api.generateCreative(projectId ?? "", {
           kind: "outline", ...payload, count, consentSendContext: true,
-        });
+        }, stream);
       setResult(next);
     } catch (caught) {
-      setError(messageOf(caught, "大纲生成失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(caught, "大纲生成失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy(false);
+      setLiveChars(0);
     }
   };
 
@@ -281,8 +291,15 @@ export function OutlineGenerator({
           onClick={() => void generate()}>
           {busy ? "生成中，请耐心等待…" : "生成大纲候选"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && (standalone || !readOnly) && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
       </div>
+      <AiStreamStatus busy={busy} mode="progress" chars={liveChars} label="正在生成大纲候选" />
       {error && <p className="s1-error" role="alert">{error}</p>}
       {notice && <p className="library-status" role="status">{notice}</p>}
       {result && (

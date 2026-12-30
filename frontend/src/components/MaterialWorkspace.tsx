@@ -50,6 +50,7 @@ function SearchBrowser({ project, api, readOnly, volumes = [], onLocate }: Works
   const [searched, setSearched] = useState(false);
   const [searchedKeyword, setSearchedKeyword] = useState("");
   const [kind, setKind] = useState<KindFilter>("all");
+  const [semantic, setSemantic] = useState(false);
   const [volume, setVolume] = useState("");
   const [role, setRole] = useState("");
   const [characters, setCharacters] = useState<string[]>([]);
@@ -76,9 +77,11 @@ function SearchBrowser({ project, api, readOnly, volumes = [], onLocate }: Works
     setBusy(true); setMessage("");
     try {
       const kindFilter = kind === "all" ? undefined : kind;
-      const found = kindFilter === undefined && !volume
+      const found = !semantic && kindFilter === undefined && !volume
         ? await api.search(project.projectId, actualQuery)
-        : await api.search(project.projectId, actualQuery, kindFilter, volume || undefined);
+        : semantic
+          ? await api.search(project.projectId, actualQuery, kindFilter, volume || undefined, true)
+          : await api.search(project.projectId, actualQuery, kindFilter, volume || undefined);
       setResults(found);
       setSearched(true);
       setSearchedKeyword(actualQuery);
@@ -95,9 +98,11 @@ function SearchBrowser({ project, api, readOnly, volumes = [], onLocate }: Works
       if (keyword || role) {
         const actualQuery = role ? `${keyword} ${role}`.trim() : keyword;
         const kindFilter = kind === "all" ? undefined : kind;
-        const found = kindFilter === undefined && !volume
+        const found = !semantic && kindFilter === undefined && !volume
           ? await api.search(project.projectId, actualQuery)
-          : await api.search(project.projectId, actualQuery, kindFilter, volume || undefined);
+          : semantic
+            ? await api.search(project.projectId, actualQuery, kindFilter, volume || undefined, true)
+            : await api.search(project.projectId, actualQuery, kindFilter, volume || undefined);
         setResults(found); setSearched(true); setSearchedKeyword(actualQuery);
       }
     } catch (err) { setMessage(messageOf(err, "索引重建失败。")); }
@@ -127,6 +132,8 @@ function SearchBrowser({ project, api, readOnly, volumes = [], onLocate }: Works
         <option value="chapter">章节</option>
         <option value="setting">设定</option>
         <option value="material">素材</option>
+        <option value="summary">摘要</option>
+        <option value="memory">记忆</option>
       </select>
       <select aria-label="筛选分卷" value={volume}
         onChange={(event) => setVolume(event.target.value)}>
@@ -138,6 +145,11 @@ function SearchBrowser({ project, api, readOnly, volumes = [], onLocate }: Works
         <option value="">全部角色</option>
         {characters.map((name) => <option key={name} value={name}>{name}</option>)}
       </select>
+      <label className="rail-search-semantic" title="同时检索摘要与已确认的记忆条目（关键词 + 本地向量混合排序）">
+        <input type="checkbox" aria-label="混合召回" checked={semantic}
+          onChange={(event) => setSemantic(event.target.checked)} />
+        混合召回
+      </label>
     </div>
     {message && <p className="rail-note" role="status">{message}</p>}
     <ul className="rail-results">
@@ -248,5 +260,5 @@ function MaterialDrawer({ project, api, readOnly }: WorkspaceProps) {
 }
 
 function kindLabel(kind: SearchResult["kind"]): string {
-  return { chapter: "章节", material: "素材", setting: "设定" }[kind];
+  return { chapter: "章节", material: "素材", setting: "设定", summary: "摘要", memory: "记忆" }[kind];
 }

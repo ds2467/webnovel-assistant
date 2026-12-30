@@ -65,7 +65,7 @@ it("test_续写模板_搜索选择后随请求发送_移除后不发送模板字
     chapterId: "c-1", instruction: "收住情绪",
     templateTitle: "续写·收束", templateContent: "保留雨声意象，收束情绪。",
     consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 
   await userEvent.click(screen.getByRole("button", { name: "移除" }));
   expect(screen.queryByText("续写·收束")).not.toBeInTheDocument();
@@ -99,7 +99,7 @@ it("test_审查模板_与审查侧重一起发送", async () => {
     chapterId: "c-1", focus: "时间线",
     templateTitle: "续写·钩子", templateContent: "结尾留下悬念钩子。",
     consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 });
 
 it("test_选区改写模板_选择后随改写请求发送", async () => {
@@ -133,5 +133,5 @@ it("test_选区改写模板_选择后随改写请求发送", async () => {
     chapterId: "c-1", action: "polish", selection: "怀表滴答。",
     templateTitle: "续写·收束", templateContent: "保留雨声意象，收束情绪。",
     consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 });

@@ -9,7 +9,9 @@ import type {
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
+import { useAiStream } from "../lib/useAiStream";
 
 interface ContinueWorkspaceProps {
   projectId: string;
@@ -30,13 +32,12 @@ const READINESS_LABEL: Record<string, string> = {
  * 2.0 A11 extension: AI continuation in the right-rail assistant slot.
  * Carries a bounded tail of the open chapter (previewed before consent),
  * and stores the result as an AI candidate — adopt with "追加到末尾".
+ *
+ * B1: streams over SSE with live prose, cancel and retry.
  */
 export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = true }: ContinueWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
-  const [result, setResult] = useState<ContinueGenerateResult | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
@@ -44,6 +45,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
   const [maxChars, setMaxChars] = useState(800);
   const [tailChars, setTailChars] = useState(1200);
   const [consent, setConsent] = useState(false);
+  const { result, error, busy, liveText, run, cancel, setError } = useAiStream<ContinueGenerateResult>();
 
   const reload = useCallback(async () => {
     try {
@@ -57,7 +59,7 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
     } catch (err) {
       setError(messageOf(err, "读取续写配置失败。"));
     }
-  }, [api, projectId, chapter, tailChars]);
+  }, [api, projectId, chapter, tailChars, setError]);
 
   useEffect(() => {
     if (active) void reload();
@@ -66,9 +68,8 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
   const generate = async () => {
     if (readOnly || !chapter) return;
     if (!consent) { setError("请确认发送本次上下文后再续写。"); return; }
-    setBusy(true); setError(""); setResult(null);
-    try {
-      const next = await api.generateContinue(projectId, {
+    await run(
+      ({ onDelta, signal }) => api.generateContinue(projectId, {
         chapterId: chapter.id,
         instruction: instruction.trim(),
         ...(template.templateContent.trim()
@@ -77,14 +78,10 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
         maxChars,
         tailChars,
         consentSendContext: true,
-      });
-      setResult(next);
-    } catch (err) {
-      setError(messageOf(err, "续写生成失败，请检查模型配置后重试。"));
-    } finally {
-      setBusy(false);
-      setLedgerNonce((n) => n + 1);
-    }
+      }, { onDelta, signal }),
+      { fallback: "续写生成失败，请检查模型配置后重试。" },
+    );
+    setLedgerNonce((n) => n + 1);
   };
 
   if (!chapter) {
@@ -145,8 +142,16 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
           disabled={busy || readOnly || !config?.keyConfigured || !consent}>
           {busy ? "生成中…" : "生成续写候选"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && !readOnly && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
       </div>
+
+      <AiStreamStatus busy={busy} liveText={liveText} label="正在续写" />
 
       {error && <p className="s1-error" role="alert">{error}</p>}
 
@@ -169,4 +174,3 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
     </section>
   );
 }
-

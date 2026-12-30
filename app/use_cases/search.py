@@ -34,12 +34,15 @@ from app.models import (
 from app.storage.bible_repository import BibleRepository
 from app.storage.journal import JournalStore
 from app.storage.materials import MATERIAL_INDEX_PATH, MaterialRepository
-from app.storage.repositories import BIBLE_PATH, ChapterRepository
+from app.storage.memory import MemoryRepository
+from app.storage.repositories import BIBLE_PATH, MEMORY_PATH, ChapterRepository
 from app.storage.search_index import (
+    HybridHit,
     NameDictionaryRepository,
     SearchIndex,
     SourceFingerprint,
 )
+from app.storage.summaries import SUMMARY_PATH, SummaryRepository
 from app.use_cases.execution import IdempotentExecutor, request_fingerprint
 from app.use_cases.settings import DELETE_CONFIRMATION
 
@@ -65,6 +68,8 @@ class SearchService:
         self._materials = MaterialRepository()
         self._chapters = ChapterRepository()
         self._bible = BibleRepository()
+        self._memory = MemoryRepository()
+        self._summaries = SummaryRepository()
         self._names = NameDictionaryRepository()
         self._executor = IdempotentExecutor()
         self._index_lock = threading.RLock()
@@ -176,15 +181,26 @@ class SearchService:
         kind: str | None = None,
         volume: str | None = None,
         limit: int = 20,
+        semantic: bool = False,
     ) -> list[SearchResult]:
-        """Probe changed sources, then execute a parameterized local FTS query."""
+        """Probe changed sources, then run FTS or the fused hybrid recall query."""
 
         if not search_tokens(query):
             return []
         with self._index_lock:
             self._synchronize_with_recovery(context)
             try:
-                hits = SearchIndex(context.root).search(query, kind, volume, limit)
+                index = SearchIndex(context.root)
+                if semantic:
+                    hybrid_hits = index.hybrid_search(query, kind, volume, limit)
+                else:
+                    hybrid_hits = [
+                        HybridHit(
+                            hit.document, hit.score,
+                            round(max(0.0, -float(hit.score)), 6), 0.0,
+                        )
+                        for hit in index.search(query, kind, volume, limit)
+                    ]
             except sqlite3.DatabaseError as exc:
                 raise BusinessRuleError("Search index is unavailable; rebuild it explicitly") from exc
         return [
@@ -196,9 +212,29 @@ class SearchService:
                 snippet=snippet_for(hit.document.body, query),
                 score=hit.score,
                 content_hash=hit.document.content_hash,
+                lexical_score=hit.lexical_score,
+                vector_score=hit.vector_score,
             )
-            for hit in hits
+            for hit in hybrid_hits
         ]
+
+    def hybrid_recall(
+        self,
+        context: ProjectContext,
+        query: str,
+        kinds: tuple[str, ...] = ("memory", "summary", "setting"),
+        limit: int = 5,
+    ) -> list[HybridHit]:
+        """Fuse FTS5 and local-vector hits over recall-scoped document kinds."""
+
+        if not query.strip() or not search_tokens(query):
+            return []
+        with self._index_lock:
+            self._synchronize_with_recovery(context)
+            try:
+                return SearchIndex(context.root).hybrid_search(query, kinds, None, limit)
+            except sqlite3.DatabaseError as exc:
+                raise BusinessRuleError("Search index is unavailable; rebuild it explicitly") from exc
 
     def rebuild_index(self, context: ProjectContext, key: str) -> SearchIndexStatus:
         """Explicitly discard only .index.db and rebuild it from authoritative files."""
@@ -289,6 +325,21 @@ class SearchService:
                     tuple(document.key for document in setting_documents),
                 )
             )
+        for path, kind, builder in (
+            (MEMORY_PATH, "memory", self._memory_documents),
+            (SUMMARY_PATH, "summary", self._summary_documents),
+        ):
+            stat = _file_stat(root, path)
+            if stat is None:
+                continue
+            extra_documents = builder(context)
+            documents.extend(extra_documents)
+            sources.append(
+                SourceFingerprint(
+                    path, stat[0], stat[1], kind,
+                    tuple(document.key for document in extra_documents),
+                )
+            )
         return documents, sources
 
     def _documents(self, context: ProjectContext) -> list[SearchDocument]:
@@ -306,6 +357,81 @@ class SearchService:
                 body=body,
             ))
         return documents
+
+    def _memory_documents(self, context: ProjectContext) -> list[SearchDocument]:
+        """Project only confirmed memory items: pending output is never recalled."""
+
+        document = self._memory.get(context.root)
+        documents: list[SearchDocument] = []
+        for item in document.items.values():
+            if item.status != "confirmed":
+                continue
+            label = MEMORY_KIND_LABELS.get(item.kind, "记忆")
+            subject = item.subject
+            if item.subject and item.counterpart:
+                subject = f"{item.subject}→{item.counterpart}"
+            title = f"{label}·{subject or item.summary[:20]}"
+            body = "\n".join(part for part in (
+                f"{label}：{item.summary}",
+                item.detail,
+                f"依据：{item.evidence}" if item.evidence else "",
+                f"出自章节：{item.chapter_id}",
+            ) if part)
+            documents.append(SearchDocument(
+                key=f"memory:{item.item_id}", kind="memory", resource_id=item.item_id,
+                title=title[:200], volume="",
+                content_hash=body_hash(item.model_dump_json()),
+                body=body[:4000],
+            ))
+        return documents
+
+    def _summary_documents(self, context: ProjectContext) -> list[SearchDocument]:
+        """Project summaries so far-back chapters can be recalled semantically."""
+
+        document = self._summaries.get(context.root)
+        documents: list[SearchDocument] = []
+        for item in document.items.values():
+            label = SUMMARY_KIND_LABELS.get(item.kind, "摘要")
+            documents.append(SearchDocument(
+                key=f"summary:{item.summary_id}", kind="summary",
+                resource_id=item.summary_id,
+                title=f"{label}·{item.parent_id}"[:200], volume="",
+                content_hash=body_hash(f"{item.text}\n{item.updated_at.isoformat()}"),
+                body=item.text[:4000],
+            ))
+        return documents
+
+    def _plan_json_documents(
+        self,
+        context: ProjectContext,
+        stored: dict[str, SourceFingerprint],
+        plan: _SyncPlan,
+        *,
+        path: str,
+        kind: str,
+        builder,
+    ) -> None:
+        """Plan incremental updates for one JSON authority file (memory/summary)."""
+
+        previous = stored.get(path)
+        stat = _file_stat(context.root, path)
+        if stat is None:
+            if previous is not None:
+                plan.deletes.extend(previous.document_keys)
+                plan.source_deletes.append(path)
+            return
+        if previous is not None and (previous.mtime_ns, previous.size) == stat:
+            return
+        documents = builder(context)
+        old_keys = previous.document_keys if previous is not None else ()
+        new_keys = {document.key for document in documents}
+        plan.deletes.extend(key for key in old_keys if key not in new_keys)
+        plan.upserts.extend(documents)
+        if previous is not None:
+            plan.source_deletes.append(path)
+        plan.source_upserts.append(
+            SourceFingerprint(path, stat[0], stat[1], kind, tuple(d.key for d in documents))
+        )
 
     def _chapter_files(self, root: Path) -> dict[str, tuple[int, int]]:
         """Stat chapter files without reading them, keyed by project-relative path.
@@ -339,6 +465,14 @@ class SearchService:
         self._plan_chapter_changes(context.root, stored, plan)
         self._plan_material_changes(context, stored, plan)
         self._plan_bible_changes(context, stored, plan)
+        self._plan_json_documents(
+            context, stored, plan, path=MEMORY_PATH, kind="memory",
+            builder=self._memory_documents,
+        )
+        self._plan_json_documents(
+            context, stored, plan, path=SUMMARY_PATH, kind="summary",
+            builder=self._summary_documents,
+        )
         return plan
 
     def _plan_chapter_changes(
@@ -507,6 +641,19 @@ def _file_stat(root: Path, relative: str) -> tuple[int, int] | None:
     if not S_ISREG(stat.st_mode):
         return None
     return stat.st_mtime_ns, stat.st_size
+
+
+MEMORY_KIND_LABELS = {
+    "character_state": "人物状态",
+    "relationship": "关系",
+    "foreshadow": "伏笔变化",
+}
+
+SUMMARY_KIND_LABELS = {
+    "chapter": "章节摘要",
+    "volume": "卷摘要",
+    "book": "全书记忆",
+}
 
 
 def _chapter_document(record: ChapterRecord) -> SearchDocument:

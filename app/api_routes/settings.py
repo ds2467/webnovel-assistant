@@ -381,13 +381,16 @@ def register_settings_routes(app: FastAPI) -> None:
         project_id: str,
         request: Request,
         query: str = Query(min_length=1, max_length=200),
-        kind: Literal["chapter", "material", "setting"] | None = None,
+        kind: Literal["chapter", "material", "setting", "summary", "memory"] | None = None,
         volume: str | None = Query(default=None, max_length=100),
         limit: int = Query(default=20, ge=1, le=50),
+        semantic: bool = Query(default=False),
     ):
         require_startup_token(request)
         context = project_context(request, project_id)
-        return success(request.app.state.search_service.search(context, query, kind, volume, limit))
+        return success(request.app.state.search_service.search(
+            context, query, kind, volume, limit, semantic,
+        ))
 
     @app.post("/api/v1/projects/{project_id}/search/index-rebuilds")
     def rebuild_search_index(project_id: str, request: Request):

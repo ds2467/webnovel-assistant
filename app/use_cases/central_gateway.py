@@ -87,7 +87,7 @@ class CentralGatewayClient:
             "central": central,
         }
 
-    def generate(self, request: LLMRequest) -> LLMResponse:
+    def _payload(self, request: LLMRequest) -> dict:
         payload = {
             "messages": [
                 {"role": str(message.get("role", "user")), "content": str(message.get("content", ""))}
@@ -100,18 +100,20 @@ class CentralGatewayClient:
         preferred = self._sessions.preferred_channel_id()
         if preferred:
             payload["channelId"] = preferred
-        try:
-            data = self._sessions.ai_generate(
-                payload, idempotency_key=request.idempotency_key
-            )
-        except WorkbenchError as exc:
-            if exc.code.startswith("E_LLM_"):
-                raise LLMUnavailableError(exc.code, str(exc)) from exc
-            if exc.status_code == 401:
-                raise AuthenticationError(str(exc)) from exc
-            if isinstance(exc, WorkbenchError) and exc.__class__ is WorkbenchError:
-                raise
-            raise WorkbenchError(exc.code, str(exc), exc.status_code) from exc
+        return payload
+
+    @staticmethod
+    def _translate(exc: WorkbenchError) -> Exception:
+        if exc.code.startswith("E_LLM_"):
+            return LLMUnavailableError(exc.code, str(exc))
+        if exc.status_code == 401:
+            return AuthenticationError(str(exc))
+        if exc.__class__ is WorkbenchError:
+            return exc
+        return WorkbenchError(exc.code, str(exc), exc.status_code)
+
+    @staticmethod
+    def _response_from(data) -> LLMResponse:
         if not isinstance(data, dict):
             raise LLMUnavailableError("E_LLM_BAD_RESPONSE", "中心 AI 服务返回了无法识别的响应")
         text = data.get("text")
@@ -133,6 +135,28 @@ class CentralGatewayClient:
             truncated=bool(data.get("truncated", False)),
             finish_reason=str(data.get("finishReason") or ""),
         )
+
+    def generate(self, request: LLMRequest) -> LLMResponse:
+        payload = self._payload(request)
+        try:
+            data = self._sessions.ai_generate(
+                payload, idempotency_key=request.idempotency_key
+            )
+        except WorkbenchError as exc:
+            raise self._translate(exc) from exc
+        return self._response_from(data)
+
+    def generate_stream(self, request: LLMRequest, sink) -> LLMResponse:
+        """Stream through the central SSE gateway, forwarding each delta."""
+
+        payload = self._payload(request)
+        try:
+            data = self._sessions.ai_generate_stream(
+                payload, sink, idempotency_key=request.idempotency_key
+            )
+        except WorkbenchError as exc:
+            raise self._translate(exc) from exc
+        return self._response_from(data)
 
 
 __all__ = ["CentralGatewayClient"]

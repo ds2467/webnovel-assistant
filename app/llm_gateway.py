@@ -26,6 +26,7 @@ from uuid import uuid4
 
 from app.llm_credentials import CredentialStore, ModelConfig
 from app.model_compat import is_kimi_k3_model
+from app.streaming import DeltaSink, StreamCancelled, current_delta_sink
 from app.upstream_guard import validate_upstream_url
 from app.models import (
     AIBudgetExceededError,
@@ -39,6 +40,11 @@ logger = logging.getLogger("writing_workbench")
 
 # Transport returns (status_code, raw_response_body_bytes_or_str).
 Transport = Callable[[str, dict, bytes, int], tuple[int, str]]
+# Stream transport: POST ``body`` and hand every SSE ``data:`` payload (or the
+# raw body when the provider ignored ``stream`` and answered with plain JSON)
+# to ``on_data``; returns the HTTP status code.  Exiting early (``on_data``
+# raising StreamCancelled) must close the upstream connection.
+StreamTransport = Callable[[str, dict, bytes, int, Callable[[str], None]], int]
 
 
 class LLMUnavailableError(WorkbenchError):
@@ -67,6 +73,10 @@ class LLMRequest:
     call: LLMCallContext | None = None
     # A request instance keeps one key across retries; new intentions get a new key.
     idempotency_key: str = field(default_factory=lambda: f"client-{uuid4().hex}")
+    # Explicit streaming sink. Normally resolved from the worker-thread context
+    # (see app.streaming.delta_sink); when either is set the provider is called
+    # with stream=True and every text delta is forwarded as it arrives.
+    on_delta: DeltaSink | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass
@@ -171,6 +181,72 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def default_stream_transport(
+    url: str, headers: dict, body: bytes, timeout: int, on_data: Callable[[str], None]
+) -> int:
+    """Open one streaming chat completion and forward each SSE payload."""
+
+    validate_upstream_url(url)
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    try:
+        response = opener.open(request, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return exc.code
+    try:
+        if response.status != 200:
+            return response.status
+        content_type = (response.headers.get("Content-Type") or "").lower()
+        if "text/event-stream" not in content_type:
+            # The provider ignored stream=True and answered with one JSON body.
+            on_data(response.read().decode("utf-8", "replace"))
+            return 200
+        for raw_line in response:
+            line = raw_line.decode("utf-8", "replace").strip()
+            if not line or line.startswith(":"):
+                continue
+            if line.startswith("data:"):
+                on_data(line[5:].strip())
+        return 200
+    finally:
+        response.close()
+
+
+def stream_chunk_piece(data: str, state: dict) -> str:
+    """Extract the text delta from one stream payload; remember usage/finish."""
+
+    if data == "[DONE]":
+        return ""
+    try:
+        payload = json.loads(data)
+    except ValueError as exc:
+        raise LLMUnavailableError("E_LLM_BAD_RESPONSE", "模型返回内容无法解析") from exc
+    if not isinstance(payload, dict):
+        return ""
+    usage = payload.get("usage")
+    if isinstance(usage, dict):
+        state["usage"] = usage
+    piece = ""
+    choices = payload.get("choices")
+    if isinstance(choices, list):
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            finish = choice.get("finish_reason")
+            if isinstance(finish, str) and finish:
+                state["finish_reason"] = finish
+            delta = choice.get("delta")
+            if isinstance(delta, dict) and isinstance(delta.get("content"), str):
+                piece += delta["content"]
+                continue
+            # Non-stream fallback body: choices[0].message.content.
+            message = choice.get("message")
+            if isinstance(message, dict) and isinstance(message.get("content"), str):
+                piece += message["content"]
+    return piece
+
+
 def _default_transport(url: str, headers: dict, body: bytes, timeout: int) -> tuple[int, str]:
     validate_upstream_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
@@ -198,9 +274,11 @@ class ModelGateway:
         backoff: float = 0.4,
         sleep: Callable[[float], None] = time.sleep,
         ledger: CostLedgerService | None = None,
+        stream_transport: StreamTransport | None = None,
     ):
         self._credentials = credentials
         self._transport = transport or _default_transport
+        self._stream_transport = stream_transport or default_stream_transport
         self._timeout = timeout
         self._max_attempts = max_attempts
         self._backoff = backoff
@@ -290,36 +368,74 @@ class ModelGateway:
             return {"ok": False, "code": exc.code, "message": str(exc)}
 
     def generate(self, request: LLMRequest) -> LLMResponse:
+        # Streaming is opt-in per call: an explicit sink on the request, or the
+        # one bound to the SSE worker thread that is running this generation.
+        sink = request.on_delta or current_delta_sink()
         if self._remote is not None:
             self._validate(request)
             call = request.call
             if call is None:
-                return self._generate_remote(request)
+                return self._generate_remote(request, sink)
             with self._root_lock(call.root):
-                return self._generate_remote(request)
+                return self._generate_remote(request, sink)
         config, api_key = self._credentials.load()
         if not api_key:
             raise BusinessRuleError("尚未配置模型密钥，无法生成草稿")
         self._validate(request)
         call = request.call
         if call is None:
-            return self._generate(request, config, api_key)
+            return self._generate(request, config, api_key, sink)
         with self._root_lock(call.root):
-            return self._generate(request, config, api_key)
+            return self._generate(request, config, api_key, sink)
 
-    def _generate_remote(self, request: LLMRequest) -> LLMResponse:
+    def _generate_remote(self, request: LLMRequest, sink: DeltaSink | None = None) -> LLMResponse:
         assert self._remote is not None
         self._enforce_budget(request)
         started = time.monotonic()
+        streamer = getattr(self._remote, "generate_stream", None)
+        if sink is None or streamer is None:
+            try:
+                response = self._remote.generate(request)
+            except LLMUnavailableError as exc:
+                self._record(request, None, exc.code, _elapsed_ms(started), "")
+                raise
+            self._record(request, response, "", response.latency_ms, response.model)
+            return response
+
+        chunks: list[str] = []
+        prompt_chars = sum(len(str(m.get("content", ""))) for m in request.messages)
+
+        def tracked(text: str) -> None:
+            chunks.append(text)
+            sink(text)
+
         try:
-            response = self._remote.generate(request)
+            response = streamer(request, tracked)
+        except StreamCancelled:
+            if chunks:
+                self._record_partial(request, chunks, prompt_chars, started, "central")
+            raise
         except LLMUnavailableError as exc:
-            self._record(request, None, exc.code, _elapsed_ms(started), "")
+            if chunks:
+                # Part of the answer was delivered and billed; charge it and
+                # let the caller surface the interruption instead of retrying
+                # into duplicated text.
+                self._record_partial(request, chunks, prompt_chars, started, "central")
+            else:
+                self._record(request, None, exc.code, _elapsed_ms(started), "")
             raise
         self._record(request, response, "", response.latency_ms, response.model)
         return response
 
-    def _generate(self, request: LLMRequest, config: ModelConfig, api_key: str) -> LLMResponse:
+    def _generate(
+        self,
+        request: LLMRequest,
+        config: ModelConfig,
+        api_key: str,
+        sink: DeltaSink | None = None,
+    ) -> LLMResponse:
+        if sink is not None:
+            return self._generate_stream(request, config, api_key, sink)
         self._enforce_budget(request)
         url = f"{validate_upstream_url(config.base_url)}/chat/completions"
         headers = {
@@ -378,6 +494,177 @@ class ModelGateway:
         if last_code == "E_LLM_TIMEOUT":
             raise LLMUnavailableError(last_code, "模型响应超时，已重试仍不可用")
         raise LLMUnavailableError(last_code, "模型服务暂不可用，已重试仍失败")
+
+    def _stream_body(self, request: LLMRequest, config: ModelConfig, include_usage: bool) -> bytes:
+        payload: dict[str, object] = {
+            "model": config.model,
+            "messages": request.messages,
+            "max_tokens": request.max_tokens,
+            "stream": True,
+        }
+        if include_usage:
+            # OpenAI-compatible final chunk carrying the exact billed usage.
+            payload["stream_options"] = {"include_usage": True}
+        # Kimi K3 系列只接受固定温度，省略 temperature 让上游使用默认值。
+        if not is_kimi_k3_model(config.model):
+            payload["temperature"] = request.temperature
+        return json.dumps(payload).encode("utf-8")
+
+    def _generate_stream(
+        self, request: LLMRequest, config: ModelConfig, api_key: str, sink: DeltaSink
+    ) -> LLMResponse:
+        """Call the provider with stream=True and forward each delta to ``sink``.
+
+        Accounting matches the blocking path: the final upstream usage chunk is
+        the source of truth, and a conservative estimate is used only when the
+        provider never reports usage.  A cancel/interrupt after text was
+        delivered is charged from the delivered text (the provider billed it)
+        and never retried, so the reader never sees duplicated prose.
+        """
+
+        self._enforce_budget(request)
+        url = f"{validate_upstream_url(config.base_url)}/chat/completions"
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "Authorization": f"Bearer {api_key}",
+        }
+        prompt_chars = sum(len(str(m.get("content", ""))) for m in request.messages)
+        started = time.monotonic()
+        last_code = "E_LLM_UNAVAILABLE"
+        include_usage = True
+        attempt = 0
+        while attempt < self._max_attempts:
+            attempt += 1
+            body = self._stream_body(request, config, include_usage)
+            chunks: list[str] = []
+            state: dict = {"usage": None, "finish_reason": ""}
+
+            def on_data(data: str, chunks=chunks, state=state) -> None:
+                piece = stream_chunk_piece(data, state)
+                if piece:
+                    chunks.append(piece)
+                    sink(piece)
+
+            try:
+                status = self._stream_transport(url, headers, body, self._timeout, on_data)
+            except StreamCancelled:
+                if chunks:
+                    self._record_partial(request, chunks, prompt_chars, started, config.model)
+                raise
+            except LLMUnavailableError as exc:
+                # Malformed stream payload; nothing reliable was delivered.
+                if chunks:
+                    self._record_partial(request, chunks, prompt_chars, started, config.model)
+                else:
+                    self._record(request, None, exc.code, _elapsed_ms(started), config.model)
+                raise
+            except (urllib.error.URLError, TimeoutError, OSError):
+                if chunks:
+                    self._record_partial(request, chunks, prompt_chars, started, config.model)
+                    raise LLMUnavailableError(
+                        "E_LLM_STREAM_INTERRUPTED", "模型连接中断，生成未完成，请重试"
+                    ) from None
+                last_code = "E_LLM_TIMEOUT" if attempt == self._max_attempts else last_code
+                self._maybe_backoff(attempt)
+                continue
+
+            if status == 400 and include_usage:
+                # Older OpenAI-compatible gateways reject stream_options; retry
+                # the same attempt once without it before giving up.
+                include_usage = False
+                attempt -= 1
+                continue
+            if status == 200:
+                text = "".join(chunks)
+                if not text.strip():
+                    self._record(
+                        request, None, "E_LLM_EMPTY", _elapsed_ms(started), config.model
+                    )
+                    raise LLMUnavailableError("E_LLM_EMPTY", "模型返回空内容")
+                prompt_tokens, completion_tokens, usage_reported = parse_token_usage(
+                    state.get("usage")
+                )
+                if not usage_reported:
+                    prompt_tokens = estimate_tokens("x" * prompt_chars)
+                    completion_tokens = estimate_tokens(text)
+                total = prompt_tokens + completion_tokens
+                finish_reason = state.get("finish_reason") or ""
+                response = LLMResponse(
+                    text=text,
+                    model=config.model,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    total_tokens=total,
+                    latency_ms=_elapsed_ms(started),
+                    attempts=attempt,
+                    estimated_cost_cny=estimate_cost_cny(prompt_tokens, completion_tokens),
+                    usage_reported=usage_reported,
+                    truncated=finish_reason == "length",
+                    finish_reason=finish_reason if isinstance(finish_reason, str) else "",
+                )
+                self._record(request, response, "", response.latency_ms, config.model)
+                return response
+
+            if chunks:
+                # Text already reached the reader: fail fast instead of
+                # retrying into duplicated output.
+                self._record_partial(request, chunks, prompt_chars, started, config.model)
+                raise LLMUnavailableError(
+                    "E_LLM_STREAM_INTERRUPTED", "模型连接中断，生成未完成，请重试"
+                )
+            if status in (401, 403):
+                self._record(request, None, "E_LLM_AUTH", _elapsed_ms(started), config.model)
+                raise LLMUnavailableError("E_LLM_AUTH", "模型密钥无效或无权限，请在设置中检查")
+            if status == 429:
+                last_code = "E_LLM_QUOTA_EXCEEDED"
+                self._maybe_backoff(attempt)
+                continue
+            if 500 <= status < 600:
+                last_code = "E_LLM_UNAVAILABLE"
+                self._maybe_backoff(attempt)
+                continue
+            # 4xx other than auth/quota: bad request that retries won't fix.
+            self._record(request, None, "E_LLM_BAD_REQUEST", _elapsed_ms(started), config.model)
+            raise LLMUnavailableError("E_LLM_BAD_REQUEST", "模型请求被拒绝，请稍后重试")
+
+        self._record(request, None, last_code, _elapsed_ms(started), config.model)
+        if last_code == "E_LLM_QUOTA_EXCEEDED":
+            raise LLMUnavailableError(last_code, "模型额度不足或被限流，请稍后重试")
+        if last_code == "E_LLM_TIMEOUT":
+            raise LLMUnavailableError(last_code, "模型响应超时，已重试仍不可用")
+        raise LLMUnavailableError(last_code, "模型服务暂不可用，已重试仍失败")
+
+    def _record_partial(
+        self,
+        request: LLMRequest,
+        chunks: list[str],
+        prompt_chars: int,
+        started: float,
+        model: str,
+    ) -> None:
+        """Charge the tokens a cancelled/interrupted stream already consumed.
+
+        The provider bills whatever it generated before the connection closed,
+        so the ledger records an estimated (never zero) cost, flagged as not
+        usage-reported, as a completed call rather than a failed one.
+        """
+
+        text = "".join(chunks)
+        prompt_tokens = estimate_tokens("x" * prompt_chars)
+        completion_tokens = estimate_tokens(text)
+        partial = LLMResponse(
+            text=text,
+            model=model,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+            latency_ms=_elapsed_ms(started),
+            attempts=1,
+            estimated_cost_cny=estimate_cost_cny(prompt_tokens, completion_tokens),
+            usage_reported=False,
+        )
+        self._record(request, partial, "", partial.latency_ms, model)
 
     def _enforce_budget(self, request: LLMRequest) -> None:
         """Block a paid call once the project's daily/monthly cap is reached.

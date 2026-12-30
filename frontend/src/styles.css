@@ -655,6 +655,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .s1-finding p { @apply mt-2 text-xs leading-5 text-ink/80; }
   .s1-finding p.s1-hint { @apply mt-1 text-[13px] leading-5 text-muted; }
   .s1-draft-text { @apply max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded bg-white/60 p-3 font-manuscript text-sm leading-7 text-ink; }
+  /* B1：流式生成中的实时预览 */
+  .s1-stream { @apply border-accent/25 bg-accent/[0.04]; }
+  .s1-stream h4 { @apply flex items-center gap-1.5; }
+  .s1-stream-text { @apply border-l-2 border-accent/50; }
+  .s1-stream-dot { @apply inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent; }
   .s1-filter-result { @apply space-y-2 border-t border-line/70 pt-3; }
   .s1-compare-controls { @apply grid grid-cols-[1fr_1fr_auto] items-end gap-2; }
   .s1-compare-controls label > span { @apply mb-1 block text-[12px] text-muted; }

@@ -21,7 +21,13 @@ def stable_card_id(prefix: str, pack_id: str, section: str, index: int) -> str:
 BUILTIN_PACK_IDS = {
     "suspense-starter", "romance-beats",
     "male-lead-pitfalls", "pacing-opening", "core-loop-curve", "male-lead-romance",
+    # B4：女频 / 短剧 / 悬疑 六个题材包，内置包总数达到 12 个
+    "female-lead-romance", "female-lead-growth",
+    "short-drama-hooks", "short-drama-rhythm",
+    "suspense-clue-fairplay", "suspense-pacing-twist",
 }
+BUILTIN_PROMPT_COUNT = 25   # B4: 13（男频/开局）+ 12（女频 / 短剧 / 悬疑）
+BUILTIN_CARD_COUNT = 89     # B4: 53 + 36
 
 
 def test_builtin_packs_are_installed_by_default_and_flow_controls_install_state(
@@ -35,14 +41,14 @@ def test_builtin_packs_are_installed_by_default_and_flow_controls_install_state(
     assert ids == BUILTIN_PACK_IDS
     assert all(pack["builtin"] for pack in view["packs"])
     assert all(pack["installed"] for pack in view["packs"])
-    assert view["installedCount"] == 6
-    assert view["promptCount"] == 13
-    assert view["cardCount"] == 53
+    assert view["installedCount"] == 12
+    assert view["promptCount"] == BUILTIN_PROMPT_COUNT
+    assert view["cardCount"] == BUILTIN_CARD_COUNT
 
     prompts = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
     cards = client.get("/api/v1/library/knowledge-cards", headers=auth_headers).json()["data"]
-    assert len(prompts) == 19 + 13
-    assert len(cards) == 53
+    assert len(prompts) == 19 + BUILTIN_PROMPT_COUNT
+    assert len(cards) == BUILTIN_CARD_COUNT
     assert any(item["title"] == "悬疑黄金三章大纲" for item in prompts)
     assert any(item["title"] == "悬念钩子清单" for item in cards)
 
@@ -63,15 +69,19 @@ def test_builtin_packs_are_installed_by_default_and_flow_controls_install_state(
     assert removed.json()["data"]["cardsRemoved"] == 2
     prompts = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
     assert all(item["title"] != "悬疑黄金三章大纲" for item in prompts)
-    assert len(prompts) == 19 + 11
+    assert len(prompts) == 19 + BUILTIN_PROMPT_COUNT - 2
 
     # 作者主动卸载的内置包不会在下次打开时被自动装回
     after = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
     pack = next(item for item in after["packs"] if item["id"] == "suspense-starter")
     assert pack["installed"] is False and pack["installedAt"] is None
-    assert after["installedCount"] == 5 and after["promptCount"] == 11 and after["cardCount"] == 51
+    assert (
+        after["installedCount"] == 11
+        and after["promptCount"] == BUILTIN_PROMPT_COUNT - 2
+        and after["cardCount"] == BUILTIN_CARD_COUNT - 2
+    )
     prompts = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
-    assert len(prompts) == 19 + 11
+    assert len(prompts) == 19 + BUILTIN_PROMPT_COUNT - 2
 
     reinstalled = client.post(
         "/api/v1/marketplace/packs/suspense-starter/install", headers=auth_headers
@@ -80,7 +90,11 @@ def test_builtin_packs_are_installed_by_default_and_flow_controls_install_state(
     assert reinstalled.json()["data"]["promptsAdded"] == 2
     assert reinstalled.json()["data"]["cardsAdded"] == 2
     after = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
-    assert after["installedCount"] == 6 and after["promptCount"] == 13 and after["cardCount"] == 53
+    assert (
+        after["installedCount"] == 12
+        and after["promptCount"] == BUILTIN_PROMPT_COUNT
+        and after["cardCount"] == BUILTIN_CARD_COUNT
+    )
 
     custom_package = {
         "id": "my-local-pack",
@@ -148,6 +162,12 @@ def test_builtin_methodology_packs_are_visible_in_library_without_manual_install
         "pacing-opening": ("番茄节奏与开篇包", 3, 12),
         "core-loop-curve": ("核心循环与情绪折线包", 2, 11),
         "male-lead-romance": ("男频情感线包", 2, 16),
+        "female-lead-romance": ("女频感情线心法包", 2, 6),
+        "female-lead-growth": ("女频大女主成长线包", 2, 6),
+        "short-drama-hooks": ("短剧钩子与反转包", 2, 6),
+        "short-drama-rhythm": ("短剧分集节奏与卡点包", 2, 6),
+        "suspense-clue-fairplay": ("悬疑线索公平性包", 2, 6),
+        "suspense-pacing-twist": ("悬疑节奏与反转包", 2, 6),
     }
     for pack_id, (name, prompt_count, card_count) in expected.items():
         pack = packs[pack_id]
@@ -211,16 +231,16 @@ def test_legacy_account_is_backfilled_and_retired_pack_items_are_pruned(
     prompt_ids = {item["id"] for item in prompts}
     assert user_prompt_id in prompt_ids
     assert stale_prompt_id not in prompt_ids
-    # 老的 8 条内置 + 后来新增的 11 条内置全部补齐，再加上 6 个内置包的 13 条提示词
-    assert len(prompts) == 19 + 13 + 1
+    # 老的 8 条内置 + 后来新增的 11 条内置全部补齐，再加上 12 个内置包的 25 条提示词
+    assert len(prompts) == 19 + BUILTIN_PROMPT_COUNT + 1
 
     cards = client.get("/api/v1/library/knowledge-cards", headers=auth_headers).json()["data"]
     assert all(item["id"] != stale_card_id for item in cards)
-    assert len(cards) == 53
+    assert len(cards) == BUILTIN_CARD_COUNT
 
     view = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
     assert {pack["id"] for pack in view["packs"]} == BUILTIN_PACK_IDS
-    assert view["installedCount"] == 6
+    assert view["installedCount"] == 12
 
 
 def test_library_state_lives_in_sidecar_so_old_clients_can_still_read(
@@ -279,8 +299,8 @@ def test_legacy_inline_state_fields_are_migrated_to_sidecar(
     prompts = client.get("/api/v1/library/prompts", headers=auth_headers).json()["data"]
     prompt_ids = {item["id"] for item in prompts}
     assert removed_id not in prompt_ids
-    # 18 条内置（删掉 1 条）+ 13 条包内提示词 − 被卸载的 romance-beats 包内 2 条
-    assert len(prompts) == (len(builtin_prompt_cards()) - 1) + 13 - 2
+    # 18 条内置（删掉 1 条）+ 25 条包内提示词 − 被卸载的 romance-beats 包内 2 条
+    assert len(prompts) == (len(builtin_prompt_cards()) - 1) + BUILTIN_PROMPT_COUNT - 2
 
     view = client.get("/api/v1/marketplace", headers=auth_headers).json()["data"]
     installed = {pack["id"] for pack in view["packs"] if pack["installed"]}

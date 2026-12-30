@@ -31,8 +31,33 @@ import type {
   TxtImportInput,
   TxtImportResult,
 } from "../types";
-import type { ApiRuntime } from "./core";
+import type { ApiRuntime, StreamHandlers } from "./core";
 import type { ModelMineView } from "../types/aiService";
+
+/**
+ * POST a generate endpoint with an idempotency key. When a delta handler is
+ * supplied the request goes to the endpoint's SSE twin (`/stream`) so the
+ * text renders as it is produced; otherwise the blocking endpoint is used.
+ */
+export function postGenerate<T>(
+  api: ApiRuntime,
+  path: string,
+  payload: unknown,
+  stream?: StreamHandlers,
+): Promise<T> {
+  const headers = { "Idempotency-Key": crypto.randomUUID() };
+  if (stream?.onDelta) {
+    return api.streamRequest<T>(`${path}/stream`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: stream.signal,
+    }, true, stream);
+  }
+  return api.request<T>(path, {
+    method: "POST", headers, body: JSON.stringify(payload),
+  }, true);
+}
 
 export const aiMethods = {
   // 2.0 A13/A14/A15: model config, context preview, candidate drafts.
@@ -98,11 +123,8 @@ export const aiMethods = {
     return this.request(`/api/v1/projects/${projectId}/draft/context-preview?chapterId=${encodeURIComponent(chapterId)}`);
   },
 
-  generateDraft(this: ApiRuntime, projectId: string, payload: DraftGenerateInput): Promise<DraftGenerateResult> {
-    return this.request(`/api/v1/projects/${projectId}/draft/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateDraft(this: ApiRuntime, projectId: string, payload: DraftGenerateInput, stream?: StreamHandlers): Promise<DraftGenerateResult> {
+    return postGenerate<DraftGenerateResult>(this, `/api/v1/projects/${projectId}/draft/generate`, payload, stream);
   },
 
   getContinueContextPreview(this: ApiRuntime,
@@ -114,11 +136,8 @@ export const aiMethods = {
     );
   },
 
-  generateContinue(this: ApiRuntime, projectId: string, payload: ContinueGenerateInput): Promise<ContinueGenerateResult> {
-    return this.request(`/api/v1/projects/${projectId}/continue/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateContinue(this: ApiRuntime, projectId: string, payload: ContinueGenerateInput, stream?: StreamHandlers): Promise<ContinueGenerateResult> {
+    return postGenerate<ContinueGenerateResult>(this, `/api/v1/projects/${projectId}/continue/generate`, payload, stream);
   },
 
   getReviewContextPreview(this: ApiRuntime, projectId: string, chapterId: string): Promise<ContextPreview> {
@@ -127,11 +146,8 @@ export const aiMethods = {
     );
   },
 
-  generateReview(this: ApiRuntime, projectId: string, payload: ReviewGenerateInput): Promise<ReviewResult> {
-    return this.request(`/api/v1/projects/${projectId}/review/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateReview(this: ApiRuntime, projectId: string, payload: ReviewGenerateInput, stream?: StreamHandlers): Promise<ReviewResult> {
+    return postGenerate<ReviewResult>(this, `/api/v1/projects/${projectId}/review/generate`, payload, stream);
   },
 
   // Studio framework: import a TXT / Markdown / DOCX book as chapters.
@@ -186,11 +202,8 @@ export const aiMethods = {
     );
   },
 
-  generateOutlineAi(this: ApiRuntime, projectId: string, payload: OutlineGenerateInput): Promise<OutlineResult> {
-    return this.request(`/api/v1/projects/${projectId}/outline-ai/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateOutlineAi(this: ApiRuntime, projectId: string, payload: OutlineGenerateInput, stream?: StreamHandlers): Promise<OutlineResult> {
+    return postGenerate<OutlineResult>(this, `/api/v1/projects/${projectId}/outline-ai/generate`, payload, stream);
   },
 
   getDeflavorContextPreview(this: ApiRuntime, projectId: string, chapterId: string): Promise<ContextPreview> {
@@ -199,11 +212,8 @@ export const aiMethods = {
     );
   },
 
-  generateDeflavor(this: ApiRuntime, projectId: string, payload: DeflavorGenerateInput): Promise<DeflavorGenerateResult> {
-    return this.request(`/api/v1/projects/${projectId}/deflavor/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateDeflavor(this: ApiRuntime, projectId: string, payload: DeflavorGenerateInput, stream?: StreamHandlers): Promise<DeflavorGenerateResult> {
+    return postGenerate<DeflavorGenerateResult>(this, `/api/v1/projects/${projectId}/deflavor/generate`, payload, stream);
   },
 
   // P0-1: selection rewrite (context preview + generate).
@@ -214,11 +224,8 @@ export const aiMethods = {
     });
   },
 
-  generateRewrite(this: ApiRuntime, projectId: string, payload: RewriteGenerateInput): Promise<RewriteGenerateResult> {
-    return this.request(`/api/v1/projects/${projectId}/rewrite/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateRewrite(this: ApiRuntime, projectId: string, payload: RewriteGenerateInput, stream?: StreamHandlers): Promise<RewriteGenerateResult> {
+    return postGenerate<RewriteGenerateResult>(this, `/api/v1/projects/${projectId}/rewrite/generate`, payload, stream);
   },
 
   // P0-2: local compliance check + formatting preview (no model, no cost).
@@ -245,11 +252,8 @@ export const aiMethods = {
     );
   },
 
-  generateBookMeta(this: ApiRuntime, projectId: string, payload: BookMetaGenerateInput): Promise<BookMetaGenerateResult> {
-    return this.request(`/api/v1/projects/${projectId}/book-meta/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateBookMeta(this: ApiRuntime, projectId: string, payload: BookMetaGenerateInput, stream?: StreamHandlers): Promise<BookMetaGenerateResult> {
+    return postGenerate<BookMetaGenerateResult>(this, `/api/v1/projects/${projectId}/book-meta/generate`, payload, stream);
   },
 
   // P1-5: creative toolbox (golden opening / golden finger / names).
@@ -261,11 +265,8 @@ export const aiMethods = {
     );
   },
 
-  generateCreative(this: ApiRuntime, projectId: string, payload: CreativeGenerateInput): Promise<CreativeGenerateResult> {
-    return this.request(`/api/v1/projects/${projectId}/creative/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateCreative(this: ApiRuntime, projectId: string, payload: CreativeGenerateInput, stream?: StreamHandlers): Promise<CreativeGenerateResult> {
+    return postGenerate<CreativeGenerateResult>(this, `/api/v1/projects/${projectId}/creative/generate`, payload, stream);
   },
 };
 

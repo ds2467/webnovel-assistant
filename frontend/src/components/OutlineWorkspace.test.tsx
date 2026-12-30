@@ -77,7 +77,7 @@ it("test_细纲生成_未勾选确认时禁用_勾选后携带侧重与分场数
   await userEvent.click(button);
   await waitFor(() => expect(api.generateOutlineAi).toHaveBeenCalledWith("p1", expect.objectContaining({
     chapterId: "c-1", instruction: "先抑后扬", sceneCount: 5, consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 });
 
 it("test_细纲结果_展示分场目的节拍冲突转折_声明只读参考", async () => {

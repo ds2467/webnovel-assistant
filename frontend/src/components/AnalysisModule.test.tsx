@@ -125,7 +125,7 @@ describe("AnalysisModule", () => {
     await userEvent.click(generateButton);
     await waitFor(() => expect(api.generateBookAnalysis).toHaveBeenCalledWith("ba-1234567890ab", {
       consentSendContext: true, instruction: "重点看钩子",
-    }));
+    }, expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 
     const reportRegion = await screen.findByRole("region", { name: "拆书报告" });
     expect(within(reportRegion).getByText(report.summary)).toBeInTheDocument();

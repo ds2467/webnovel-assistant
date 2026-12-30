@@ -26,6 +26,7 @@ from app.models import (
 )
 from app.use_cases.draft import recent_summaries
 from app.use_cases.execution import IdempotentExecutor, request_fingerprint
+from app.use_cases.memory import recall_memory_lines
 from app.use_cases.reference import reference_kwargs
 from app.storage.bible_repository import BibleRepository
 from app.storage.outline_repository import ChapterCardRepository
@@ -48,6 +49,7 @@ class ReviewService:
             chapter=record, card=card, settings=settings,
             character_names=chars, recent_summaries=summaries, body=record.body,
             **reference_kwargs(context.root),
+            memory_recall=recall_memory_lines(context, chapter_id),
         )
 
     def generate(
@@ -74,6 +76,7 @@ class ReviewService:
             chapter=record, card=card, settings=settings,
             character_names=chars, recent_summaries=summaries, body=record.body,
             **reference_kwargs(context.root),
+            memory_recall=recall_memory_lines(context, payload.chapterId, payload.focus),
         )
         focus = compose_prompt_instruction(
             payload.focus, payload.template_title, payload.template_content

@@ -55,7 +55,7 @@ it("test_选区改写_确认后才生成并显式替换选区", async () => {
   expect(api.generateRewrite).toHaveBeenCalledWith("p-1", {
     chapterId: "c-1", action: "expand", selection: "怀表滴答。",
     instruction: "", consentSendContext: true,
-  });
+  }, expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() }));
 
   const resultBox = await within(dialog).findByLabelText("选区改写结果");
   expect(within(resultBox).getByText("怀表在雨里滴答作响。")).toBeInTheDocument();
@@ -172,7 +172,7 @@ it("test_书名生成_采用候选后才写入作品信息并通知外部", asyn
   await user.click(generate);
   expect(api.generateBookMeta).toHaveBeenCalledWith("p-1", {
     kind: "title", instruction: "", consentSendContext: true,
-  });
+  }, expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() }));
 
   const results = await screen.findByLabelText("书名或简介候选");
   expect(within(results).getByText("雾都修表人")).toBeInTheDocument();
@@ -254,5 +254,5 @@ it("test_书名生成_无大纲设定且无附加要求时提示先补充", asyn
   await user.click(screen.getByRole("button", { name: "生成简介候选" }));
   expect(api.generateBookMeta).toHaveBeenCalledWith("p-1", {
     kind: "synopsis", instruction: "重生复仇爽文", consentSendContext: true,
-  });
+  }, expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() }));
 });

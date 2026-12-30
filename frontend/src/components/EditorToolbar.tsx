@@ -7,6 +7,19 @@ import { Icon, type IconName } from "./Icon";
 import type { SelectionTarget } from "./SelectionRewriteDialog";
 import { useSpeechReader } from "../editor/useSpeechReader";
 
+export interface EditorEnhanceControls {
+  highlight: boolean;
+  onToggleHighlight: () => void;
+  typewriter: boolean;
+  onToggleTypewriter: () => void;
+  markdown: boolean;
+  onToggleMarkdown: () => void;
+  paragraphFocus: boolean;
+  onToggleParagraphFocus: () => void;
+  wordHud: boolean;
+  onToggleWordHud: () => void;
+}
+
 interface EditorToolbarProps {
   body: string;
   readOnly: boolean;
@@ -28,6 +41,8 @@ interface EditorToolbarProps {
   onOpenFormat: () => void;
   onOpenCheck: () => void;
   onOpenExport: () => void;
+  /** B5 editor enhancement toggles; omitted by older callers/tests. */
+  enhancements?: EditorEnhanceControls;
 }
 
 interface FindMatch {
@@ -105,7 +120,7 @@ export function EditorToolbar({
   body, readOnly, canUndo, canRedo, textareaRef, openSearchToken = 0,
   searchPreset, onSearchPresetConsumed,
   onUndo, onRedo, onReplaceRange, onSelectionChange, onCaretRequest,
-  onOpenBible, onOpenMemo, onOpenFormat, onOpenCheck, onOpenExport,
+  onOpenBible, onOpenMemo, onOpenFormat, onOpenCheck, onOpenExport, enhancements,
 }: EditorToolbarProps) {
   const [findOpen, setFindOpen] = useState(false);
   const [ttsOpen, setTtsOpen] = useState(false);
@@ -312,6 +327,19 @@ export function EditorToolbar({
           onClick={onOpenMemo} />
         <ToolButton icon="speaker" label="朗读听校" title="用系统语音朗读选区或全文，边听边校对"
           active={ttsOpen || speech.status !== "idle"} disabled={!body} onClick={toggleTts} />
+        {enhancements && <>
+          <span className="editor-tool-sep" aria-hidden="true" />
+          <ToolButton icon="highlight" label="行内高亮" title="标出正文中的人物与词条，悬停查看设定浮卡（Ctrl+Shift+H）"
+            active={enhancements.highlight} onClick={enhancements.onToggleHighlight} />
+          <ToolButton icon="typewriter" label="打字机滚动" title="让光标所在行保持编辑区中部（Ctrl+Shift+T）"
+            active={enhancements.typewriter} onClick={enhancements.onToggleTypewriter} />
+          <ToolButton icon="markdown" label="Markdown 预览" title="分屏即时预览 Markdown，存储仍是纯文本（Ctrl+Shift+M）"
+            active={enhancements.markdown} onClick={enhancements.onToggleMarkdown} />
+          <ToolButton icon="paragraphFocus" label="段落聚焦" title="只突出光标所在段落，淡化其他段落（Ctrl+Shift+P）"
+            active={enhancements.paragraphFocus} onClick={enhancements.onToggleParagraphFocus} />
+          <ToolButton icon="wordHud" label="字数 HUD" title="显示本章实时字数与日更目标进度（Ctrl+Shift+U）"
+            active={enhancements.wordHud} onClick={enhancements.onToggleWordHud} />
+        </>}
         <ToolButton icon="export" label="导出" title="导出当前作品"
           onClick={onOpenExport} />
         {notice && <span className="editor-toolbar-notice" role="status">{notice}</span>}

@@ -75,7 +75,7 @@ it("test_去味生成_未勾选确认时禁用_勾选后携带要求", async () 
   await userEvent.click(button);
   await waitFor(() => expect(api.generateDeflavor).toHaveBeenCalledWith("p1", expect.objectContaining({
     chapterId: "c-1", instruction: "保留对白语气", consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 });
 
 it("test_去味结果_提示候选落点与替换正文_正文未改", async () => {

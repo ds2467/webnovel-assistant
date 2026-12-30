@@ -19,6 +19,8 @@ import { OutlineEditor } from "./OutlinePanel";
 import { OutlineGenerator } from "./OutlineGenerator";
 import { TYPE_LABELS } from "./BiblePanel";
 import { messageOf } from "../lib/errors";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
+import { AiStreamStatus } from "./AiStreamStatus";
 
 interface StudioDraftProps {
   draft: CreativeStudioDraft;
@@ -229,6 +231,8 @@ export function StandaloneDetailedOutlineWorkspace({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showConfig, setShowConfig] = useState(false);
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   useEffect(() => {
     setChapterKey((current) => (
@@ -266,7 +270,8 @@ export function StandaloneDetailedOutlineWorkspace({
   const generate = async () => {
     if (busy) return;
     if (!consent) { setError("请确认发送灵感草稿内容用于生成细纲。"); return; }
-    setBusy(true); setError(""); setNotice(""); setResult(null); setItemNotices({});
+    const controller = begin();
+    setBusy(true); setError(""); setNotice(""); setResult(null); setItemNotices({}); setLiveChars(0);
     try {
       const briefPayload = briefToPayload(brief);
       if (!briefPayload.instruction && selectedChapter) {
@@ -278,12 +283,16 @@ export function StandaloneDetailedOutlineWorkspace({
         count,
         consentSendContext: true,
         draft,
+      }, {
+        signal: controller.signal,
+        onDelta: (text) => setLiveChars((value) => value + text.length),
       });
       setResult(next);
     } catch (caught) {
-      setError(messageOf(caught, "细纲生成失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(caught, "细纲生成失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy(false);
+      setLiveChars(0);
     }
   };
 
@@ -392,8 +401,15 @@ export function StandaloneDetailedOutlineWorkspace({
           onClick={() => void generate()}>
           {busy ? "生成中，请耐心等待…" : "生成细纲候选"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
       </div>
+      <AiStreamStatus busy={busy} mode="progress" chars={liveChars} label="正在生成细纲候选" />
       {error && <p className="s1-error" role="alert">{error}</p>}
       {notice && <p className="library-status" role="status">{notice}</p>}
       {result && (
@@ -453,6 +469,8 @@ export function CreativeStudioMetaWorkspace({
   const [notice, setNotice] = useState("");
   const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
   const [showConfig, setShowConfig] = useState(false);
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   useEffect(() => { setKind(initialKind); }, [initialKind]);
   useEffect(() => { setCount(kind === "title" ? 6 : 3); }, [kind]);
@@ -483,7 +501,8 @@ export function CreativeStudioMetaWorkspace({
   const generate = async () => {
     if (busy) return;
     if (!consent) { setError("请确认发送灵感草稿内容后再生成。"); return; }
-    setBusy(true); setError(""); setNotice(""); setResult(null);
+    const controller = begin();
+    setBusy(true); setError(""); setNotice(""); setResult(null); setLiveChars(0);
     try {
       const defaultCount = kind === "title" ? 6 : 3;
       const next = await api.generateCreativeStudio({
@@ -492,12 +511,16 @@ export function CreativeStudioMetaWorkspace({
         ...(count !== defaultCount ? { count } : {}),
         consentSendContext: true,
         draft,
+      }, {
+        signal: controller.signal,
+        onDelta: (text) => setLiveChars((value) => value + text.length),
       });
       setResult(next);
     } catch (caught) {
-      setError(messageOf(caught, "生成失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(caught, "生成失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy(false);
+      setLiveChars(0);
     }
   };
 
@@ -582,8 +605,16 @@ export function CreativeStudioMetaWorkspace({
           onClick={() => void generate()}>
           {busy ? "生成中…" : kind === "title" ? "生成书名候选" : "生成简介候选"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
       </div>
+      <AiStreamStatus busy={busy} mode="progress" chars={liveChars}
+        label={kind === "title" ? "正在生成书名候选" : "正在生成简介候选"} />
       {error && <p className="s1-error" role="alert">{error}</p>}
       {notice && <p className="library-status" role="status">{notice}</p>}
       {result && (

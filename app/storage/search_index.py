@@ -6,6 +6,13 @@ import json
 from pathlib import Path
 import sqlite3
 
+from app.domain.embeddings import (
+    EMBEDDING_DIMS,
+    cosine,
+    embed_text,
+    pack_vector,
+    unpack_vector,
+)
 from app.domain.search import SearchDocument, SearchHit, search_tokens
 from app.models import ConflictError, SettingEntryType
 from app.storage.paths import PathGuard
@@ -21,6 +28,20 @@ class SourceFingerprint:
     size: int
     kind: str
     document_keys: tuple[str, ...]
+
+
+LEXICAL_WEIGHT = 0.5
+VECTOR_WEIGHT = 0.5
+
+
+@dataclass(frozen=True)
+class HybridHit:
+    """One fused FTS5 + local-vector hit with both component scores."""
+
+    document: SearchDocument
+    score: float
+    lexical_score: float
+    vector_score: float
 
 
 class SearchIndex:
@@ -91,6 +112,7 @@ class SearchIndex:
                     "DELETE FROM search_fts WHERE document_id = ?", (str(row[0]),)
                 )
                 connection.execute("DELETE FROM documents WHERE id = ?", (row[0],))
+                connection.execute("DELETE FROM vectors WHERE document_key = ?", (key,))
             for document in upserts:
                 self._upsert(connection, existing.get(document.key), document)
             for path in source_deletes:
@@ -116,6 +138,68 @@ class SearchIndex:
     ) -> list[SearchHit]:
         """Run a parameterized FTS query with optional kind and volume filters."""
 
+        with self._connect() as connection:
+            self._ensure_schema(connection)
+            rows = self._fts_rows(connection, query, kind, volume, limit)
+        return [_hit(row) for row in rows]
+
+    def hybrid_search(
+        self,
+        query: str,
+        kind: str | tuple[str, ...] | None,
+        volume: str | None,
+        limit: int,
+    ) -> list[HybridHit]:
+        """Fuse FTS5 relevance with local-vector cosine similarity.
+
+        Documents missing a stored vector (for example an index created before
+        vectors existed) are backfilled on the fly inside the same connection.
+        """
+
+        query_vector = embed_text(query)
+        if not any(query_vector):
+            return []
+        with self._connect() as connection:
+            self._ensure_schema(connection)
+            candidates = self._candidate_rows(connection, kind, volume)
+            if not candidates:
+                return []
+            vectors = self._vectors_for(connection, candidates)
+            lexical_rows = self._fts_rows(
+                connection, query, kind, volume, max(limit * 4, 40)
+            )
+
+        score_by_key: dict[str, float] = {}
+        for row in lexical_rows:
+            key = row[0]
+            score_by_key[key] = max(0.0, -float(row[7]))
+        best_lexical = max(score_by_key.values()) if score_by_key else 0.0
+
+        fused: list[HybridHit] = []
+        for document in candidates:
+            lexical_raw = score_by_key.get(document.key, 0.0)
+            lexical_score = lexical_raw / best_lexical if best_lexical > 0 else 0.0
+            vector_score = cosine(query_vector, vectors.get(document.key, []))
+            score = LEXICAL_WEIGHT * lexical_score + VECTOR_WEIGHT * vector_score
+            if score <= 0.0:
+                continue
+            fused.append(HybridHit(
+                document=document,
+                score=round(score, 6),
+                lexical_score=round(lexical_score, 6),
+                vector_score=round(vector_score, 6),
+            ))
+        fused.sort(key=lambda hit: (-hit.score, hit.document.key))
+        return fused[:limit]
+
+    def _fts_rows(
+        self,
+        connection: sqlite3.Connection,
+        query: str,
+        kind: str | tuple[str, ...] | None,
+        volume: str | None,
+        limit: int,
+    ) -> list[tuple]:
         expression = " AND ".join(search_tokens(query))
         if not expression:
             return []
@@ -126,7 +210,11 @@ class SearchIndex:
             "WHERE search_fts MATCH ?"
         )
         parameters: list[object] = [expression]
-        if kind is not None:
+        if isinstance(kind, (tuple, list, set)):
+            kinds = list(kind)
+            sql += " AND d.kind IN (" + ", ".join("?" for _ in kinds) + ")"
+            parameters.extend(kinds)
+        elif kind is not None:
             sql += " AND d.kind = ?"
             parameters.append(kind)
         if volume is not None:
@@ -134,10 +222,55 @@ class SearchIndex:
             parameters.append(volume)
         sql += " ORDER BY bm25(search_fts), d.document_key LIMIT ?"
         parameters.append(limit)
-        with self._connect() as connection:
-            self._ensure_schema(connection)
-            rows = connection.execute(sql, parameters).fetchall()
-        return [_hit(row) for row in rows]
+        return connection.execute(sql, parameters).fetchall()
+
+    def _candidate_rows(
+        self,
+        connection: sqlite3.Connection,
+        kind: str | tuple[str, ...] | None,
+        volume: str | None,
+    ) -> list[SearchDocument]:
+        sql = (
+            "SELECT document_key, kind, resource_id, title, volume, content_hash, body "
+            "FROM documents"
+        )
+        clauses: list[str] = []
+        parameters: list[object] = []
+        if isinstance(kind, (tuple, list, set)):
+            kinds = list(kind)
+            clauses.append("kind IN (" + ", ".join("?" for _ in kinds) + ")")
+            parameters.extend(kinds)
+        elif kind is not None:
+            clauses.append("kind = ?")
+            parameters.append(kind)
+        if volume is not None:
+            clauses.append("volume = ?")
+            parameters.append(volume)
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY document_key"
+        return [SearchDocument(*row) for row in connection.execute(sql, parameters).fetchall()]
+
+    def _vectors_for(
+        self, connection: sqlite3.Connection, documents: list[SearchDocument]
+    ) -> dict[str, list[float]]:
+        stored = {
+            row[0]: unpack_vector(row[1], int(row[2]))
+            for row in connection.execute(
+                "SELECT document_key, vector, dims FROM vectors"
+            ).fetchall()
+        }
+        result: dict[str, list[float]] = {}
+        for document in documents:
+            vector = stored.get(document.key)
+            if vector is None or len(vector) != EMBEDDING_DIMS:
+                vector = embed_text(f"{document.title} {document.body}")
+                connection.execute(
+                    "INSERT OR REPLACE INTO vectors (document_key, dims, vector) VALUES (?, ?, ?)",
+                    (document.key, len(vector), pack_vector(vector)),
+                )
+            result[document.key] = vector
+        return result
 
     @contextmanager
     def _connect(self):
@@ -170,6 +303,10 @@ class SearchIndex:
             "path TEXT PRIMARY KEY, mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL, "
             "kind TEXT NOT NULL, document_keys TEXT NOT NULL)"
         )
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS vectors ("
+            "document_key TEXT PRIMARY KEY, dims INTEGER NOT NULL, vector BLOB NOT NULL)"
+        )
 
     def _existing_documents(self, connection: sqlite3.Connection) -> dict[str, tuple]:
         return {
@@ -186,6 +323,7 @@ class SearchIndex:
                 continue
             connection.execute("DELETE FROM search_fts WHERE document_id = ?", (str(row[0]),))
             connection.execute("DELETE FROM documents WHERE id = ?", (row[0],))
+            connection.execute("DELETE FROM vectors WHERE document_key = ?", (key,))
 
     def _upsert(self, connection, existing, document: SearchDocument) -> None:
         values = _document_values(document)
@@ -197,6 +335,7 @@ class SearchIndex:
                 values,
             )
             self._write_tokens(connection, cursor.lastrowid, document)
+            self._write_vector(connection, document)
             return
         document_id = existing[0]
         # Compare every indexed field, not only content_hash: renaming a chapter
@@ -210,6 +349,14 @@ class SearchIndex:
         )
         connection.execute("DELETE FROM search_fts WHERE document_id = ?", (str(document_id),))
         self._write_tokens(connection, document_id, document)
+        self._write_vector(connection, document)
+
+    def _write_vector(self, connection, document: SearchDocument) -> None:
+        vector = embed_text(f"{document.title} {document.body}")
+        connection.execute(
+            "INSERT OR REPLACE INTO vectors (document_key, dims, vector) VALUES (?, ?, ?)",
+            (document.key, len(vector), pack_vector(vector)),
+        )
 
     def _write_tokens(self, connection, document_id: int, document: SearchDocument) -> None:
         tokens = " ".join(search_tokens(f"{document.title} {document.body}"))

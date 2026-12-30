@@ -75,3 +75,81 @@ export interface SkillGenerateResult {
   estimatedCostCny: number;
   note: string;
 }
+
+// B4: online skill plaza (central service). Packs are shared by authors, no pricing.
+export type OnlinePackSort = "hot" | "new" | "rating";
+
+export interface OnlinePackView {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  ownerName: string;
+  description: string;
+  kind: PluginKind;
+  tags: string[];
+  promptCount: number;
+  cardCount: number;
+  promptTitles: string[];
+  cardTitles: string[];
+  downloads: number;
+  ratingAverage: number;
+  ratingCount: number;
+  myRating: number | null;
+  mine: boolean;
+  official: boolean;
+  publishedAt: string;
+  updatedAt: string;
+}
+
+export interface OnlineMarketplaceView {
+  packs: OnlinePackView[];
+  total: number;
+  query: string;
+  tag: string;
+  sort: OnlinePackSort;
+  available: boolean;
+  note: string;
+}
+
+export interface OnlinePackPublishLocalRequest {
+  packId: string;
+}
+
+export interface OnlinePackRatingRequest {
+  stars: number;
+  comment: string;
+}
+
+export interface OnlinePackUnpublishRequest {
+  confirmation: string;
+}
+
+export interface OnlinePackRatingResult {
+  packId: string;
+  ratingAverage: number;
+  ratingCount: number;
+  myRating: number | null;
+}
+
+export interface OnlinePackPublishResult {
+  pack: OnlinePackView;
+}
+
+export interface OnlinePackUnpublishResult {
+  packId: string;
+}
+
+export interface OnlinePackInstallResult {
+  packId: string;
+  name: string;
+  version: string;
+  promptsAdded: number;
+  cardsAdded: number;
+  installedAt: string;
+  downloads: number;
+  ratingAverage: number;
+  ratingCount: number;
+  myRating: number | null;
+  note: string;
+}

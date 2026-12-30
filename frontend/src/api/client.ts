@@ -9,6 +9,9 @@ import { styleMethods } from "./style";
 import { aiMethods } from "./ai";
 import { creativeMethods } from "./creative";
 import { libraryMethods } from "./library";
+import { memoryMethods } from "./memory";
+import { syncMethods } from "./sync";
+import { checkupMethods } from "./checkup";
 
 /**
  * Workbench client facade. Domain groups live in sibling modules and are
@@ -16,7 +19,7 @@ import { libraryMethods } from "./library";
  * its exact signature.
  */
 export interface WorkbenchApi
-  extends StripThis<typeof projectMethods>, StripThis<typeof chapterMethods>, StripThis<typeof backupMethods>, StripThis<typeof settingsMethods>, StripThis<typeof materialsMethods>, StripThis<typeof styleMethods>, StripThis<typeof aiMethods>, StripThis<typeof creativeMethods>, StripThis<typeof libraryMethods> {}
+  extends StripThis<typeof projectMethods>, StripThis<typeof chapterMethods>, StripThis<typeof backupMethods>, StripThis<typeof settingsMethods>, StripThis<typeof materialsMethods>, StripThis<typeof styleMethods>, StripThis<typeof aiMethods>, StripThis<typeof creativeMethods>, StripThis<typeof libraryMethods>, StripThis<typeof memoryMethods>, StripThis<typeof syncMethods>, StripThis<typeof checkupMethods> {}
 
 export class WorkbenchApi extends ApiClientCore {}
 
@@ -31,4 +34,7 @@ Object.assign(
   aiMethods,
   creativeMethods,
   libraryMethods,
+  memoryMethods,
+  syncMethods,
+  checkupMethods,
 );

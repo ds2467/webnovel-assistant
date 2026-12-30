@@ -46,6 +46,7 @@ export function resetLocalPreferencesCache(): void {
         key === NAV_COLLAPSED_KEY
         || key === GUIDE_DISMISSED_KEY
         || key === "shimo:focus-settings"
+        || key === "shimo:editor-enhance"
         || (key !== null && key.startsWith(RAIL_WIDTH_PREFIX))
       ) {
         keys.push(key);

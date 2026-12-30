@@ -202,3 +202,22 @@ it("test_风格页签_挂载本地风格档案工作面", async () => {
   await waitFor(() => expect(getStyleProfile).toHaveBeenCalledWith("project-1"));
   expect(screen.getByRole("heading", { name: /风格档案/ })).toBeInTheDocument();
 });
+
+it("test_体检页签_挂载章节体检工作面", async () => {
+  const runCheckup = vi.fn().mockResolvedValue({
+    chapterId: "c-1", chapterTitle: "雨夜", wordCount: 17, sourceHash: hash,
+    generatedAt: "2026-12-31T00:00:00Z", verdict: "pass",
+    counts: { passCount: 12, warnCount: 0, failCount: 0 },
+    items: [{ code: "S0", name: "单章字数", status: "pass", value: "2200 字", target: "2100–2600 字",
+      advice: "", veto: true }],
+    appliedTargets: ["未设置风格档案目标：按默认量化规则体检"],
+    note: "体检为本地确定性规则（不调用模型）。",
+  });
+  const api = fakeApi({ runCheckup });
+  mount(api);
+  await userEvent.click(screen.getByRole("tab", { name: "体检" }));
+  expect(screen.getByRole("heading", { name: "章节风格体检" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "一键体检" }));
+  await waitFor(() => expect(runCheckup).toHaveBeenCalledWith("project-1", "c-1"));
+  expect(await screen.findByText("体检结论：通过")).toBeInTheDocument();
+});

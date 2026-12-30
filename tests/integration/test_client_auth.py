@@ -109,6 +109,55 @@ class CentralTestClientAdapter:
             or {}
         )
 
+    # --- B4: online skill marketplace ------------------------------------
+
+    def market_list(
+        self, query: str = "", tag: str = "", sort: str = "hot", token: str | None = None
+    ) -> dict:
+        from urllib.parse import urlencode
+
+        params = urlencode({"query": query, "tag": tag, "sort": sort})
+        return self._call("GET", f"/api/central/market/packs?{params}", token=token) or {}
+
+    def market_detail(self, pack_id: str, token: str | None = None) -> dict:
+        return self._call("GET", f"/api/central/market/packs/{pack_id}", token=token) or {}
+
+    def market_publish(self, token: str, csrf: str, package: dict) -> dict:
+        return (
+            self._call(
+                "POST", "/api/central/market/packs", {"package": package},
+                token=token, csrf=csrf,
+            )
+            or {}
+        )
+
+    def market_download(self, token: str, csrf: str, pack_id: str) -> dict:
+        return (
+            self._call(
+                "POST", f"/api/central/market/packs/{pack_id}/downloads", {},
+                token=token, csrf=csrf,
+            )
+            or {}
+        )
+
+    def market_rate(self, token: str, csrf: str, pack_id: str, payload: dict) -> dict:
+        return (
+            self._call(
+                "POST", f"/api/central/market/packs/{pack_id}/ratings", payload,
+                token=token, csrf=csrf,
+            )
+            or {}
+        )
+
+    def market_unpublish(self, token: str, csrf: str, pack_id: str) -> dict:
+        return (
+            self._call(
+                "DELETE", f"/api/central/market/packs/{pack_id}", {},
+                token=token, csrf=csrf,
+            )
+            or {}
+        )
+
     def ai_generate(
         self, token: str, csrf: str, payload: dict, idempotency_key: str | None = None
     ) -> dict:
@@ -124,6 +173,68 @@ class CentralTestClientAdapter:
             )
             or {}
         )
+
+    def ai_generate_stream(
+        self,
+        token: str,
+        csrf: str,
+        payload: dict,
+        on_delta,
+        timeout: float = 180.0,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Exercise the SSE gateway route through the in-process TestClient."""
+
+        import json as _json
+
+        extra = {
+            "Authorization": f"Bearer {token}",
+            "X-CSRF-Token": csrf,
+            "Accept": "text/event-stream",
+            "Idempotency-Key": (idempotency_key or "").strip() or "test-stream-key",
+        }
+        response = self._central.post(
+            "/api/central/ai/generate/stream", headers=extra, json=payload
+        )
+        if response.status_code >= 400:
+            try:
+                body = response.json()
+            except ValueError:
+                body = {}
+            raise WorkbenchError(
+                str(body.get("code") or "CENTRAL_REQUEST_FAILED"),
+                str(body.get("message") or "中心服务请求失败"),
+                response.status_code,
+            )
+        event = ""
+        result = None
+        for line in response.text.splitlines():
+            if not line:
+                event = ""
+                continue
+            if line.startswith(":"):
+                continue
+            if line.startswith("event:"):
+                event = line[6:].strip()
+                continue
+            if not line.startswith("data:"):
+                continue
+            frame = _json.loads(line[5:].strip())
+            if event == "delta" and isinstance(frame.get("text"), str):
+                on_delta(frame["text"])
+            elif event == "done":
+                result = frame.get("result")
+            elif event == "error":
+                raise WorkbenchError(
+                    str(frame.get("code") or "CENTRAL_REQUEST_FAILED"),
+                    str(frame.get("message") or "中心服务请求失败"),
+                    int(frame.get("status") or 502),
+                )
+        if not isinstance(result, dict):
+            raise WorkbenchError(
+                "CENTRAL_INVALID_RESPONSE", "中心服务返回了无法识别的响应", 502
+            )
+        return result
 
 
 def _build_clients(tmp_path: Path, *, standalone: bool = False):

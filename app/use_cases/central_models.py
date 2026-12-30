@@ -37,12 +37,16 @@ from app.llm_gateway import (
     DEFAULT_INPUT_CNY_PER_M,
     DEFAULT_OUTPUT_CNY_PER_M,
     LLMUnavailableError,
+    StreamTransport,
+    default_stream_transport,
     estimate_tokens,
     parse_token_usage,
+    stream_chunk_piece,
 )
 from app.model_compat import is_kimi_k3_model
 from app.models import BusinessRuleError, NotFoundError, WorkbenchError
 from app.storage.central_db import CentralDB
+from app.streaming import DeltaSink, StreamCancelled
 from app.upstream_guard import validate_upstream_url
 from app.timeutil import (
     QUOTA_TIMEZONE_NAME,
@@ -150,9 +154,11 @@ class CentralModelService:
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
         backoff: float = DEFAULT_BACKOFF,
         sleep: Callable[[float], None] = time.sleep,
+        stream_transport: StreamTransport | None = None,
     ):
         self._db = db
         self._transport = transport or _default_transport
+        self._stream_transport = stream_transport or default_stream_transport
         self._timeout = timeout
         self._max_attempts = max_attempts
         self._backoff = backoff
@@ -619,7 +625,17 @@ class CentralModelService:
         user_id: str,
         payload: AiGenerateRequest,
         idempotency_key: str = "",
+        *,
+        sink: DeltaSink | None = None,
     ) -> AiGenerateResult:
+        """Run one metered generation.
+
+        ``sink`` turns the call into a streaming one: every text delta is
+        forwarded as it arrives while quota, idempotency and usage accounting
+        behave exactly like the blocking path.  A replayed idempotent key
+        re-emits the cached answer as a single delta instead of paying twice.
+        """
+
         key = (idempotency_key or "").strip()[:128]
         request_hash = hashlib.sha256(
             json.dumps(
@@ -629,17 +645,30 @@ class CentralModelService:
         if key:
             cached = self._cached_idempotent(user_id, key, request_hash)
             if cached is not None:
+                self._replay(cached, sink)
                 return cached
         lock = self._user_lock(user_id)
         with lock:
             if key:
                 cached = self._cached_idempotent(user_id, key, request_hash)
                 if cached is not None:
+                    self._replay(cached, sink)
                     return cached
-            return self._generate_locked(user_id, payload, key, request_hash)
+            return self._generate_locked(user_id, payload, key, request_hash, sink=sink)
+
+    @staticmethod
+    def _replay(cached: AiGenerateResult, sink: DeltaSink | None) -> None:
+        if sink is not None and cached.text:
+            sink(cached.text)
 
     def _generate_locked(
-        self, user_id: str, payload: AiGenerateRequest, key: str, request_hash: str
+        self,
+        user_id: str,
+        payload: AiGenerateRequest,
+        key: str,
+        request_hash: str,
+        *,
+        sink: DeltaSink | None = None,
     ) -> AiGenerateResult:
         """Resolve quotas and execute one upstream generation under the user lock."""
 
@@ -664,27 +693,65 @@ class CentralModelService:
             )
         messages = [{"role": m.role, "content": m.content} for m in payload.messages]
         started = time.monotonic()
+        operation = payload.operation.strip()[:50]
+        chunks: list[str] = []
+        prompt_chars = sum(len(str(m.get("content", ""))) for m in messages)
+
+        def emit(text: str) -> None:
+            chunks.append(text)
+            if sink is not None:
+                sink(text)
+
         try:
-            outcome = self._call_upstream(
-                channel,
-                messages,
-                temperature=payload.temperature,
-                max_tokens=payload.max_tokens,
-                max_attempts=self._max_attempts,
-            )
-        except LLMUnavailableError as exc:
-            self._record_usage(
-                user_id=user_id,
-                channel=channel,
-                prompt_tokens=0,
-                completion_tokens=0,
-                cost=0.0,
-                ok=False,
-                error_code=exc.code,
-                operation=payload.operation.strip()[:50],
-                latency_ms=_elapsed_ms(started),
-                usage_reported=False,
-            )
+            if sink is None:
+                outcome = self._call_upstream(
+                    channel,
+                    messages,
+                    temperature=payload.temperature,
+                    max_tokens=payload.max_tokens,
+                    max_attempts=self._max_attempts,
+                )
+            else:
+                outcome = self._call_upstream_stream(
+                    channel,
+                    messages,
+                    temperature=payload.temperature,
+                    max_tokens=payload.max_tokens,
+                    max_attempts=self._max_attempts,
+                    sink=emit,
+                )
+        except (StreamCancelled, LLMUnavailableError) as exc:
+            if chunks:
+                # The provider already generated (and bills) these tokens: a
+                # cancelled or interrupted stream is charged from the text
+                # delivered so far and booked as consumed usage.
+                self._record_partial_usage(
+                    user_id=user_id,
+                    channel=channel,
+                    chunks=chunks,
+                    prompt_chars=prompt_chars,
+                    error_code=(
+                        "E_STREAM_CANCELLED"
+                        if isinstance(exc, StreamCancelled)
+                        else exc.code
+                    ),
+                    operation=operation,
+                    started=started,
+                    deduct_balance=balance is not None,
+                )
+            elif isinstance(exc, LLMUnavailableError):
+                self._record_usage(
+                    user_id=user_id,
+                    channel=channel,
+                    prompt_tokens=0,
+                    completion_tokens=0,
+                    cost=0.0,
+                    ok=False,
+                    error_code=exc.code,
+                    operation=operation,
+                    latency_ms=_elapsed_ms(started),
+                    usage_reported=False,
+                )
             raise
         prompt_tokens = outcome["prompt_tokens"]
         completion_tokens = outcome["completion_tokens"]
@@ -697,7 +764,7 @@ class CentralModelService:
             cost=cost,
             ok=True,
             error_code="",
-            operation=payload.operation.strip()[:50],
+            operation=operation,
             latency_ms=outcome["latency_ms"],
             usage_reported=outcome["usage_reported"],
             deduct_balance=balance is not None,
@@ -723,6 +790,36 @@ class CentralModelService:
         if key:
             self._save_idempotent(user_id, key, request_hash, result)
         return result
+
+    def _record_partial_usage(
+        self,
+        *,
+        user_id: str,
+        channel,
+        chunks: list[str],
+        prompt_chars: int,
+        error_code: str,
+        operation: str,
+        started: float,
+        deduct_balance: bool,
+    ) -> None:
+        text = "".join(chunks)
+        prompt_tokens = estimate_tokens("x" * prompt_chars)
+        completion_tokens = estimate_tokens(text)
+        cost = self._compute_cost(channel, prompt_tokens, completion_tokens)
+        self._record_usage(
+            user_id=user_id,
+            channel=channel,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            cost=cost,
+            ok=True,
+            error_code=error_code,
+            operation=operation,
+            latency_ms=_elapsed_ms(started),
+            usage_reported=False,
+            deduct_balance=deduct_balance,
+        )
 
     def _cached_idempotent(
         self, user_id: str, key: str, request_hash: str
@@ -947,6 +1044,140 @@ class CentralModelService:
                 continue
             if status == 200:
                 return self._parse_upstream_success(raw, channel, messages, started, attempt)
+            if status in (401, 403):
+                raise LLMUnavailableError("E_LLM_AUTH", "模型密钥无效或无权限，请联系管理员检查通道配置")
+            if status == 429:
+                last_code = "E_LLM_QUOTA_EXCEEDED"
+                if attempt < max_attempts:
+                    self._sleep(self._backoff * attempt)
+                continue
+            if 500 <= status < 600:
+                last_code = "E_LLM_UNAVAILABLE"
+                if attempt < max_attempts:
+                    self._sleep(self._backoff * attempt)
+                continue
+            raise LLMUnavailableError("E_LLM_BAD_REQUEST", "模型请求被拒绝，请稍后重试")
+        if last_code == "E_LLM_QUOTA_EXCEEDED":
+            raise LLMUnavailableError(last_code, "模型服务被限流，请稍后重试")
+        if last_code == "E_LLM_TIMEOUT":
+            raise LLMUnavailableError(last_code, "模型响应超时，已重试仍不可用")
+        raise LLMUnavailableError(last_code, "模型服务暂不可用，已重试仍失败")
+
+    def _stream_body(
+        self,
+        channel,
+        messages: list[dict],
+        *,
+        temperature: float,
+        max_tokens: int,
+        include_usage: bool,
+    ) -> bytes:
+        body_payload: dict[str, object] = {
+            "model": channel["model"],
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        if include_usage:
+            body_payload["stream_options"] = {"include_usage": True}
+        if not is_kimi_k3_model(channel["model"]):
+            body_payload["temperature"] = temperature
+        if channel["disable_thinking"]:
+            body_payload["thinking"] = {"type": "disabled"}
+        return json.dumps(body_payload, ensure_ascii=False).encode("utf-8")
+
+    def _call_upstream_stream(
+        self,
+        channel,
+        messages: list[dict],
+        *,
+        temperature: float,
+        max_tokens: int,
+        max_attempts: int,
+        sink: DeltaSink,
+    ) -> dict:
+        """Stream one upstream completion, forwarding deltas to ``sink``.
+
+        Retry rules mirror the blocking call: auth and bad requests fail fast,
+        quota/5xx retry while nothing has been delivered yet; once a delta has
+        reached the caller an interruption fails immediately so the reader
+        never sees duplicated prose.
+        """
+
+        url = f"{validate_upstream_url(str(channel['base_url']))}/chat/completions"
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "text/event-stream",
+            "Authorization": f"Bearer {channel['api_key']}",
+        }
+        started = time.monotonic()
+        last_code = "E_LLM_UNAVAILABLE"
+        include_usage = True
+        attempt = 0
+        while attempt < max_attempts:
+            attempt += 1
+            body = self._stream_body(
+                channel,
+                messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                include_usage=include_usage,
+            )
+            chunks: list[str] = []
+            state: dict = {"usage": None, "finish_reason": ""}
+
+            def on_data(data: str, chunks=chunks, state=state) -> None:
+                piece = stream_chunk_piece(data, state)
+                if piece:
+                    chunks.append(piece)
+                    sink(piece)
+
+            try:
+                status = self._stream_transport(url, headers, body, self._timeout, on_data)
+            except StreamCancelled:
+                raise
+            except LLMUnavailableError:
+                raise
+            except (urllib.error.URLError, TimeoutError, OSError):
+                if chunks:
+                    raise LLMUnavailableError(
+                        "E_LLM_STREAM_INTERRUPTED", "模型连接中断，生成未完成，请重试"
+                    ) from None
+                last_code = "E_LLM_TIMEOUT" if attempt == max_attempts else last_code
+                if attempt < max_attempts:
+                    self._sleep(self._backoff * attempt)
+                continue
+
+            if status == 400 and include_usage:
+                # Older OpenAI-compatible gateways reject stream_options.
+                include_usage = False
+                attempt -= 1
+                continue
+            if status == 200:
+                text = "".join(chunks)
+                if not text.strip():
+                    raise LLMUnavailableError("E_LLM_EMPTY", "模型返回空内容")
+                prompt_tokens, completion_tokens, usage_reported = parse_token_usage(
+                    state.get("usage")
+                )
+                if not usage_reported:
+                    prompt_chars = sum(len(str(m.get("content", ""))) for m in messages)
+                    prompt_tokens = estimate_tokens("x" * prompt_chars)
+                    completion_tokens = estimate_tokens(text)
+                finish_reason = state.get("finish_reason") or ""
+                return {
+                    "text": text,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "usage_reported": usage_reported,
+                    "finish_reason": finish_reason if isinstance(finish_reason, str) else "",
+                    "latency_ms": _elapsed_ms(started),
+                    "attempts": attempt,
+                }
+            if chunks:
+                raise LLMUnavailableError(
+                    "E_LLM_STREAM_INTERRUPTED", "模型连接中断，生成未完成，请重试"
+                )
             if status in (401, 403):
                 raise LLMUnavailableError("E_LLM_AUTH", "模型密钥无效或无权限，请联系管理员检查通道配置")
             if status == 429:

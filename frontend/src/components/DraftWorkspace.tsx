@@ -9,7 +9,9 @@ import type {
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
+import { useAiStream } from "../lib/useAiStream";
 
 interface DraftWorkspaceProps {
   projectId: string;
@@ -30,19 +32,20 @@ const READINESS_LABEL: Record<string, string> = {
  * 2.0 A11 candidate-draft workspace. The author sees exactly what would be sent
  * (A14), opts in per generation, and the result becomes an AI candidate that
  * never touches the manuscript until the usual adoption step (A9).
+ *
+ * B1: generation streams over SSE — prose renders as it arrives, and the
+ * author can cancel at any time (a cancelled call leaves no candidate).
  */
 export function DraftWorkspace({ projectId, chapter, api, readOnly, active = true }: DraftWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
-  const [result, setResult] = useState<DraftGenerateResult | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
   const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [maxChars, setMaxChars] = useState(1200);
   const [consent, setConsent] = useState(false);
+  const { result, error, busy, liveText, run, cancel, setError } = useAiStream<DraftGenerateResult>();
 
   const reload = useCallback(async () => {
     try {
@@ -56,7 +59,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
     } catch (err) {
       setError(messageOf(err, "读取草稿配置失败。"));
     }
-  }, [api, projectId, chapter]);
+  }, [api, projectId, chapter, setError]);
 
   useEffect(() => {
     if (active) void reload();
@@ -65,9 +68,8 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
   const generate = async () => {
     if (readOnly || !chapter) return;
     if (!consent) { setError("请确认发送本次上下文后再生成。"); return; }
-    setBusy(true); setError(""); setResult(null);
-    try {
-      const next = await api.generateDraft(projectId, {
+    await run(
+      ({ onDelta, signal }) => api.generateDraft(projectId, {
         chapterId: chapter.id,
         instruction: instruction.trim(),
         ...(template.templateContent.trim()
@@ -75,14 +77,10 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
           : {}),
         maxChars,
         consentSendContext: true,
-      });
-      setResult(next);
-    } catch (err) {
-      setError(messageOf(err, "草稿生成失败，请检查模型配置后重试。"));
-    } finally {
-      setBusy(false);
-      setLedgerNonce((n) => n + 1);
-    }
+      }, { onDelta, signal }),
+      { fallback: "草稿生成失败，请检查模型配置后重试。" },
+    );
+    setLedgerNonce((n) => n + 1);
   };
 
   if (!chapter) {
@@ -132,8 +130,16 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
           disabled={busy || readOnly || !config?.keyConfigured || !consent}>
           {busy ? "生成中…" : "生成候选草稿"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && !readOnly && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
       </div>
+
+      <AiStreamStatus busy={busy} liveText={liveText} label="正在生成草稿" />
 
       {error && <p className="s1-error" role="alert">{error}</p>}
 
@@ -156,4 +162,3 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
     </section>
   );
 }
-

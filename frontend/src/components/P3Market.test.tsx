@@ -270,7 +270,10 @@ describe("P3-28 template and plugin market", () => {
     await userEvent.click(screen.getByRole("button", { name: "AI 生成技能包" }));
     await userEvent.type(screen.getByLabelText("技能需求描述"), "开篇钩子设计");
     await userEvent.click(screen.getByRole("button", { name: "生成技能包" }));
-    await waitFor(() => expect(api.generateSkillPack).toHaveBeenCalledWith({ idea: "开篇钩子设计" }));
+    await waitFor(() => expect(api.generateSkillPack).toHaveBeenCalledWith(
+      { idea: "开篇钩子设计" },
+      expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() }),
+    ));
     expect(await screen.findByLabelText("技能名")).toHaveValue("黄金三章钩子设计");
     expect(screen.getByText("这是预览，还没有保存。")).toBeInTheDocument();
 

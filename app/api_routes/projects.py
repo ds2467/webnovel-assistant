@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import BackgroundTasks, FastAPI, Query, Request
 from fastapi.responses import Response
 
 from app.api_common import (
@@ -20,6 +20,7 @@ from app.api_common import (
     success,
 )
 from app.models import *  # noqa: F401,F403
+from app.api_routes.memory import schedule_auto_memory
 
 
 def register_project_routes(app: FastAPI) -> None:
@@ -252,7 +253,13 @@ def register_project_routes(app: FastAPI) -> None:
         return success(receipt, 201)
 
     @app.post("/api/v1/projects/{project_id}/chapters/{chapter_id}/saves")
-    def save_chapter(project_id: str, chapter_id: str, payload: EmptyRequest, request: Request):
+    def save_chapter(
+        project_id: str,
+        chapter_id: str,
+        payload: EmptyRequest,
+        request: Request,
+        background_tasks: BackgroundTasks,
+    ):
         require_write(request)
         context = project_context(request, project_id, write=True)
         result = request.app.state.chapter_service.save_chapter(
@@ -261,6 +268,7 @@ def register_project_routes(app: FastAPI) -> None:
             required_header(request, "If-Match"),
             required_header(request, "Idempotency-Key"),
         )
+        schedule_auto_memory(background_tasks, request, context, chapter_id, "save")
         return success(result)
 
     @app.get("/api/v1/projects/{project_id}/chapters/{chapter_id}/recovery-candidates")
@@ -536,6 +544,7 @@ def register_project_routes(app: FastAPI) -> None:
         candidate_id: str,
         payload: CandidateAdoptRequest,
         request: Request,
+        background_tasks: BackgroundTasks,
     ):
         require_write(request)
         context = project_context(request, project_id, write=True)
@@ -551,6 +560,7 @@ def register_project_routes(app: FastAPI) -> None:
             "audit operation=candidate_adopt project_id=%s chapter_id=%s candidate_id=%s mode=%s",
             context.project_id, chapter_id, candidate_id, payload.mode,
         )
+        schedule_auto_memory(background_tasks, request, context, chapter_id, "adopt")
         return success(result)
 
     @app.post(

@@ -40,6 +40,7 @@ from app.contracts.auth import (
     RegistrationSettingsUpdateRequest,
 )
 from app.models import AuthenticationError, WorkbenchError
+from app.streaming import current_delta_sink, sse_generation
 from app.use_cases.central_auth import ADMIN_TICKET_TTL_SECONDS
 from app.versioning import APP_VERSION, QUOTA_TIMEZONE, get_min_client_version
 
@@ -247,6 +248,28 @@ def register_central_routes(app: FastAPI) -> None:
                 idempotency_key=request.headers.get("Idempotency-Key", ""),
             )
         )
+
+    @app.post("/api/central/ai/generate/stream")
+    def ai_generate_stream(payload: AiGenerateRequest, request: Request):
+        """SSE passthrough of the metered gateway: delta frames, then the result.
+
+        Auth, quota and the final usage booking are identical to the blocking
+        endpoint; the stream only changes how the answer travels back.  When
+        the client disconnects the worker cancels at the next upstream delta
+        and the consumed tokens are still billed to the user's quota.
+        """
+
+        user, _ = _authenticate(request, write=True)
+        service = request.app.state.central_model_service
+        key = request.headers.get("Idempotency-Key", "")
+
+        def run():
+            sink = current_delta_sink()
+            if sink is None:  # pragma: no cover - the SSE worker always binds one
+                raise WorkbenchError("INTERNAL_ERROR", "流式通道未初始化", 500)
+            return service.generate(user.id, payload, idempotency_key=key, sink=sink)
+
+        return sse_generation(run)
 
     # --- admin: model channels, grants & usage ---------------------------
 

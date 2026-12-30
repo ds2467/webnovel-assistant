@@ -15,6 +15,7 @@ from app.api_common import (
     success,
 )
 from app.models import *  # noqa: F401,F403
+from app.streaming import sse_generation
 
 
 def register_library_routes(app: FastAPI) -> None:
@@ -66,6 +67,26 @@ def register_library_routes(app: FastAPI) -> None:
             analysis_id, result.model, result.total_tokens,
         )
         return success(result)
+
+    @app.post("/api/v1/book-analyses/{analysis_id}/generate/stream")
+    def generate_book_analysis_stream(
+        analysis_id: str, payload: BookAnalysisGenerateRequest, request: Request
+    ):
+        """SSE variant of the book-analysis generator."""
+
+        require_write(request)
+        key = required_header(request, "Idempotency-Key")
+        service = request.app.state.book_analysis_service
+
+        def run():
+            result = service.generate(analysis_id, payload, key)
+            logging.getLogger("writing_workbench").info(
+                "audit operation=book_analysis_generate analysis_id=%s model=%s tokens=%d",
+                analysis_id, result.model, result.total_tokens,
+            )
+            return result
+
+        return sse_generation(run)
 
     @app.delete("/api/v1/book-analyses/{analysis_id}", status_code=204)
     def delete_book_analysis(
@@ -350,7 +371,85 @@ def register_library_routes(app: FastAPI) -> None:
         )
         return success(result)
 
+    @app.post("/api/v1/marketplace/skills/generate/stream")
+    def generate_skill_pack_stream(payload: SkillGenerateRequest, request: Request):
+        """SSE variant of the skill-pack generator."""
+
+        require_write(request)
+        key = required_header(request, "Idempotency-Key")
+        service = request.app.state.skill_studio_service
+
+        def run():
+            result = service.generate(payload, key)
+            logging.getLogger("writing_workbench").info(
+                "audit operation=skill_pack_generate model=%s tokens=%d prompts=%d cards=%d",
+                result.model, result.total_tokens,
+                len(result.package.prompts), len(result.package.knowledge_cards),
+            )
+            return result
+
+        return sse_generation(run)
+
     @app.get("/api/v1/marketplace/packs/{pack_id}/export")
     def export_marketplace_pack(pack_id: str, request: Request):
         require_startup_token(request)
         return success(request.app.state.marketplace_service.export_package(pack_id))
+
+    # --- B4: online skill marketplace (proxied to the central service) ---
+
+    @app.get("/api/v1/marketplace/online")
+    def get_online_marketplace(
+        request: Request,
+        query: str = Query(default="", max_length=100),
+        tag: str = Query(default="", max_length=30),
+        sort: str = Query(default="hot", max_length=16),
+    ):
+        require_startup_token(request)
+        return success(
+            request.app.state.online_market_service.list(query=query, tag=tag, sort=sort)
+        )
+
+    @app.post("/api/v1/marketplace/online/publish")
+    def publish_online_pack(payload: OnlinePackPublishLocalRequest, request: Request):
+        require_write(request)
+        result = request.app.state.online_market_service.publish(payload.pack_id)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=online_market_publish pack_id=%s version=%s",
+            result.pack.id, result.pack.version,
+        )
+        return success(result)
+
+    @app.post("/api/v1/marketplace/online/packs/{pack_id}/install")
+    def install_online_pack(pack_id: str, request: Request):
+        require_write(request)
+        result = request.app.state.online_market_service.install(pack_id)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=online_market_install pack_id=%s prompts=%d cards=%d downloads=%d",
+            result.pack_id, result.prompts_added, result.cards_added, result.downloads,
+        )
+        return success(result)
+
+    @app.post("/api/v1/marketplace/online/packs/{pack_id}/ratings")
+    def rate_online_pack(
+        pack_id: str, payload: OnlinePackRatingRequest, request: Request
+    ):
+        require_write(request)
+        result = request.app.state.online_market_service.rate(pack_id, payload)
+        logging.getLogger("writing_workbench").info(
+            "audit operation=online_market_rate pack_id=%s stars=%s average=%.2f count=%d",
+            pack_id, payload.stars, result.rating_average, result.rating_count,
+        )
+        return success(result)
+
+    @app.delete("/api/v1/marketplace/online/packs/{pack_id}")
+    def unpublish_online_pack(
+        pack_id: str, payload: OnlinePackUnpublishRequest, request: Request
+    ):
+        require_write(request)
+        result = request.app.state.online_market_service.unpublish(
+            pack_id, payload.confirmation
+        )
+        logging.getLogger("writing_workbench").info(
+            "audit operation=online_market_unpublish pack_id=%s", pack_id,
+        )
+        return success(result)

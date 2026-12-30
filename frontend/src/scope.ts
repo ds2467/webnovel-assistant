@@ -23,9 +23,13 @@ export const TOOL_TABS = [
   ["style", "风格", "禁用词·句式·样本", "dialog"],
   ["summaries", "摘要", "章节摘要回看", "dialog"],
   ["foreshadows", "伏笔", "埋点与回收台账", "dialog"],
+  // 2.x 长篇记忆：保存/采纳后抽取人物状态、关系与伏笔变化，确认入典与混合召回。
+  ["memory", "记忆", "自动抽取与确认入典", "dialog"],
   ["consistency", "检查", "只报不判的一致性", "dialog"],
   ["comparison", "对比", "两版差异比较", "dialog"],
   ["reviewnotes", "审稿", "协作审稿批注与审稿包", "dialog"],
+  // B4 章节体检：按方法论量化规则给出 warn/fail 自检报告，只读不改正文。
+  ["checkup", "体检", "风格量化 warn/fail 自检", "dialog"],
 ] as const;
 
 export type ToolKey = typeof TOOL_TABS[number][0];
@@ -48,10 +52,14 @@ export const RELEASE_SCOPE = {
     style: true,
     summaries: true,
     foreshadows: true,
+    // 长篇记忆 2.0：抽取结果先入待确认账本，确认入典才写设定圣经/伏笔台账。
+    memory: true,
     // 一致性检查已补数据就绪度门禁：四类输入不全时只提示“依据不足”，不出报告。
     consistency: true,
     comparison: true,
     reviewnotes: true,
+    // B4 章节体检：本地确定性规则（不调用模型），只作自检提示，不阻止保存与发布。
+    checkup: true,
   },
   snapshots: true,
   backups: true,

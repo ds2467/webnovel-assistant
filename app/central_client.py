@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 import uuid
 from typing import Any
+from urllib.parse import quote, urlencode
 
 from app.models import WorkbenchError
 
@@ -150,6 +151,60 @@ class CentralClient:
             or {}
         )
 
+    # --- B4: online skill marketplace ---------------------------------------
+
+    def market_list(
+        self,
+        query: str = "",
+        tag: str = "",
+        sort: str = "hot",
+        token: str | None = None,
+    ) -> dict:
+        params = urlencode({"query": query, "tag": tag, "sort": sort})
+        return self._request(
+            "GET", f"/api/central/market/packs?{params}", token=token
+        ) or {}
+
+    def market_detail(self, pack_id: str, token: str | None = None) -> dict:
+        return self._request(
+            "GET", f"/api/central/market/packs/{quote(pack_id, safe='')}", token=token
+        ) or {}
+
+    def market_publish(self, token: str, csrf: str, package: dict) -> dict:
+        return self._request(
+            "POST", "/api/central/market/packs", {"package": package},
+            token=token, csrf=csrf,
+        ) or {}
+
+    def market_download(self, token: str, csrf: str, pack_id: str) -> dict:
+        return self._request(
+            "POST",
+            f"/api/central/market/packs/{quote(pack_id, safe='')}/downloads",
+            {},
+            token=token,
+            csrf=csrf,
+        ) or {}
+
+    def market_rate(
+        self, token: str, csrf: str, pack_id: str, payload: dict
+    ) -> dict:
+        return self._request(
+            "POST",
+            f"/api/central/market/packs/{quote(pack_id, safe='')}/ratings",
+            payload,
+            token=token,
+            csrf=csrf,
+        ) or {}
+
+    def market_unpublish(self, token: str, csrf: str, pack_id: str) -> dict:
+        return self._request(
+            "DELETE",
+            f"/api/central/market/packs/{quote(pack_id, safe='')}",
+            {},
+            token=token,
+            csrf=csrf,
+        ) or {}
+
     def ai_generate(
         self,
         token: str,
@@ -171,6 +226,128 @@ class CentralClient:
             )
             or {}
         )
+
+    def ai_generate_stream(
+        self,
+        token: str,
+        csrf: str,
+        payload: dict,
+        on_delta,
+        timeout: float = 180.0,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """POST the SSE gateway endpoint, forwarding deltas; returns the result.
+
+        If the central service answers with a plain JSON envelope (older
+        server or a non-streaming fallback) the whole text is forwarded once
+        and the envelope's ``data`` is returned in the same shape.
+        """
+
+        if not self.base_url:
+            raise WorkbenchError(
+                "CENTRAL_UNAVAILABLE", "尚未配置中心服务地址，请联系管理员", 503
+            )
+        key = (idempotency_key or "").strip() or uuid.uuid4().hex
+        url = f"{self.base_url}/api/central/ai/generate/stream"
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {
+            "Accept": "text/event-stream",
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+            "X-CSRF-Token": csrf,
+            "Idempotency-Key": key,
+        }
+        request = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        try:
+            response = urllib.request.urlopen(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            raise self._http_error(error) from error
+        except (ValueError, urllib.error.URLError, TimeoutError, OSError) as error:
+            raise WorkbenchError(
+                "CENTRAL_UNAVAILABLE",
+                "无法连接中心服务，请检查网络或服务地址是否正确",
+                503,
+            ) from error
+        try:
+            content_type = (response.headers.get("Content-Type") or "").lower()
+            if "text/event-stream" not in content_type:
+                raw = response.read().decode("utf-8")
+                try:
+                    body = json.loads(raw)
+                except ValueError as error:
+                    raise WorkbenchError(
+                        "CENTRAL_INVALID_RESPONSE", "中心服务返回了无法识别的响应", 502
+                    ) from error
+                if not isinstance(body, dict):
+                    raise WorkbenchError(
+                        "CENTRAL_INVALID_RESPONSE", "中心服务返回了无法识别的响应", 502
+                    )
+                result = body.get("data")
+                if isinstance(result, dict) and isinstance(result.get("text"), str):
+                    on_delta(result["text"])
+                return result or {}
+            return self._read_stream(response, on_delta)
+        finally:
+            response.close()
+
+    def _http_error(self, error: urllib.error.HTTPError) -> WorkbenchError:
+        raw = error.read().decode("utf-8", errors="replace")
+        message = "中心服务请求失败"
+        code = "CENTRAL_REQUEST_FAILED"
+        try:
+            body = json.loads(raw)
+            message = str(body.get("message") or message)
+            code = str(body.get("code") or code)
+        except (ValueError, AttributeError):
+            pass
+        return WorkbenchError(code, message, error.code)
+
+    @staticmethod
+    def _read_stream(response, on_delta) -> dict:
+        event = ""
+        result: dict | None = None
+        for raw_line in response:
+            line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+            if not line:
+                event = ""
+                continue
+            if line.startswith(":"):
+                continue  # heartbeat comment
+            if line.startswith("event:"):
+                event = line[6:].strip()
+                continue
+            if not line.startswith("data:"):
+                continue
+            payload_text = line[5:].strip()
+            if not payload_text:
+                continue
+            try:
+                frame = json.loads(payload_text)
+            except ValueError as error:
+                raise WorkbenchError(
+                    "CENTRAL_INVALID_RESPONSE", "中心服务返回了无法识别的响应", 502
+                ) from error
+            if not isinstance(frame, dict):
+                continue
+            if event == "delta":
+                text = frame.get("text")
+                if isinstance(text, str) and text:
+                    on_delta(text)
+            elif event == "done":
+                done_result = frame.get("result")
+                if isinstance(done_result, dict):
+                    result = done_result
+            elif event == "error":
+                raise WorkbenchError(
+                    str(frame.get("code") or "CENTRAL_REQUEST_FAILED"),
+                    str(frame.get("message") or "中心服务请求失败"),
+                    int(frame.get("status") or 502),
+                )
+        if result is None:
+            raise WorkbenchError(
+                "CENTRAL_INVALID_RESPONSE", "中心服务返回了无法识别的响应", 502
+            )
+        return result
 
 
 __all__ = ["CentralClient"]

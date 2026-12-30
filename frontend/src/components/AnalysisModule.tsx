@@ -8,6 +8,8 @@ import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { ModuleHeader } from "./ModuleHeader";
 import { messageOf } from "../lib/errors";
 import { readTextFile } from "../lib/files";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
+import { AiStreamStatus } from "./AiStreamStatus";
 
 interface AnalysisModuleProps {
   api: WorkbenchApi;
@@ -78,6 +80,8 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
   const [templateName, setTemplateName] = useState("");
   const [templateBusy, setTemplateBusy] = useState("");
   const [templateDeleteArmed, setTemplateDeleteArmed] = useState<string | null>(null);
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
   const hasTemplateApi = typeof api.listBookTemplates === "function";
 
   const loadTemplates = useCallback(async () => {
@@ -186,11 +190,15 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
     if (!current || busy) return;
     if (!consent) { setError("请先勾选确认发送参考文本节选。"); return; }
     if (!config?.keyConfigured) { setError("请先在「模型设置」中配置模型密钥。"); return; }
-    setBusy("generate"); setError(""); setNotice("");
+    const controller = begin();
+    setBusy("generate"); setError(""); setNotice(""); setLiveChars(0);
     try {
       const result = await api.generateBookAnalysis(current.id, {
         consentSendContext: true,
         instruction: instruction.trim(),
+      }, {
+        signal: controller.signal,
+        onDelta: (text) => setLiveChars((value) => value + text.length),
       });
       setItems((rows) => rows.map((item) => item.id === result.analysis.id ? result.analysis : item));
       setPreview(result.contextPreview);
@@ -200,9 +208,10 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
       setConvertDone({});
       api.getModelConfig().then(setConfig).catch(() => undefined);
     } catch (err) {
-      setError(messageOf(err, "拆解失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(err, "拆解失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy("");
+      setLiveChars(0);
     }
   };
 
@@ -593,8 +602,15 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
                         onClick={() => void generate()}>
                         {busy === "generate" ? "拆解中，请耐心等待…" : report ? "重新生成拆书报告" : "生成拆书报告"}
                       </button>
+                      {busy === "generate" && (
+                        <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+                      )}
+                      {!busy && error && consent && config?.keyConfigured && (
+                        <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+                      )}
                       {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
                     </div>
+                    <AiStreamStatus busy={busy === "generate"} mode="progress" chars={liveChars} label="正在拆解参考文本" />
                   </section>
                 </article>
               )}

@@ -50,6 +50,7 @@ NAME_DICT_PATH = "12-索引/name-dict.json"
 OUTLINE_PATH = "08-大纲/outline.md"
 OUTLINE_CARDS_DIR = "08-大纲/cards"
 EMERGENCE_PATH = "09-涌现/涌现状态.json"
+MEMORY_PATH = "13-记忆/记忆账本.json"
 
 DERIVATIVE_PATHS = {
     "worldview": WORLDVIEW_PATH,
@@ -78,7 +79,9 @@ PROJECT_DIRECTORIES = (
     "10-版本/snapshots",
     "11-提示词",
     "12-索引",
+    "13-记忆",
     ".recovery",
+    ".sync",
     "export",
 )
 

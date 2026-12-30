@@ -136,6 +136,105 @@ class SkillGenerateResult(ContractModel):
     note: str = ""
 
 
+# --- B4: online skill marketplace (central registry, no billing) ----------
+# 在线广场定位为「作者共享」：上架、浏览、搜索、下载计数、评分与安装。
+# 暂不涉及付费与作者分成；所有技能包仍是声明式 JSON（提示词 + 知识卡）。
+
+ONLINE_UNPUBLISH_CONFIRMATION = "确认下架"
+ONLINE_RATING_COMMENT_MAX = 300
+OnlinePackSort = Literal["hot", "new", "rating"]
+
+
+class OnlinePackPublishRequest(ContractModel):
+    """中央接口：作者把自己的技能包上架（同 ID 且本人已上架则视为更新）。"""
+
+    package: PluginPackage
+
+
+class OnlinePackPublishLocalRequest(ContractModel):
+    """本地接口：把本机已有（内置或已导入）的技能包上架到在线广场。"""
+
+    pack_id: str = Field(pattern=PACK_ID_PATTERN)
+
+
+class OnlinePackRatingRequest(ContractModel):
+    """作者对在线技能包评分（1–5 星）；同一账号重复评分会覆盖旧值。"""
+
+    stars: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=ONLINE_RATING_COMMENT_MAX)
+
+
+class OnlinePackUnpublishRequest(ContractModel):
+    confirmation: str = Field(min_length=1, max_length=40)
+
+
+class OnlinePackView(ContractModel):
+    id: str
+    name: str
+    version: str
+    author: str = ""
+    owner_name: str = ""
+    description: str = ""
+    kind: PluginKind = "pack"
+    tags: list[str] = Field(default_factory=list)
+    prompt_count: int = 0
+    card_count: int = 0
+    prompt_titles: list[str] = Field(default_factory=list)
+    card_titles: list[str] = Field(default_factory=list)
+    downloads: int = 0
+    rating_average: float = Field(default=0, ge=0, le=5)
+    rating_count: int = Field(default=0, ge=0)
+    my_rating: int | None = None
+    mine: bool = False
+    official: bool = False
+    published_at: datetime
+    updated_at: datetime
+
+
+class OnlineMarketplaceView(ContractModel):
+    packs: list[OnlinePackView] = Field(default_factory=list)
+    total: int = 0
+    query: str = ""
+    tag: str = ""
+    sort: OnlinePackSort = "hot"
+    available: bool = True
+    note: str = ""
+
+
+class OnlinePackDownloadResult(ContractModel):
+    package: PluginPackage
+    pack: OnlinePackView
+
+
+class OnlinePackRatingResult(ContractModel):
+    pack_id: str
+    rating_average: float = Field(default=0, ge=0, le=5)
+    rating_count: int = Field(default=0, ge=0)
+    my_rating: int | None = None
+
+
+class OnlinePackPublishResult(ContractModel):
+    pack: OnlinePackView
+
+
+class OnlinePackUnpublishResult(ContractModel):
+    pack_id: str
+
+
+class OnlinePackInstallResult(ContractModel):
+    pack_id: str
+    name: str
+    version: str
+    prompts_added: int = Field(default=0, ge=0)
+    cards_added: int = Field(default=0, ge=0)
+    installed_at: datetime
+    downloads: int = Field(default=0, ge=0)
+    rating_average: float = Field(default=0, ge=0, le=5)
+    rating_count: int = Field(default=0, ge=0)
+    my_rating: int | None = None
+    note: str = ""
+
+
 __all__ = [
     "PluginKind",
     "PACK_ID_PATTERN",
@@ -151,4 +250,18 @@ __all__ = [
     "SKILL_IDEA_MAX_CHARS",
     "SkillGenerateRequest",
     "SkillGenerateResult",
+    "ONLINE_UNPUBLISH_CONFIRMATION",
+    "ONLINE_RATING_COMMENT_MAX",
+    "OnlinePackSort",
+    "OnlinePackPublishRequest",
+    "OnlinePackPublishLocalRequest",
+    "OnlinePackRatingRequest",
+    "OnlinePackUnpublishRequest",
+    "OnlinePackView",
+    "OnlineMarketplaceView",
+    "OnlinePackDownloadResult",
+    "OnlinePackRatingResult",
+    "OnlinePackPublishResult",
+    "OnlinePackUnpublishResult",
+    "OnlinePackInstallResult",
 ]

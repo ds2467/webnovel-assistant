@@ -31,9 +31,12 @@ from app.api_common import (  # noqa: F401
     required_header,
     success,
 )
+from app.api_routes.checkup import register_checkup_routes
 from app.api_routes.library import register_library_routes
+from app.api_routes.memory import register_memory_routes
 from app.api_routes.projects import register_project_routes
 from app.api_routes.settings import register_settings_routes
+from app.api_routes.sync import register_sync_routes
 from app.api_routes.writing import register_writing_routes
 from app.models import WorkbenchError
 
@@ -45,6 +48,9 @@ def register_routes(app: FastAPI) -> None:
     register_writing_routes(app)
     register_settings_routes(app)
     register_library_routes(app)
+    register_memory_routes(app)
+    register_sync_routes(app)
+    register_checkup_routes(app)
 
 
 def error_response(code: str, message: str, status_code: int) -> JSONResponse:

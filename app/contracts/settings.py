@@ -470,16 +470,21 @@ class MaterialUpdateRequest(ContractModel):
         return self
 
 
+SearchResultKind = Literal["chapter", "material", "setting", "summary", "memory"]
+
+
 class SearchResult(ContractModel):
     """One read-only hit from the rebuildable cross-authority search cache."""
 
-    kind: Literal["chapter", "material", "setting"]
+    kind: SearchResultKind
     resource_id: str
     title: str
     volume: str = ""
     snippet: str
     score: float
     content_hash: str
+    lexical_score: float = 0.0
+    vector_score: float = 0.0
 
 
 class SearchIndexStatus(ContractModel):

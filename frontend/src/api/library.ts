@@ -13,6 +13,12 @@ import type {
   KnowledgeCard,
   KnowledgeCardInput,
   MarketplaceView,
+  OnlineMarketplaceView,
+  OnlinePackInstallResult,
+  OnlinePackPublishResult,
+  OnlinePackRatingResult,
+  OnlinePackSort,
+  OnlinePackUnpublishResult,
   PluginInstallResult,
   PluginPackage,
   PluginUninstallResult,
@@ -29,7 +35,8 @@ import type {
   UiPreferences,
   UiPreferencesUpdate,
 } from "../types";
-import type { ApiRuntime } from "./core";
+import type { ApiRuntime, StreamHandlers } from "./core";
+import { postGenerate } from "./ai";
 
 export const libraryMethods = {
   // P1-4: AI 拆书 (app-level; never creates a shelf project).
@@ -54,12 +61,11 @@ export const libraryMethods = {
   },
 
   generateBookAnalysis(this: ApiRuntime,
-    analysisId: string, payload: BookAnalysisGenerateInput,
+    analysisId: string, payload: BookAnalysisGenerateInput, stream?: StreamHandlers,
   ): Promise<BookAnalysisGenerateResult> {
-    return this.request(`/api/v1/book-analyses/${encodeURIComponent(analysisId)}/generate`, {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+    return postGenerate<BookAnalysisGenerateResult>(
+      this, `/api/v1/book-analyses/${encodeURIComponent(analysisId)}/generate`, payload, stream,
+    );
   },
 
   deleteBookAnalysis(this: ApiRuntime, analysisId: string): Promise<void> {
@@ -252,15 +258,48 @@ export const libraryMethods = {
   },
 
   // AI 生成技能包（只返回预览，保存走导入 + 安装通道）；导出插件包用于分享。
-  generateSkillPack(this: ApiRuntime, payload: SkillGenerateRequest): Promise<SkillGenerateResult> {
-    return this.request("/api/v1/marketplace/skills/generate", {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateSkillPack(this: ApiRuntime, payload: SkillGenerateRequest, stream?: StreamHandlers): Promise<SkillGenerateResult> {
+    return postGenerate<SkillGenerateResult>(this, "/api/v1/marketplace/skills/generate", payload, stream);
   },
 
   exportMarketplacePack(this: ApiRuntime, packId: string): Promise<PluginPackage> {
     return this.request(`/api/v1/marketplace/packs/${encodeURIComponent(packId)}/export`);
+  },
+
+  // B4: online skill plaza (proxied to the central service; read-only list works without login).
+  getOnlineMarketplace(
+    this: ApiRuntime, query = "", tag = "", sort: OnlinePackSort = "hot",
+  ): Promise<OnlineMarketplaceView> {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("query", query.trim());
+    if (tag.trim()) params.set("tag", tag.trim());
+    if (sort !== "hot") params.set("sort", sort);
+    const suffix = params.toString();
+    return this.request(`/api/v1/marketplace/online${suffix ? `?${suffix}` : ""}`);
+  },
+
+  publishOnlinePack(this: ApiRuntime, packId: string): Promise<OnlinePackPublishResult> {
+    return this.request("/api/v1/marketplace/online/publish", {
+      method: "POST", body: JSON.stringify({ packId }),
+    }, true);
+  },
+
+  installOnlinePack(this: ApiRuntime, packId: string): Promise<OnlinePackInstallResult> {
+    return this.request(`/api/v1/marketplace/online/packs/${encodeURIComponent(packId)}/install`, {
+      method: "POST", body: "{}",
+    }, true);
+  },
+
+  rateOnlinePack(this: ApiRuntime, packId: string, stars: number, comment = ""): Promise<OnlinePackRatingResult> {
+    return this.request(`/api/v1/marketplace/online/packs/${encodeURIComponent(packId)}/ratings`, {
+      method: "POST", body: JSON.stringify({ stars, comment }),
+    }, true);
+  },
+
+  unpublishOnlinePack(this: ApiRuntime, packId: string): Promise<OnlinePackUnpublishResult> {
+    return this.request(`/api/v1/marketplace/online/packs/${encodeURIComponent(packId)}`, {
+      method: "DELETE", body: JSON.stringify({ confirmation: "确认下架" }),
+    }, true);
   },
 
   // P2-9: app-level recoverable trash.

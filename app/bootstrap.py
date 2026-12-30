@@ -12,6 +12,8 @@ from starlette.concurrency import run_in_threadpool
 from app.api import register_error_handlers, register_routes
 from app.api_routes.ai_service import register_ai_service_routes
 from app.api_routes.central import register_central_routes
+from app.api_routes.central_market import register_central_market_routes
+from app.api_routes.checkup import register_checkup_routes
 from app.api_routes.local_auth import register_local_auth_routes
 from app.api_routes.update import register_update_routes
 from app.updater import UpdateService
@@ -24,8 +26,11 @@ from app.use_cases.book_analysis_convert import BookAnalysisConvertService
 from app.use_cases.book_templates import BookTemplateService
 from app.use_cases.central_auth import CentralAuthService
 from app.use_cases.central_gateway import CentralGatewayClient
+from app.use_cases.central_market import CentralMarketService
 from app.use_cases.central_models import CentralModelService
+from app.use_cases.checkup import CheckupService
 from app.use_cases.client_auth import ClientSessionService, LOCAL_SESSION_COOKIE
+from app.use_cases.online_market import OnlineMarketService
 from app.use_cases.client_stats import ClientStatsService, DEFAULT_REPORT_INTERVAL_SECONDS
 from app.use_cases.series import SeriesService
 from app.use_cases.book_meta import BookMetaService
@@ -42,6 +47,7 @@ from app.use_cases.emergence import EmergenceService
 from app.use_cases.review import ReviewService
 from app.use_cases.review_notes import ReviewNoteService
 from app.use_cases.chapters import ChapterService
+from app.use_cases.chapter_sync import ChapterSyncService
 from app.use_cases.cloud_sync import CloudSyncService
 from app.use_cases.cold_start import ColdStartService
 from app.use_cases.consistency import ConsistencyService
@@ -55,6 +61,7 @@ from app.use_cases.execution import configure_default_idempotency_store
 from app.use_cases.foreshadows import ForeshadowService
 from app.use_cases.local_library import LocalLibraryService
 from app.use_cases.marketplace import MarketplaceService
+from app.use_cases.memory import MemoryService
 from app.use_cases.skill_studio import SkillStudioService
 from app.use_cases.memo import MemoService
 from app.use_cases.outline_ai import OutlineAiService
@@ -159,6 +166,7 @@ def create_app(
     server_data_dir: Path | None = None,
     central_url: str | None = None,
     central_model_transport=None,
+    central_model_stream_transport=None,
     proxy_headers: bool | None = None,
     trusted_proxies: list[str] | None = None,
     setup_token: str | None = None,
@@ -212,8 +220,11 @@ def create_app(
             central_db, standalone=central_standalone
         )
         app.state.central_model_service = CentralModelService(
-            central_db, transport=central_model_transport
+            central_db,
+            transport=central_model_transport,
+            stream_transport=central_model_stream_transport,
         )
+        app.state.central_market_service = CentralMarketService(central_db)
         app.state.proxy_headers = (
             proxy_headers_enabled() if proxy_headers is None else bool(proxy_headers)
         )
@@ -225,6 +236,7 @@ def create_app(
         )
         register_error_handlers(app)
         register_central_routes(app)
+        register_central_market_routes(app)
         register_admin_ui(app)
         return app
 
@@ -268,6 +280,12 @@ def create_app(
     app.state.summary_service = SummaryService()
     app.state.foreshadow_service = ForeshadowService()
     app.state.consistency_service = ConsistencyService()
+    app.state.memory_service = MemoryService(
+        app.state.model_gateway,
+        app.state.setting_service,
+        app.state.foreshadow_service,
+        app.state.search_service,
+    )
     app.state.consistency_ai_service = ConsistencyReviewService(
         app.state.model_gateway, app.state.consistency_service
     )
@@ -337,6 +355,10 @@ def create_app(
     app.state.compliance_service = ComplianceService()
     app.state.transfer_service = TransferService(app.state.project_service)
     app.state.cloud_sync_service = CloudSyncService(app.state.project_service)
+    app.state.chapter_sync_service = ChapterSyncService(
+        app.state.project_service, app.state.chapter_service
+    )
+    app.state.checkup_service = CheckupService()
     app.state.txt_import_service = TxtImportService()
     app.state.workspace_service = WorkspaceService(
         app.state.project_service,
@@ -378,6 +400,10 @@ def create_app(
         app.state.model_gateway.set_remote(app.state.central_gateway_client)
         app.state.client_stats_service.start()
         _register_client_auth_middleware(app)
+    app.state.online_market_service = OnlineMarketService(
+        app.state.marketplace_service,
+        getattr(app.state, "client_session_service", None),
+    )
     register_error_handlers(app)
     register_routes(app)
     register_local_auth_routes(app)

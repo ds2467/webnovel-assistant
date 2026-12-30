@@ -4,6 +4,7 @@ import type { ChapterMetadata, EditBatch, RecoveryCandidate } from "../types";
 import { classifyFailure, type FailureKind } from "./failure";
 import { createTextOperation, normalizeText, toProvenanceOperation } from "./diff";
 import { EditQueue } from "./EditQueue";
+import { countWords } from "./wordCount";
 
 export type EditorApi = Pick<
   WorkbenchApi,
@@ -80,18 +81,11 @@ function historyLimitFor(bodyLength: number): number {
 function trimHistory(stack: string[], limit: number): void {
   while (stack.length > limit) stack.shift();
 }
-const CHINESE_CHAR = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/g;
-const ENGLISH_WORD = /[A-Za-z]+(?:['-][A-Za-z]+)*/g;
 const initialState: EditorState = {
   body: "", status: "loading", wordCount: 0, lastSavedAt: null,
   recoveryCount: 0, recoveryBody: "", fileHash: "", message: "", title: "",
   failureKind: null, editVersion: 0, canUndo: false, canRedo: false,
 };
-
-/** Mirror the backend word count so recovery previews show the same total. */
-function countWords(value: string): number {
-  return (value.match(CHINESE_CHAR)?.length ?? 0) + (value.match(ENGLISH_WORD)?.length ?? 0);
-}
 
 function replayPendingBody(current: Runtime, fileHash: string): boolean {
   const pending = current.pendingBody;

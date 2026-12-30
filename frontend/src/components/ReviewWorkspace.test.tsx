@@ -67,7 +67,7 @@ it("test_审查生成_未勾选确认时按钮禁用_勾选后携带侧重", asy
   await userEvent.click(button);
   await waitFor(() => expect(api.generateReview).toHaveBeenCalledWith("p1", expect.objectContaining({
     chapterId: "c-1", focus: "时间线", consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 });
 
 it("test_审查结果_展示可疑点与引用条目_不改正文", async () => {

@@ -485,3 +485,108 @@
 .market-generator-list { display: flex; flex-direction: column; gap: 8px; }
 .market-generator-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); }
 .market-generator-item { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--line); border-radius: 6px; }
+
+/* B4: online skill plaza (source switch + shared packs) */
+.market-source-tabs { display: inline-flex; gap: 4px; margin: 6px 0 8px; padding: 3px; border-radius: 8px; background: var(--surface-subtle); }
+.market-source-tabs button { border: 0; background: none; padding: 5px 14px; border-radius: 6px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.market-source-tabs button.is-active { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(35, 30, 24, 0.08); }
+.online-plaza { display: flex; flex-direction: column; }
+.online-search { display: inline-flex; align-items: center; gap: 6px; min-width: 240px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.online-search svg { width: 15px; height: 15px; color: var(--muted); }
+.online-search input { width: 100%; border: 0; outline: none; background: none; font-size: 13px; color: var(--ink); }
+.online-sort { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.online-sort select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); font-size: 13px; color: var(--ink); }
+.online-rating-line { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.online-stars { display: inline-flex; gap: 2px; margin-top: 2px; }
+.online-star { border: 0; background: none; padding: 0 1px; font-size: 18px; line-height: 1; color: var(--line); cursor: pointer; }
+.online-star:hover:not(:disabled), .online-star.is-active { color: #d9a441; }
+.online-star:disabled { cursor: default; opacity: 0.7; }
+.online-unavailable { padding: 12px; border: 1px dashed var(--line); border-radius: 8px; background: var(--surface-subtle); }
+
+/* B4: chapter checkup report (warn / fail items) */
+.checkup-workspace .checkup-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.checkup-verdict { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.checkup-verdict.is-pass, .checkup-status.is-pass { background: #e3f1e6; color: #2f6b41; }
+.checkup-verdict.is-warn, .checkup-status.is-warn { background: #f8edd6; color: #8a6116; }
+.checkup-verdict.is-fail, .checkup-status.is-fail { background: #f9e0dc; color: #9b3427; }
+.checkup-targets { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.checkup-targets h5 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.checkup-targets ul { margin: 0; padding-left: 18px; }
+.checkup-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.checkup-item { padding: 8px 10px; border-left: 3px solid var(--line); border-radius: 6px; background: rgba(255, 255, 255, 0.5); }
+.checkup-item.is-pass { border-left-color: #3e7a4f; }
+.checkup-item.is-warn { border-left-color: #c4932f; }
+.checkup-item.is-fail { border-left-color: #b3452f; }
+.checkup-item header { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.checkup-code { margin-right: 6px; font-family: ui-monospace, monospace; font-size: 11px; color: var(--muted); }
+.checkup-veto { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: #f9e0dc; color: #9b3427; font-size: 11px; font-style: normal; }
+.checkup-status { padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+.checkup-values { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.checkup-advice { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--ink); }
+
+/* ===== B5 editor enhancements: inline highlight mirror, term card, paragraph focus,
+   markdown split preview and word-target HUD. Stored text stays plain text. ===== */
+.editor-stage { display: flex; align-items: stretch; gap: 18px; width: 100%; height: 100%; }
+.editor-pane { position: relative; flex: 1 1 0; min-width: 0; height: 100%; }
+.editor-mirror { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.editor-mirror-inner { position: relative; height: auto !important; min-height: 0 !important; color: transparent !important; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; pointer-events: none; user-select: none; }
+.editor-term-mark { color: transparent; padding: 0; border-radius: 3px; cursor: help; pointer-events: auto; background: rgba(162, 77, 56, .1); box-shadow: inset 0 -1px 0 rgba(162, 77, 56, .38); }
+.editor-term-mark.is-glossary { background: rgba(62, 92, 124, .1); box-shadow: inset 0 -1px 0 rgba(62, 92, 124, .38); }
+.editor-term-mark:hover { background: rgba(162, 77, 56, .22); }
+.editor-term-mark.is-glossary:hover { background: rgba(62, 92, 124, .22); }
+.editor-para { border-radius: 3px; }
+.editor-focus-mask { position: absolute; left: 0; right: 0; pointer-events: none; opacity: .88; }
+
+.editor-term-card { position: fixed; z-index: 60; width: 300px; max-width: calc(100vw - 24px); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); box-shadow: var(--shadow-modal); color: var(--ink); font-size: 13px; line-height: 1.6; }
+.editor-term-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.editor-term-head strong { font-size: 14px; }
+.editor-term-kind { padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 11px; white-space: nowrap; }
+.editor-term-kind.is-glossary { background: rgba(62, 92, 124, .12); color: #3e5c7c; }
+.editor-term-aliases, .editor-term-field, .editor-term-body { margin: 6px 0 0; font-size: 12px; }
+.editor-term-aliases { color: var(--muted); }
+.editor-term-field { color: var(--ink); }
+.editor-term-field span { display: inline-block; min-width: 3em; margin-right: 6px; color: var(--muted); font-weight: 600; }
+.editor-term-body { color: var(--ink); }
+.editor-term-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+.editor-term-actions .secondary-button { height: 30px; padding: 0 12px; font-size: 12px; }
+
+.markdown-pane { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; padding-left: 18px; border-left: 1px dashed var(--line); overflow: hidden; }
+.markdown-pane-head { display: flex; align-items: center; gap: 8px; padding: 6px 0 10px; color: var(--muted); font-size: 12px; }
+.markdown-pane-title { color: var(--ink); font-weight: 600; }
+.markdown-pane-head em { font-style: normal; padding: 1px 6px; border-radius: 999px; background: var(--surface-subtle); font-size: 11px; }
+.markdown-pane-close { margin-left: auto; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
+.markdown-pane-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 6px 40px 0; color: var(--ink); font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", serif; font-size: 16px; line-height: 1.9; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body h1, .markdown-body h2, .markdown-body h3, .markdown-body h4 { margin: 18px 0 8px; font-weight: 600; line-height: 1.45; }
+.markdown-body h1 { font-size: 22px; }
+.markdown-body h2 { font-size: 19px; }
+.markdown-body h3 { font-size: 17px; }
+.markdown-body h4 { font-size: 15px; }
+.markdown-body p { margin: 0 0 10px; white-space: pre-wrap; }
+.markdown-body blockquote { margin: 10px 0; padding: 4px 12px; border-left: 3px solid var(--accent); background: var(--accent-soft); white-space: pre-wrap; }
+.markdown-source-line { white-space: pre-wrap; }
+.markdown-body ul, .markdown-body ol { margin: 6px 0 10px; padding-left: 22px; }
+.markdown-body li { margin: 2px 0; }
+.markdown-body code { padding: 1px 4px; border-radius: 4px; background: var(--surface-subtle); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 13px; }
+.markdown-body pre { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-subtle); overflow-x: auto; font-size: 13px; line-height: 1.6; }
+.markdown-body pre code { padding: 0; background: none; }
+.markdown-body hr { margin: 14px 0; border: 0; border-top: 1px solid var(--line); }
+.markdown-body del { color: var(--muted); }
+.markdown-empty { color: var(--muted); font-size: 13px; }
+
+.editor-word-hud { position: absolute; right: 18px; bottom: 56px; z-index: 12; display: flex; flex-direction: column; gap: 4px; min-width: 168px; max-width: 240px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); box-shadow: var(--shadow-popover); color: var(--muted); font-size: 12px; }
+.word-hud-row { display: flex; align-items: baseline; gap: 4px; }
+.word-hud-row strong { color: var(--ink); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 14px; font-weight: 600; }
+.word-hud-chapter strong { font-size: 16px; }
+.word-hud-label { min-width: 2.4em; color: var(--muted); }
+.word-hud-percent { margin-left: auto; color: var(--accent); font-family: ui-monospace, SFMono-Regular, monospace; }
+.word-hud-dirty { margin-left: auto; color: var(--accent); font-size: 11px; font-style: normal; }
+.word-hud-bar { height: 4px; border-radius: 999px; background: var(--surface-subtle); overflow: hidden; }
+.word-hud-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s ease; }
+.word-hud-error { margin: 0; font-size: 11px; }
+.word-hud-link { align-self: flex-start; border: 0; padding: 0; background: none; color: var(--accent); font-size: 12px; }
+.workbench-shell.is-focus-mode .editor-word-hud { display: none !important; }
+@media (max-width: 1000px) {
+  .editor-stage.is-markdown-split { flex-direction: column; }
+  .markdown-pane { padding-top: 8px; padding-left: 0; border-top: 1px dashed var(--line); border-left: 0; }
+}

@@ -11,6 +11,8 @@ import {
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
 } from "./CreativeBriefPanel";
 import { messageOf } from "../lib/errors";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
+import { AiStreamStatus } from "./AiStreamStatus";
 
 interface CreativeIdeasWorkspaceProps {
   api: WorkbenchApi;
@@ -70,6 +72,8 @@ export function CreativeIdeasWorkspace({
   const [itemBusy, setItemBusy] = useState("");
   const [itemNotices, setItemNotices] = useState<Record<number, string>>({});
   const [matches, setMatches] = useState<Record<number, NameMatch[]>>({});
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   const reload = useCallback(async () => {
     try {
@@ -140,8 +144,13 @@ export function CreativeIdeasWorkspace({
         : "作品还没有大纲与设定，请先补充大纲/设定，或在创作要求里填写类型、简介或具体指令后再生成。");
       return;
     }
-    setBusy(true); setError(""); setNotice(""); setResult(null);
+    const controller = begin();
+    setBusy(true); setError(""); setNotice(""); setResult(null); setLiveChars(0);
     setItemNotices({}); setMatches({});
+    const stream = {
+      signal: controller.signal,
+      onDelta: (text: string) => setLiveChars((value) => value + text.length),
+    };
     try {
       const briefPayload = briefToPayload(brief);
       const defaultCount = kind === "opening" ? 3 : kind === "golden_finger" ? 4 : 12;
@@ -153,18 +162,19 @@ export function CreativeIdeasWorkspace({
           ...countPayload,
           consentSendContext: true,
           draft,
-        })
+        }, stream)
         : await api.generateCreative(projectId as string, {
           kind,
           ...briefPayload,
           ...countPayload,
           consentSendContext: true,
-        });
+        }, stream);
       setResult(next);
     } catch (err) {
-      setError(messageOf(err, "生成失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(err, "生成失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy(false);
+      setLiveChars(0);
       setLedgerNonce((value) => value + 1);
     }
   };
@@ -354,6 +364,12 @@ export function CreativeIdeasWorkspace({
           onClick={() => void generate()}>
           {busy ? meta.generating : meta.button}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && (isStandalone || !readOnly) && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
         {!isStandalone && readOnly && <span className="s1-hint">当前项目只读，可以查看但不能生成或写入。</span>}
         {!hasMaterial && (
@@ -364,6 +380,8 @@ export function CreativeIdeasWorkspace({
           </span>
         )}
       </div>
+
+      <AiStreamStatus busy={busy} mode="progress" chars={liveChars} label={`正在生成${meta.label}候选`} />
 
       {error && <p className="s1-error" role="alert">{error}</p>}
       {notice && <p className="library-status" role="status">{notice}</p>}

@@ -167,8 +167,8 @@ export interface RecoveryDisposeResult {
 
 export interface ConflictCopy {
   name: string;
-  /** 章级冲突写入 -disk/-memory.md；事务预检写入 -<index>.bin。 */
-  kind: "chapter" | "journal";
+  /** 章级冲突写入 -disk/-memory.md，同步冲突写入 -sync-local/-sync-remote.md，事务预检写入 -<index>.bin。 */
+  kind: "chapter" | "journal" | "sync";
   size: number;
   chapterId: string;
   preview: string;
@@ -177,7 +177,7 @@ export interface ConflictCopy {
 
 export interface ConflictCopyContent {
   name: string;
-  kind: "chapter" | "journal";
+  kind: "chapter" | "journal" | "sync";
   chapterId: string;
   body: string;
   binary: boolean;
@@ -481,14 +481,19 @@ export interface NameMatch {
   count: number;
 }
 
+export type SearchResultKind = "chapter" | "material" | "setting" | "summary" | "memory";
+
 export interface SearchResult {
-  kind: "chapter" | "material" | "setting";
+  kind: SearchResultKind;
   resourceId: string;
   title: string;
   volume: string;
   snippet: string;
   score: number;
   contentHash: string;
+  /** B2: hybrid recall keeps lexical and vector contributions separately. */
+  lexicalScore?: number;
+  vectorScore?: number;
 }
 
 export interface SearchIndexStatus {
@@ -1038,7 +1043,7 @@ export interface ReviewResult {
 }
 
 // 2.0 A15 (persistent): per-project cost ledger (metadata only).
-export type CostLedgerOperation = "draft" | "continue" | "review" | "outline" | "deflavor" | "rewrite" | "book_meta" | "emergence" | "creative" | "book_analysis" | "skill_pack";
+export type CostLedgerOperation = "draft" | "continue" | "review" | "outline" | "deflavor" | "rewrite" | "book_meta" | "emergence" | "creative" | "book_analysis" | "skill_pack" | "memory";
 
 export interface CostLedgerEntry {
   entryId: string;
@@ -1489,6 +1494,169 @@ export interface EmergenceAdoptResult {
   revision: number;
 }
 
+// B2: long-form memory 2.0 (pending extraction ledger, canon adoption, recall)
+export type MemoryItemKind = "character_state" | "relationship" | "foreshadow";
+export type MemoryItemStatus = "pending" | "confirmed" | "dismissed";
+export type MemoryForeshadowAction = "plant" | "advance" | "resolve";
+export type MemoryItemSource = "manual" | "save" | "adopt";
+
+export interface MemoryItem {
+  itemId: string;
+  kind: MemoryItemKind;
+  status: MemoryItemStatus;
+  chapterId: string;
+  chapterNumber: number;
+  subject: string;
+  counterpart: string;
+  action: string;
+  foreshadowType: string;
+  summary: string;
+  detail: string;
+  evidence: string;
+  targetId: string;
+  adoptedId: string;
+  source: MemoryItemSource;
+  model: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemoryPendingChapter {
+  chapterId: string;
+  title: string;
+  chapterNumber: number;
+  volume: string;
+  wordCount: number;
+  reason: "new" | "changed";
+}
+
+export interface MemoryView {
+  autoExtract: boolean;
+  pending: MemoryItem[];
+  confirmed: MemoryItem[];
+  dismissed: MemoryItem[];
+  pendingChapters: MemoryPendingChapter[];
+  extractedChapterCount: number;
+  updatedAt: string | null;
+}
+
+export interface MemoryExtractResult {
+  chapterId: string;
+  added: number;
+  replaced: number;
+  skipped: number;
+  items: MemoryItem[];
+  model: string;
+  totalTokens: number;
+  estimatedCostCny: number;
+  latencyMs: number;
+  contextPreview: ContextPreview | null;
+  note: string;
+}
+
+export interface MemoryAdoptResult {
+  item: MemoryItem;
+  adoptedId: string;
+  bibleSourceHash: string;
+  foreshadowId: string;
+  note: string;
+}
+
+export interface MemoryRecallHit {
+  kind: string;
+  resourceId: string;
+  title: string;
+  text: string;
+  score: number;
+  lexicalScore: number;
+  vectorScore: number;
+}
+
+export interface MemoryRecallResult {
+  query: string;
+  hits: MemoryRecallHit[];
+  mode: "hybrid";
+  searched: number;
+}
+
+// B3: per-chapter incremental sync (incremental exchange, three-way merge, conflicts)
+export type SyncChapterAction =
+  | "pushed"
+  | "pulled"
+  | "merged"
+  | "in_sync"
+  | "conflict"
+  | "skipped";
+export type SyncConflictResolution = "keep_local" | "keep_remote";
+export type SyncConflictStatus = "open" | "resolved_local" | "resolved_remote";
+
+export interface SyncConflict {
+  conflictId: string;
+  chapterId: string;
+  chapterTitle: string;
+  baseHash: string;
+  localHash: string;
+  remoteHash: string;
+  localCopy: string;
+  remoteCopy: string;
+  remoteDeviceName: string;
+  remoteRevision: number;
+  detectedAt: string;
+  status: SyncConflictStatus;
+  resolvedAt: string | null;
+  resolutionNote: string;
+}
+
+export interface SyncRunSummary {
+  pushed: number;
+  pulled: number;
+  merged: number;
+  inSync: number;
+  conflicts: number;
+  skipped: number;
+}
+
+export interface SyncChapterResult {
+  chapterId: string;
+  title: string;
+  action: SyncChapterAction;
+  detail: string;
+  conflictId: string;
+  revision: number;
+}
+
+export interface SyncRunResult {
+  projectId: string;
+  syncedAt: string;
+  dryRun: boolean;
+  deviceId: string;
+  deviceName: string;
+  summary: SyncRunSummary;
+  chapters: SyncChapterResult[];
+  openConflicts: SyncConflict[];
+  note: string;
+}
+
+export interface SyncStatus {
+  configured: boolean;
+  directory: string | null;
+  deviceId: string;
+  deviceName: string;
+  lastSyncAt: string | null;
+  lastResult: SyncRunSummary | null;
+  localChapters: number;
+  remoteChapters: number;
+  openConflicts: SyncConflict[];
+}
+
+export interface SyncConflictResolveResult {
+  conflict: SyncConflict;
+  chapter: ChapterRecord | null;
+  remoteRevision: number;
+  note: string;
+}
+
 export * from "./types/book";
 export * from "./types/creative";
 export * from "./types/marketplace";
+export * from "./types/checkup";

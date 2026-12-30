@@ -64,7 +64,7 @@ it("test_生成草稿_未勾选确认时按钮禁用且提示", async () => {
   await userEvent.click(button);
   await waitFor(() => expect(api.generateDraft).toHaveBeenCalledWith("p1", expect.objectContaining({
     chapterId: "c-1", consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 });
 
 it("test_生成结果_提示禁用词与候选落点正文未改", async () => {

@@ -190,6 +190,7 @@ def assemble_consistency_context(
     memo: str = "",
     character_library: str = "",
     glossary: str = "",
+    memory_recall: list[str] | None = None,
 ) -> ContextPreview:
     """Build a bounded snapshot; includes saved manuscript excerpts in scope."""
 
@@ -257,6 +258,13 @@ def assemble_consistency_context(
             key="summaries",
             label="章节摘要",
             text=_clip("\n".join(summary_lines[:8]), MAX_SUMMARIES_CHARS),
+            chars=0,
+        ))
+    if memory_recall:
+        blocks.append(ContextBlock(
+            key="memory_recall",
+            label="相关记忆（自动召回）",
+            text=_clip("；".join(memory_recall[:5]), MAX_SUMMARIES_CHARS),
             chars=0,
         ))
 

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { type WorkbenchApi } from "../api/client";
 import type { PluginKnowledgeItem, PluginPackage, PluginPromptItem } from "../types";
 import { messageOf } from "../lib/errors";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
 import { Icon } from "./Icon";
+import { AiStreamStatus } from "./AiStreamStatus";
 
 interface SkillPackGeneratorProps {
   api: WorkbenchApi;
@@ -40,6 +42,8 @@ export function SkillPackGenerator({ api, onSaved, onCancel }: SkillPackGenerato
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<PluginPackage | null>(null);
   const [tagsText, setTagsText] = useState("");
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   const generate = async () => {
     const trimmed = idea.trim();
@@ -47,11 +51,16 @@ export function SkillPackGenerator({ api, onSaved, onCancel }: SkillPackGenerato
       setError("请先用一句话描述你想要的技能。");
       return;
     }
+    const controller = begin();
     setGenerating(true);
     setError("");
     setNote("");
+    setLiveChars(0);
     try {
-      const result = await api.generateSkillPack({ idea: trimmed });
+      const result = await api.generateSkillPack({ idea: trimmed }, {
+        signal: controller.signal,
+        onDelta: (text) => setLiveChars((value) => value + text.length),
+      });
       const pkg = result.package;
       setPreview({
         schemaVersion: 1, kind: "pack", version: pkg.version || "1.0.0", author: pkg.author || "",
@@ -61,9 +70,10 @@ export function SkillPackGenerator({ api, onSaved, onCancel }: SkillPackGenerato
       setTagsText((pkg.tags ?? []).join("，"));
       setNote(result.note || "这是预览，确认后才会保存。");
     } catch (err) {
-      setError(messageOf(err, "技能包生成失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(err, "技能包生成失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setGenerating(false);
+      setLiveChars(0);
     }
   };
 
@@ -148,8 +158,12 @@ export function SkillPackGenerator({ api, onSaved, onCancel }: SkillPackGenerato
               value={idea} onChange={(event) => { setIdea(event.target.value); setError(""); }} />
           </label>
           {error && <p role="alert" className="form-error">{error}</p>}
+          <AiStreamStatus busy={generating} mode="progress" chars={liveChars} label="正在生成技能包" />
           <div className="library-actions">
             <span className="flex-1" />
+            {generating && (
+              <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+            )}
             <button type="button" className="primary-button" onClick={() => void generate()} disabled={generating}>
               <Icon name="spark" />{generating ? "生成中…" : "生成技能包"}
             </button>

@@ -15,6 +15,8 @@ import {
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
 } from "./CreativeBriefPanel";
 import { messageOf } from "../lib/errors";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
+import { AiStreamStatus } from "./AiStreamStatus";
 
 interface BookMetaWorkspaceProps {
   api: WorkbenchApi;
@@ -47,6 +49,8 @@ export function BookMetaWorkspace({
   const [applyingIndex, setApplyingIndex] = useState<number | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   const reload = useCallback(async () => {
     try {
@@ -90,7 +94,8 @@ export function BookMetaWorkspace({
       setError("作品还没有大纲与设定，请先补充大纲/设定，或在创作要求里填写类型、简介或具体指令后再生成。");
       return;
     }
-    setBusy(true); setError(""); setNotice(""); setResult(null);
+    const controller = begin();
+    setBusy(true); setError(""); setNotice(""); setResult(null); setLiveChars(0);
     try {
       const briefPayload = briefToPayload(brief);
       const defaultCount = kind === "title" ? 6 : 3;
@@ -99,12 +104,16 @@ export function BookMetaWorkspace({
         ...briefPayload,
         ...(count !== defaultCount ? { count } : {}),
         consentSendContext: true,
+      }, {
+        signal: controller.signal,
+        onDelta: (text) => setLiveChars((value) => value + text.length),
       });
       setResult(next);
     } catch (err) {
-      setError(messageOf(err, "生成失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(err, "生成失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy(false);
+      setLiveChars(0);
       setLedgerNonce((value) => value + 1);
     }
   };
@@ -203,10 +212,18 @@ export function BookMetaWorkspace({
           onClick={() => void generate()}>
           {busy ? "生成中…" : kind === "title" ? "生成书名候选" : "生成简介候选"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && !readOnly && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
         {readOnly && <span className="s1-hint">当前项目只读，可以查看但不能生成或采用。</span>}
         {!hasMaterial && <span className="s1-hint">作品还没有大纲与设定，请先补充或在「创作要求」里填写类型/简介/具体指令。</span>}
       </div>
+
+      <AiStreamStatus busy={busy} mode="progress" chars={liveChars} label={kind === "title" ? "正在生成书名候选" : "正在生成简介候选"} />
 
       {error && <p className="s1-error" role="alert">{error}</p>}
       {notice && <p className="library-status" role="status">{notice}</p>}

@@ -399,6 +399,41 @@ class ClientSessionService:
             str(record["centralToken"]), str(record["centralCsrfToken"]), channel_id
         )
 
+    # --- B4: online skill marketplace proxying ----------------------------
+
+    def market_list(self, query: str = "", tag: str = "", sort: str = "hot") -> dict:
+        record = self.record_for_user(get_current_user_id())
+        token = (
+            str(record["centralToken"])
+            if isinstance(record, dict) and record.get("centralToken")
+            else None
+        )
+        return self._client.market_list(query=query, tag=tag, sort=sort, token=token)
+
+    def market_publish(self, package: dict) -> dict:
+        record = self._current_record()
+        return self._client.market_publish(
+            str(record["centralToken"]), str(record["centralCsrfToken"]), package
+        )
+
+    def market_download(self, pack_id: str) -> dict:
+        record = self._current_record()
+        return self._client.market_download(
+            str(record["centralToken"]), str(record["centralCsrfToken"]), pack_id
+        )
+
+    def market_rate(self, pack_id: str, payload: dict) -> dict:
+        record = self._current_record()
+        return self._client.market_rate(
+            str(record["centralToken"]), str(record["centralCsrfToken"]), pack_id, payload
+        )
+
+    def market_unpublish(self, pack_id: str) -> dict:
+        record = self._current_record()
+        return self._client.market_unpublish(
+            str(record["centralToken"]), str(record["centralCsrfToken"]), pack_id
+        )
+
     def ai_generate(
         self, payload: dict, idempotency_key: str | None = None
     ) -> dict:
@@ -407,6 +442,18 @@ class ClientSessionService:
             str(record["centralToken"]),
             str(record["centralCsrfToken"]),
             payload,
+            idempotency_key=idempotency_key,
+        )
+
+    def ai_generate_stream(
+        self, payload: dict, on_delta, idempotency_key: str | None = None
+    ) -> dict:
+        record = self._current_record()
+        return self._client.ai_generate_stream(
+            str(record["centralToken"]),
+            str(record["centralCsrfToken"]),
+            payload,
+            on_delta,
             idempotency_key=idempotency_key,
         )
 

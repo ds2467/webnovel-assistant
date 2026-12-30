@@ -9,7 +9,9 @@ import type {
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
+import { useAiStream } from "../lib/useAiStream";
 
 interface DeflavorWorkspaceProps {
   projectId: string;
@@ -25,18 +27,18 @@ interface DeflavorWorkspaceProps {
  * Rewrites the whole open chapter to strip AI-flavored prose while keeping
  * facts, names and dialogue meaning. The rewrite is stored only as an AI
  * candidate: the manuscript changes only if the author adopts "替换正文".
+ *
+ * B1: streams over SSE with live prose, cancel and retry.
  */
 export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = true }: DeflavorWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
-  const [result, setResult] = useState<DeflavorGenerateResult | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
   const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [consent, setConsent] = useState(false);
+  const { result, error, busy, liveText, run, cancel, setError } = useAiStream<DeflavorGenerateResult>();
 
   const reload = useCallback(async () => {
     try {
@@ -50,7 +52,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
     } catch (err) {
       setError(messageOf(err, "读取去味配置失败。"));
     }
-  }, [api, projectId, chapter]);
+  }, [api, projectId, chapter, setError]);
 
   useEffect(() => {
     if (active) void reload();
@@ -59,23 +61,18 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
   const generate = async () => {
     if (readOnly || !chapter) return;
     if (!consent) { setError("请确认发送本次上下文后再去味。"); return; }
-    setBusy(true); setError(""); setResult(null);
-    try {
-      const next = await api.generateDeflavor(projectId, {
+    await run(
+      ({ onDelta, signal }) => api.generateDeflavor(projectId, {
         chapterId: chapter.id,
         instruction: instruction.trim(),
         ...(template.templateContent.trim()
           ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
           : {}),
         consentSendContext: true,
-      });
-      setResult(next);
-    } catch (err) {
-      setError(messageOf(err, "去味生成失败，请检查模型配置后重试。"));
-    } finally {
-      setBusy(false);
-      setLedgerNonce((n) => n + 1);
-    }
+      }, { onDelta, signal }),
+      { fallback: "去味生成失败，请检查模型配置后重试。" },
+    );
+    setLedgerNonce((n) => n + 1);
   };
 
   if (!chapter) {
@@ -129,9 +126,17 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
           disabled={busy || readOnly || !config?.keyConfigured || !consent || emptyChapter}>
           {busy ? "改写中…" : "生成去味候选"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && !readOnly && !emptyChapter && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
         {emptyChapter && <span className="s1-hint">本章尚无正文，请先写内容再来去味。</span>}
       </div>
+
+      <AiStreamStatus busy={busy} liveText={liveText} label="正在去味改写" />
 
       {error && <p className="s1-error" role="alert">{error}</p>}
 
@@ -151,4 +156,3 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
     </section>
   );
 }
-

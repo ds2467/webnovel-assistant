@@ -12,7 +12,9 @@ import type {
 import { ModalWindow } from "./ModalWindow";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
+import { useAiStream } from "../lib/useAiStream";
 
 export interface SelectionTarget {
   start: number;
@@ -51,6 +53,9 @@ const FALLBACK_PRESETS: StylePreset[] = [
  * Sends only the selected excerpt + chapter task / character names (previewed
  * here). The result is shown for review and only changes the manuscript when
  * the author clicks「替换选区」; Workbench snapshots first so it can be rolled back.
+ *
+ * B1: streams over SSE — the rewritten excerpt renders as it arrives and can
+ * be cancelled without touching the manuscript.
  */
 export function SelectionRewriteDialog({
   projectId, chapter, api, readOnly, initialAction, selection, onClose, onApply,
@@ -61,11 +66,10 @@ export function SelectionRewriteDialog({
   const [consent, setConsent] = useState(false);
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
-  const [result, setResult] = useState<RewriteGenerateResult | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [applyError, setApplyError] = useState("");
+  const { result, error, busy, liveText, run, cancel, reset, setError } = useAiStream<RewriteGenerateResult>();
   const [showConfig, setShowConfig] = useState(false);
   const [ledgerNonce, setLedgerNonce] = useState(0);
   const [presets, setPresets] = useState<StylePreset[]>(FALLBACK_PRESETS);
@@ -105,9 +109,10 @@ export function SelectionRewriteDialog({
     if (readOnly || busy) return;
     if (!consent) { setError("请确认发送所选片段与上下文后再改写。"); return; }
     if (action === "style" && !styleTarget) { setError("请选择目标文风。"); return; }
-    setBusy(true); setError(""); setResult(null); setApplied(false);
-    try {
-      const next = await api.generateRewrite(projectId, {
+    setApplyError("");
+    setApplied(false);
+    await run(
+      ({ onDelta, signal }) => api.generateRewrite(projectId, {
         chapterId: chapter.id,
         action,
         selection: selection.text,
@@ -117,27 +122,26 @@ export function SelectionRewriteDialog({
           : {}),
         consentSendContext: true,
         ...(action === "style" ? { styleTarget } : {}),
-      });
-      setResult(next);
-    } catch (err) {
-      setError(messageOf(err, "改写生成失败，请检查模型配置后重试。"));
-    } finally {
-      setBusy(false);
-      setLedgerNonce((value) => value + 1);
-    }
+      }, { onDelta, signal }),
+      { fallback: "改写生成失败，请检查模型配置后重试。" },
+    );
+    setLedgerNonce((value) => value + 1);
   };
 
   const apply = async () => {
     if (!result || applying || readOnly) return;
-    setApplying(true); setError("");
+    setApplying(true); setApplyError("");
     try {
       const ok = await onApply(selection, result.text);
       if (ok) setApplied(true);
-      else setError("改写未能应用：正文可能在生成期间发生变化，或当前编辑器状态不允许替换。");
+      else setApplyError("改写未能应用：正文可能在生成期间发生变化，或当前编辑器状态不允许替换。");
     } finally {
       setApplying(false);
     }
   };
+
+  const shownError = error || applyError;
+  const clearOutcome = () => { reset(); setApplied(false); setApplyError(""); };
 
   const targetLabel = styleTarget.startsWith("imitation:")
     ? imitations.find((item) => `imitation:${item.imitationId}` === styleTarget)?.label
@@ -167,7 +171,7 @@ export function SelectionRewriteDialog({
               className={`secondary-button ${action === item.key ? "is-active" : ""}`}
               aria-pressed={action === item.key} title={item.hint}
               disabled={busy}
-              onClick={() => { setAction(item.key); setResult(null); setApplied(false); setError(""); }}>
+              onClick={() => { setAction(item.key); clearOutcome(); }}>
               {item.label}
             </button>
           ))}
@@ -177,7 +181,7 @@ export function SelectionRewriteDialog({
         {action === "style" && (
           <label className="s1-style-target-pick">目标文风
             <select aria-label="目标文风" value={styleTarget} disabled={busy}
-              onChange={(event) => { setStyleTarget(event.target.value); setResult(null); setApplied(false); setError(""); }}>
+              onChange={(event) => { setStyleTarget(event.target.value); clearOutcome(); }}>
               <optgroup label="内置预设">
                 {presets.map((item) => (
                   <option key={item.id} value={`preset:${item.id}`}>{item.label}</option>
@@ -209,7 +213,7 @@ export function SelectionRewriteDialog({
 
         <PromptTemplatePicker api={api} value={template} disabled={readOnly || busy}
           onChange={(nextTemplate) => {
-            setTemplate(nextTemplate); setResult(null); setApplied(false); setError("");
+            setTemplate(nextTemplate); clearOutcome();
           }}
           hint="提示词模板库：选择改写模板作为核心指令，也可不选直接填写附加要求。" />
         <label>附加要求（可选）
@@ -227,11 +231,19 @@ export function SelectionRewriteDialog({
             onClick={() => void generate()}>
             {busy ? "改写中…" : `生成「${currentLabel}」建议`}
           </button>
+          {busy && (
+            <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+          )}
+          {!busy && shownError && consent && !readOnly && (
+            <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+          )}
           {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
           {readOnly && <span className="s1-hint">当前项目只读，只能查看，不能生成或替换。</span>}
         </div>
 
-        {error && <p className="s1-error" role="alert">{error}</p>}
+        <AiStreamStatus busy={busy} liveText={liveText} label="正在生成改写建议" />
+
+        {shownError && <p className="s1-error" role="alert">{shownError}</p>}
 
         {result && (
           <div className="s1-result" aria-label="选区改写结果">

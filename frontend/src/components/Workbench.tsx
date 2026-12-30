@@ -1,8 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
+import {
+  collectInlineTerms,
+  findInlineMatches,
+  paragraphIndexAt,
+  splitSourceLines,
+  type InlineMatch,
+  type InlineTerm,
+} from "../editor/highlight";
+import { computeTypewriterScrollTop, measureCaretTop } from "../editor/typewriter";
+import { useEditorEnhancements } from "../editor/useEditorEnhancements";
 import type {
-  BackupStatus, Project, RewriteAction, SearchResult,
+  BackupStatus, BibleDocumentResponse, Project, RewriteAction, SearchResult, SettingEntry,
 } from "../types";
 import { RELEASE_SCOPE } from "../scope";
 import { useAssistantRail, type RailTab } from "../useAssistantRail";
@@ -16,12 +26,14 @@ import { BackupDialog } from "./BackupDialog";
 import { CloudSyncDialog } from "./CloudSyncDialog";
 import { BiblePanel } from "./BiblePanel";
 import { EmergencePanel } from "./EmergencePanel";
+import { MarkdownPreviewPane } from "./EditorMarkdownPreview";
+import { EditorWordHud } from "./EditorWordHud";
 import { MemoPanel } from "./MemoPanel";
 import { ChapterSidebar } from "./ChapterSidebar";
 import { CommandPalette, type CommandItem } from "./CommandPalette";
 import { ComplianceDialog } from "./ComplianceDialog";
 import { EditorNotice } from "./EditorNotice";
-import { EditorToolbar } from "./EditorToolbar";
+import { EditorToolbar, type EditorEnhanceControls } from "./EditorToolbar";
 import { ExportDialog } from "./ExportDialog";
 import {
   FocusModeControls, focusThemeColors, loadFocusSettings, saveFocusSettings, type FocusSettings,
@@ -98,6 +110,14 @@ export function Workbench({
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
   const [railDragging, setRailDragging] = useState(false);
   const railDragStart = useRef<{ x: number; width: number } | null>(null);
+  // B5 editor enhancements: inline term highlights/cards, paragraph focus, markdown split and word HUD.
+  const [enhance, updateEnhance] = useEditorEnhancements();
+  const [bibleEntries, setBibleEntries] = useState<SettingEntry[]>([]);
+  const [termCard, setTermCard] = useState<{ term: InlineTerm; left: number; top: number } | null>(null);
+  const termHideTimer = useRef<number | null>(null);
+  const mirrorInnerRef = useRef<HTMLDivElement>(null);
+  const [caretOffset, setCaretOffset] = useState(0);
+  const [focusBox, setFocusBox] = useState<{ top: number; bottom: number } | null>(null);
 
   const clearToolError = useCallback(() => setToolError(""), []);
   const dialogs = useWorkbenchDialogs(clearToolError);
@@ -145,6 +165,36 @@ export function Workbench({
     || !["clean", "saved"].includes(editor.status)
     || !editor.fileHash;
 
+  // Load character/glossary entries for inline highlighting; refresh after the bible panel closes.
+  useEffect(() => {
+    if (bibleOpen) return;
+    const loader = (api as unknown as {
+      getBible?: (projectId: string) => Promise<BibleDocumentResponse>;
+    }).getBible;
+    if (typeof loader !== "function") {
+      setBibleEntries([]);
+      return;
+    }
+    let active = true;
+    void Promise.resolve(loader.call(api, projectId)).then((doc) => {
+      if (active) setBibleEntries(doc?.entries ?? []);
+    }).catch(() => {
+      if (active) setBibleEntries([]);
+    });
+    return () => { active = false; };
+  }, [api, projectId, bibleOpen]);
+
+  const inlineTerms = useMemo(() => collectInlineTerms(bibleEntries), [bibleEntries]);
+  const inlineMatches = useMemo(
+    () => (enhance.highlight ? findInlineMatches(editor.body, inlineTerms) : []),
+    [enhance.highlight, editor.body, inlineTerms],
+  );
+  const showMirror = (enhance.highlight && inlineMatches.length > 0) || enhance.paragraphFocus;
+  const activeParagraphIndex = useMemo(
+    () => (enhance.paragraphFocus ? paragraphIndexAt(editor.body, caretOffset) : -1),
+    [enhance.paragraphFocus, editor.body, caretOffset],
+  );
+
   // Let the shell drain this editor before opening/closing a session: switching
   // works rotates the page token, so unacked batches must be saved first.
   useEffect(() => {
@@ -188,7 +238,8 @@ export function Workbench({
     selectedId: string | null;
     select: ((chapterId: string) => Promise<void>) | null;
     snapshot: (() => void) | null;
-  }>({ chapters: [], selectedId: null, select: null, snapshot: null });
+    enhance: Record<string, (() => void) | undefined>;
+  }>({ chapters: [], selectedId: null, select: null, snapshot: null, enhance: {} });
 
 
   // Apply a caret request after controlled body updates (undo/redo/paste/replace).
@@ -273,6 +324,9 @@ export function Workbench({
     setRewriteDialog(null);
     setComplianceOpen(false);
     setToolError("");
+    setTermCard(null);
+    setFocusBox(null);
+    setCaretOffset(0);
   }, [selectedId]);
 
   const saveBeforeExternalAction = async () => {
@@ -331,13 +385,6 @@ export function Workbench({
     }
   };
 
-  commandShortcutRef.current = {
-    chapters: orderedChapters,
-    selectedId,
-    select: selectChapter,
-    snapshot: () => { void createSnapshot("快捷键快照"); },
-  };
-
   useEffect(() => {
     if (!active) return;
     const onShortcut = (event: KeyboardEvent) => {
@@ -357,6 +404,14 @@ export function Workbench({
         event.preventDefault();
         commandShortcutRef.current.snapshot?.();
         return;
+      }
+      if (modifier && event.shiftKey && !event.altKey) {
+        const toggle = commandShortcutRef.current.enhance[key];
+        if (toggle) {
+          event.preventDefault();
+          toggle();
+          return;
+        }
       }
       if (event.altKey && !modifier && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         const current = commandShortcutRef.current;
@@ -383,6 +438,223 @@ export function Workbench({
     saveFocusSettings(next);
   };
 
+  const toggleTypewriter = () => {
+    updateFocusSettings({ ...focusSettings, typewriter: !focusSettings.typewriter });
+  };
+  const enhanceControls: EditorEnhanceControls = {
+    highlight: enhance.highlight,
+    onToggleHighlight: () => updateEnhance({ highlight: !enhance.highlight }),
+    typewriter: focusSettings.typewriter,
+    onToggleTypewriter: toggleTypewriter,
+    markdown: enhance.markdown,
+    onToggleMarkdown: () => updateEnhance({ markdown: !enhance.markdown }),
+    paragraphFocus: enhance.paragraphFocus,
+    onToggleParagraphFocus: () => updateEnhance({ paragraphFocus: !enhance.paragraphFocus }),
+    wordHud: enhance.wordHud,
+    onToggleWordHud: () => updateEnhance({ wordHud: !enhance.wordHud }),
+  };
+  const enhanceToggles: Record<string, () => void> = {
+    h: enhanceControls.onToggleHighlight,
+    t: toggleTypewriter,
+    m: enhanceControls.onToggleMarkdown,
+    p: enhanceControls.onToggleParagraphFocus,
+    u: enhanceControls.onToggleWordHud,
+  };
+
+  commandShortcutRef.current = {
+    chapters: orderedChapters,
+    selectedId,
+    select: selectChapter,
+    snapshot: () => { void createSnapshot("快捷键快照"); },
+    enhance: enhanceToggles,
+  };
+
+  const clearTermHideTimer = () => {
+    if (termHideTimer.current !== null) {
+      window.clearTimeout(termHideTimer.current);
+      termHideTimer.current = null;
+    }
+  };
+
+  const scheduleTermHide = () => {
+    clearTermHideTimer();
+    termHideTimer.current = window.setTimeout(() => {
+      termHideTimer.current = null;
+      setTermCard(null);
+    }, 180);
+  };
+
+  const findTermMark = (target: EventTarget | null): HTMLElement | null => {
+    if (!(target instanceof Element)) return null;
+    const mark = target.closest(".editor-term-mark");
+    return mark instanceof HTMLElement ? mark : null;
+  };
+
+  const showTermCard = (mark: HTMLElement) => {
+    const key = mark.dataset.termKey ?? "";
+    const text = mark.dataset.term ?? "";
+    const term = inlineTerms.find((item) => item.key === key && item.text === text);
+    if (!term) return;
+    clearTermHideTimer();
+    const rect = mark.getBoundingClientRect();
+    const width = 300;
+    const viewport = typeof window !== "undefined" ? window.innerWidth : 1024;
+    const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 768;
+    const left = Math.max(12, Math.min(rect.left, Math.max(12, viewport - width - 16)));
+    const top = Math.max(12, Math.min(rect.bottom + 6, viewportHeight - 228));
+    setTermCard({ term, left, top });
+  };
+
+  const onMirrorMouseOver = (event: React.MouseEvent<HTMLDivElement>) => {
+    const mark = findTermMark(event.target);
+    if (!mark) return;
+    showTermCard(mark);
+  };
+
+  const onMirrorMouseOut = (event: React.MouseEvent<HTMLDivElement>) => {
+    const mark = findTermMark(event.target);
+    if (!mark) return;
+    const related = event.relatedTarget as Node | null;
+    if (related && mark.contains(related)) return;
+    scheduleTermHide();
+  };
+
+  const onMirrorClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const mark = findTermMark(event.target);
+    if (!mark) return;
+    const start = Number(mark.dataset.start ?? "0");
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(start, start);
+    setCaretOffset(start);
+  };
+
+  useEffect(() => {
+    if (!termCard) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setTermCard(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [termCard]);
+
+  useEffect(() => () => clearTermHideTimer(), []);
+
+  useEffect(() => {
+    if (!enhance.highlight) setTermCard(null);
+  }, [enhance.highlight]);
+
+  /** Keep the highlight mirror aligned with the textarea's scroll offset. */
+  const syncMirrorScroll = () => {
+    const textarea = textareaRef.current;
+    const inner = mirrorInnerRef.current;
+    if (!textarea || !inner) return;
+    inner.style.transform = `translateY(${-textarea.scrollTop}px)`;
+  };
+
+  useEffect(() => {
+    if (!showMirror) return;
+    const textarea = textareaRef.current;
+    const inner = mirrorInnerRef.current;
+    if (!textarea || !inner) return;
+    const align = () => {
+      if (textarea.clientWidth > 0) {
+        inner.style.width = `${textarea.clientWidth}px`;
+        inner.style.marginLeft = `${textarea.offsetLeft}px`;
+        inner.style.marginRight = "0";
+      }
+      inner.style.transform = `translateY(${-textarea.scrollTop}px)`;
+    };
+    align();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(align);
+      observer.observe(textarea);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", align);
+    return () => window.removeEventListener("resize", align);
+  }, [showMirror, selectedId, focusMode, focusSettings.fontSize, focusSettings.lineHeight, enhance.markdown]);
+
+  // Paragraph focus: measure the active paragraph's real line box in the mirror and mask the rest.
+  useLayoutEffect(() => {
+    if (!showMirror || !enhance.paragraphFocus || activeParagraphIndex < 0) {
+      setFocusBox(null);
+      return;
+    }
+    const inner = mirrorInnerRef.current;
+    if (!inner) {
+      setFocusBox(null);
+      return;
+    }
+    const nodes = inner.querySelectorAll<HTMLElement>(".editor-para");
+    const target = nodes[activeParagraphIndex];
+    if (!target) {
+      setFocusBox(null);
+      return;
+    }
+    const innerRect = inner.getBoundingClientRect();
+    const rects = target.getClientRects();
+    if (rects.length === 0 || innerRect.height <= 0) {
+      setFocusBox(null);
+      return;
+    }
+    let top = Number.POSITIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    for (const rect of Array.from(rects)) {
+      if (rect.top < top) top = rect.top;
+      if (rect.bottom > bottom) bottom = rect.bottom;
+    }
+    setFocusBox({
+      top: Math.max(0, top - innerRect.top),
+      bottom: Math.max(0, bottom - innerRect.top),
+    });
+  }, [showMirror, enhance.paragraphFocus, activeParagraphIndex, editor.body, focusMode,
+    focusSettings.fontSize, focusSettings.lineHeight, enhance.markdown]);
+
+  const mirrorContent = useMemo(() => {
+    if (!showMirror) return null;
+    const lines = splitSourceLines(editor.body);
+    const activeMatches: InlineMatch[] = enhance.highlight ? inlineMatches : [];
+    const nodes: ReactNode[] = [];
+    let matchIndex = 0;
+    let paraIndex = 0;
+    lines.forEach((line, lineIndex) => {
+      if (lineIndex > 0) nodes.push("\n");
+      const lineEnd = line.start + line.text.length;
+      const pieces: ReactNode[] = [];
+      let cursor = line.start;
+      while (matchIndex < activeMatches.length && activeMatches[matchIndex].start < lineEnd) {
+        const match = activeMatches[matchIndex];
+        matchIndex += 1;
+        if (match.start < line.start || match.end > lineEnd) continue;
+        if (match.start > cursor) {
+          pieces.push(line.text.slice(cursor - line.start, match.start - line.start));
+        }
+        pieces.push(
+          <mark key={`${lineIndex}:${match.start}`} className={`editor-term-mark is-${match.term.kind}`}
+            data-term-key={match.term.key} data-term={match.term.text}
+            data-start={match.start} data-end={match.end}>
+            {line.text.slice(match.start - line.start, match.end - line.start)}
+          </mark>,
+        );
+        cursor = match.end;
+      }
+      if (cursor < lineEnd) pieces.push(line.text.slice(cursor - line.start));
+      if (line.text.trim().length > 0) {
+        nodes.push(
+          <span key={`para-${lineIndex}`} className="editor-para" data-para-index={paraIndex}>
+            {pieces}
+          </span>,
+        );
+        paraIndex += 1;
+      } else if (pieces.length > 0) {
+        nodes.push(<span key={`blank-${lineIndex}`}>{pieces}</span>);
+      }
+    });
+    return nodes;
+  }, [showMirror, editor.body, inlineMatches, enhance.highlight]);
+
   const centerCaret = (textarea: HTMLTextAreaElement) => {
     if (!focusSettings.typewriter) return;
     const computed = Number.parseFloat(window.getComputedStyle(textarea).lineHeight);
@@ -390,7 +662,9 @@ export function Workbench({
       ? computed
       : focusSettings.fontSize * focusSettings.lineHeight;
     const line = textarea.value.slice(0, textarea.selectionStart).split("\n").length - 1;
-    textarea.scrollTop = Math.max(0, line * lineHeight - textarea.clientHeight / 2);
+    const caretTop = measureCaretTop(textarea, textarea.selectionStart) ?? line * lineHeight;
+    textarea.scrollTop = computeTypewriterScrollTop(caretTop, textarea.clientHeight, textarea.scrollHeight);
+    syncMirrorScroll();
   };
 
   /** Track the textarea selection so the 选区改写 bar only appears with an excerpt. */
@@ -483,6 +757,31 @@ export function Workbench({
         id: "focus", label: focusMode ? "退出专注写作" : "进入专注写作",
         detail: "隐藏侧栏与工具栏，可调字号、主题与番茄钟", shortcut: "Ctrl Shift F",
         run: () => setFocusMode((value) => !value),
+      },
+      {
+        id: "toggle-highlight", label: enhance.highlight ? "关闭行内高亮浮卡" : "开启行内高亮浮卡",
+        detail: "标出正文中的人物与词条，悬停查看设定浮卡", shortcut: "Ctrl Shift H",
+        run: enhanceControls.onToggleHighlight,
+      },
+      {
+        id: "toggle-typewriter", label: focusSettings.typewriter ? "关闭打字机滚动" : "开启打字机滚动",
+        detail: "让光标所在行保持编辑区中部", shortcut: "Ctrl Shift T",
+        run: toggleTypewriter,
+      },
+      {
+        id: "toggle-markdown", label: enhance.markdown ? "关闭 Markdown 即时预览" : "开启 Markdown 即时预览",
+        detail: "分屏渲染 Markdown，存储仍是纯文本", shortcut: "Ctrl Shift M",
+        run: enhanceControls.onToggleMarkdown,
+      },
+      {
+        id: "toggle-paragraph", label: enhance.paragraphFocus ? "关闭段落聚焦" : "开启段落聚焦",
+        detail: "只突出光标所在段落，淡化其他段落", shortcut: "Ctrl Shift P",
+        run: enhanceControls.onToggleParagraphFocus,
+      },
+      {
+        id: "toggle-hud", label: enhance.wordHud ? "隐藏字数 HUD" : "显示字数 HUD",
+        detail: "显示本章实时字数与日更目标进度", shortcut: "Ctrl Shift U",
+        run: enhanceControls.onToggleWordHud,
       },
       {
         id: "prev", label: "上一章", detail: previous ? previous.title : "已经是第一章",
@@ -651,7 +950,8 @@ export function Workbench({
             onOpenMemo={() => setMemoOpen(true)}
             onOpenFormat={() => openCompliance("format")}
             onOpenCheck={() => openCompliance("check")}
-            onOpenExport={() => setExportOpen(true)} />
+            onOpenExport={() => setExportOpen(true)}
+            enhancements={enhanceControls} />
           <div className="editor-heading"><p className="eyebrow">{selected.volume} · 第 {selected.order} 章</p>
             <h1>{selected.title}</h1><span className="title-rule" />
             <span className="title-wordcount"><strong>{editor.wordCount.toLocaleString("zh-CN")}</strong>字
@@ -680,39 +980,128 @@ export function Workbench({
                 onClick={() => setToolError("")}>×</button>
             </p>
           )}
-          <div className="editor-scroll"><textarea ref={textareaRef} id="manuscript-editor"
-            aria-label="章节正文" aria-describedby="editor-status-hint"
-            aria-keyshortcuts="Control+S Control+F Alt+ArrowUp Alt+ArrowDown" value={editor.body}
-            style={focusMode ? {
-              fontSize: `${focusSettings.fontSize}px`, lineHeight: focusSettings.lineHeight,
-              background: "transparent", color: focusPalette.color,
-            } : undefined}
-            readOnly={editor.readOnly}
-            onChange={(event) => { editor.changeBody(event.target.value); centerCaret(event.currentTarget); }}
-            onKeyDown={(event) => {
-              const modifier = event.ctrlKey || event.metaKey;
-              if (!modifier || editor.readOnly) return;
-              const key = event.key.toLowerCase();
-              if (key === "z") {
-                event.preventDefault();
-                if (event.shiftKey) redoEditor(); else undoEditor();
-              } else if (key === "y") {
-                event.preventDefault();
-                redoEditor();
-              } else if (key === "f") {
-                event.preventDefault();
-                setFindSignal((value) => value + 1);
-              }
-            }}
-            onSelect={(event) => { captureSelection(event.currentTarget); centerCaret(event.currentTarget); }}
-            onMouseUp={(event) => { captureSelection(event.currentTarget); centerCaret(event.currentTarget); }}
-            onKeyUp={(event) => { captureSelection(event.currentTarget); centerCaret(event.currentTarget); }}
-            onCompositionStart={editor.startComposition}
-            onCompositionEnd={(event) => editor.endComposition(event.currentTarget.value)}
-            onBlur={() => void editor.save()} placeholder={editor.status === "loading" ? "正在读取正文…" : "从这里开始，写下这一幕……"}
-            className="manuscript-editor" /></div>
+          <div className="editor-scroll">
+            <div className={`editor-stage ${enhance.markdown ? "is-markdown-split" : ""} ${enhance.paragraphFocus ? "is-paragraph-focus" : ""}`}>
+              <div className="editor-pane">
+                <textarea ref={textareaRef} id="manuscript-editor"
+                  aria-label="章节正文" aria-describedby="editor-status-hint"
+                  aria-keyshortcuts="Control+S Control+F Alt+ArrowUp Alt+ArrowDown" value={editor.body}
+                  style={focusMode ? {
+                    fontSize: `${focusSettings.fontSize}px`, lineHeight: focusSettings.lineHeight,
+                    background: "transparent", color: focusPalette.color,
+                  } : undefined}
+                  readOnly={editor.readOnly}
+                  onChange={(event) => {
+                    editor.changeBody(event.target.value);
+                    setCaretOffset(event.currentTarget.selectionStart);
+                    centerCaret(event.currentTarget);
+                  }}
+                  onKeyDown={(event) => {
+                    const modifier = event.ctrlKey || event.metaKey;
+                    if (!modifier || editor.readOnly) return;
+                    const key = event.key.toLowerCase();
+                    if (key === "z") {
+                      event.preventDefault();
+                      if (event.shiftKey) redoEditor(); else undoEditor();
+                    } else if (key === "y") {
+                      event.preventDefault();
+                      redoEditor();
+                    } else if (key === "f") {
+                      event.preventDefault();
+                      setFindSignal((value) => value + 1);
+                    }
+                  }}
+                  onSelect={(event) => {
+                    setCaretOffset(event.currentTarget.selectionStart);
+                    captureSelection(event.currentTarget);
+                    centerCaret(event.currentTarget);
+                  }}
+                  onMouseUp={(event) => {
+                    setCaretOffset(event.currentTarget.selectionStart);
+                    captureSelection(event.currentTarget);
+                    centerCaret(event.currentTarget);
+                  }}
+                  onKeyUp={(event) => {
+                    setCaretOffset(event.currentTarget.selectionStart);
+                    captureSelection(event.currentTarget);
+                    centerCaret(event.currentTarget);
+                  }}
+                  onScroll={syncMirrorScroll}
+                  onCompositionStart={editor.startComposition}
+                  onCompositionEnd={(event) => editor.endComposition(event.currentTarget.value)}
+                  onBlur={() => void editor.save()} placeholder={editor.status === "loading" ? "正在读取正文…" : "从这里开始，写下这一幕……"}
+                  className="manuscript-editor" />
+                {showMirror && (
+                  <div className="editor-mirror" aria-hidden="true"
+                    onMouseOver={onMirrorMouseOver} onMouseOut={onMirrorMouseOut} onClick={onMirrorClick}>
+                    <div ref={mirrorInnerRef} className="manuscript-editor editor-mirror-inner"
+                      style={focusMode ? {
+                        fontSize: `${focusSettings.fontSize}px`, lineHeight: focusSettings.lineHeight,
+                      } : undefined}>
+                      {mirrorContent}
+                      {enhance.paragraphFocus && focusBox && (
+                        <>
+                          <span className="editor-focus-mask is-top" aria-hidden="true"
+                            style={{ top: 0, height: `${focusBox.top}px`, background: focusPalette.background }} />
+                          <span className="editor-focus-mask is-bottom" aria-hidden="true"
+                            style={{ top: `${focusBox.bottom}px`, bottom: 0, background: focusPalette.background }} />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {enhance.markdown && (
+                <MarkdownPreviewPane source={editor.body}
+                  onClose={() => updateEnhance({ markdown: false })} />
+              )}
+            </div>
+          </div>
           <footer id="editor-status-hint" className="editor-footer" aria-label="正文保存状态"><span aria-live="polite">{editorPersistenceLabel(editor.status)}</span>
             <span>{formatSavedAt(editor.lastSavedAt)}{!rightOpen && " · 专注写作"}</span></footer>
+          {enhance.wordHud && (
+            <EditorWordHud api={api} projectId={project.projectId} body={editor.body}
+              savedWordCount={editor.wordCount}
+              savedToken={editor.lastSavedAt ? editor.lastSavedAt.getTime() : 0}
+              onOpenStats={() => setStatsOpen(true)} />
+          )}
+          {termCard && (
+            <aside className="editor-term-card" role="tooltip" aria-label="设定浮卡"
+              style={{ left: termCard.left, top: termCard.top }}
+              onMouseEnter={clearTermHideTimer} onMouseLeave={scheduleTermHide}>
+              <header className="editor-term-head">
+                <strong>{termCard.term.entry.name}</strong>
+                <span className={`editor-term-kind is-${termCard.term.kind}`}>
+                  {termKindLabel(termCard.term.entry.type)}
+                </span>
+              </header>
+              {termCard.term.entry.aliases?.length > 0 && (
+                <p className="editor-term-aliases">别名：{termCard.term.entry.aliases.join("、")}</p>
+              )}
+              {Object.entries(termCard.term.entry.fields ?? {}).slice(0, 3).map(([label, value]) => (
+                String(value).trim()
+                  ? <p key={label} className="editor-term-field"><span>{label}</span>{String(value)}</p>
+                  : null
+              ))}
+              {termCard.term.entry.body && (
+                <p className="editor-term-body">
+                  {termCard.term.entry.body.length > 110
+                    ? `${termCard.term.entry.body.slice(0, 110)}…`
+                    : termCard.term.entry.body}
+                </p>
+              )}
+              <div className="editor-term-actions">
+                <button type="button" className="secondary-button"
+                  onClick={() => {
+                    const kind = termCard.term.kind;
+                    setTermCard(null);
+                    openBible(kind === "character" ? "characters" : "glossary");
+                  }}>
+                  打开{termCard.term.kind === "character" ? "角色库" : "词条库"}
+                </button>
+              </div>
+            </aside>
+          )}
         </> : <EmptyCatalog loading={catalogLoading} />}
       </main>
       <div id="chapter-status"><StatusSidebar status={editor.status}
@@ -736,7 +1125,7 @@ export function Workbench({
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
     <CloudSyncDialog open={cloudSyncOpen} onClose={() => setCloudSyncOpen(false)}
       project={project} api={api} selectDirectory={onSelectDirectory}
-      prepareBackup={saveBeforeExternalAction}
+      prepareBackup={saveBeforeExternalAction} readOnly={readOnly}
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
     <ArchivePanel open={archiveOpen} onClose={() => setArchiveOpen(false)} project={project} api={api}
       focusChapterId={selectedId} />
@@ -796,5 +1185,19 @@ function EmptyCatalog({ loading }: { loading: boolean }) {
 function formatSavedAt(value: Date | null): string {
   if (!value) return "尚未保存";
   return `最后保存 ${new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(value)}`;
+}
+
+const TERM_KIND_LABELS: Record<SettingEntry["type"], string> = {
+  worldview: "世界观",
+  storyline: "故事线",
+  ending: "结局",
+  character: "人物",
+  relationship: "关系",
+  timeline: "时间线",
+  rule: "规则",
+};
+
+function termKindLabel(type: SettingEntry["type"]): string {
+  return TERM_KIND_LABELS[type] ?? "词条";
 }
 

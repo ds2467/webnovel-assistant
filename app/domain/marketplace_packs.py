@@ -7,11 +7,12 @@ from app.contracts.marketplace import (
     PluginPackage,
     PluginPromptItem,
 )
+from app.domain.genre_packs import genre_packs
 from app.domain.methodology_packs import methodology_packs
 
 
 def builtin_packs() -> list[PluginPackage]:
-    return _starter_packs() + methodology_packs()
+    return _starter_packs() + methodology_packs() + genre_packs()
 
 
 def _starter_packs() -> list[PluginPackage]:

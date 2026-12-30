@@ -4,7 +4,9 @@ import { DIALOG_TOOLS, toolLabel, type ToolKey } from "../scope";
 import type { ChapterMetadata, Project, Snapshot } from "../types";
 import { ComparisonWorkspace } from "./ComparisonWorkspace";
 import { ConsistencyWorkspace } from "./ConsistencyWorkspace";
+import { CheckupWorkspace } from "./CheckupWorkspace";
 import { ForeshadowWorkspace } from "./ForeshadowWorkspace";
+import { MemoryWorkspace } from "./MemoryWorkspace";
 import { ModalWindow } from "./ModalWindow";
 import { ReviewNotesWorkspace } from "./ReviewNotesWorkspace";
 import { StyleProfileWorkspace } from "./StyleProfileWorkspace";
@@ -49,12 +51,15 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
         {active === "style" && <StyleProfileWorkspace project={props.project} api={props.api} readOnly={props.readOnly} />}
         {active === "summaries" && <SummaryWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "foreshadows" && <ForeshadowWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
+        {active === "memory" && <MemoryWorkspace project={props.project} api={props.api} chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "consistency" && <ConsistencyWorkspace project={props.project} api={props.api}
           chapter={props.chapter} readOnly={props.readOnly} />}
         {active === "comparison" && <ComparisonWorkspace project={props.project} api={props.api}
           chapter={props.chapter} snapshots={props.snapshots}
           initialLeftSnapshotId={props.initialLeftSnapshotId} />}
         {active === "reviewnotes" && <ReviewNotesWorkspace project={props.project} api={props.api}
+          chapter={props.chapter} readOnly={props.readOnly} />}
+        {active === "checkup" && <CheckupWorkspace project={props.project} api={props.api}
           chapter={props.chapter} readOnly={props.readOnly} />}
       </div>
   </ModalWindow>;

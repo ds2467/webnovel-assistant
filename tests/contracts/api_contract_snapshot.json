@@ -2020,6 +2020,110 @@
       },
       "module": "chapter"
     },
+    "CheckupCounts": {
+      "fields": {
+        "failCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "passCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "warnCount": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "checkup"
+    },
+    "CheckupItem": {
+      "fields": {
+        "advice": {
+          "annotation": "str",
+          "required": false
+        },
+        "code": {
+          "annotation": "str",
+          "required": true
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "target": {
+          "annotation": "str",
+          "required": true
+        },
+        "value": {
+          "annotation": "str",
+          "required": true
+        },
+        "veto": {
+          "annotation": "bool",
+          "required": false
+        }
+      },
+      "module": "checkup"
+    },
+    "CheckupReport": {
+      "fields": {
+        "appliedTargets": {
+          "annotation": "list",
+          "required": false
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "chapterTitle": {
+          "annotation": "str",
+          "required": true
+        },
+        "counts": {
+          "annotation": "CheckupCounts",
+          "required": true
+        },
+        "generatedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "items": {
+          "annotation": "list",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "sourceHash": {
+          "annotation": "str",
+          "required": true
+        },
+        "verdict": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "wordCount": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "checkup"
+    },
+    "CheckupRequest": {
+      "fields": {
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "checkup"
+    },
     "ClientStatsReport": {
       "fields": {
         "chapterCount": {
@@ -5257,6 +5361,376 @@
       },
       "module": "settings"
     },
+    "MemoryAdoptResult": {
+      "fields": {
+        "adoptedId": {
+          "annotation": "str",
+          "required": false
+        },
+        "bibleSourceHash": {
+          "annotation": "str",
+          "required": false
+        },
+        "foreshadowId": {
+          "annotation": "str",
+          "required": false
+        },
+        "item": {
+          "annotation": "MemoryItem",
+          "required": true
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryDocument": {
+      "fields": {
+        "autoExtract": {
+          "annotation": "bool",
+          "required": false
+        },
+        "extractions": {
+          "annotation": "dict",
+          "required": false
+        },
+        "items": {
+          "annotation": "dict",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryExtractRequest": {
+      "fields": {
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "consentSendContext": {
+          "annotation": "bool",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryExtractResult": {
+      "fields": {
+        "added": {
+          "annotation": "int",
+          "required": false
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "contextPreview": {
+          "annotation": "ai.ContextPreview | None",
+          "required": false
+        },
+        "estimatedCostCny": {
+          "annotation": "float",
+          "required": false
+        },
+        "items": {
+          "annotation": "list",
+          "required": false
+        },
+        "latencyMs": {
+          "annotation": "int",
+          "required": false
+        },
+        "model": {
+          "annotation": "str",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "replaced": {
+          "annotation": "int",
+          "required": false
+        },
+        "skipped": {
+          "annotation": "int",
+          "required": false
+        },
+        "totalTokens": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryExtractionRecord": {
+      "fields": {
+        "bodyHash": {
+          "annotation": "str",
+          "required": true
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "extractedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "itemCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "model": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryItem": {
+      "fields": {
+        "action": {
+          "annotation": "str",
+          "required": false
+        },
+        "adoptedId": {
+          "annotation": "str",
+          "required": false
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "chapterNumber": {
+          "annotation": "int",
+          "required": false
+        },
+        "counterpart": {
+          "annotation": "str",
+          "required": false
+        },
+        "createdAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "detail": {
+          "annotation": "str",
+          "required": false
+        },
+        "evidence": {
+          "annotation": "str",
+          "required": false
+        },
+        "foreshadowType": {
+          "annotation": "str",
+          "required": false
+        },
+        "itemId": {
+          "annotation": "str",
+          "required": true
+        },
+        "kind": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "model": {
+          "annotation": "str",
+          "required": false
+        },
+        "source": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "subject": {
+          "annotation": "str",
+          "required": false
+        },
+        "summary": {
+          "annotation": "str",
+          "required": true
+        },
+        "targetId": {
+          "annotation": "str",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryItemConfirmRequest": {
+      "fields": {
+        "confirmation": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryItemDismissRequest": {
+      "fields": {
+        "note": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryPendingChapter": {
+      "fields": {
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "chapterNumber": {
+          "annotation": "int",
+          "required": false
+        },
+        "reason": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "title": {
+          "annotation": "str",
+          "required": true
+        },
+        "volume": {
+          "annotation": "str",
+          "required": false
+        },
+        "wordCount": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryRecallHit": {
+      "fields": {
+        "kind": {
+          "annotation": "str",
+          "required": true
+        },
+        "lexicalScore": {
+          "annotation": "float",
+          "required": false
+        },
+        "resourceId": {
+          "annotation": "str",
+          "required": true
+        },
+        "score": {
+          "annotation": "float",
+          "required": false
+        },
+        "text": {
+          "annotation": "str",
+          "required": true
+        },
+        "title": {
+          "annotation": "str",
+          "required": true
+        },
+        "vectorScore": {
+          "annotation": "float",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryRecallRequest": {
+      "fields": {
+        "chapterId": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "limit": {
+          "annotation": "int",
+          "required": false
+        },
+        "query": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryRecallResult": {
+      "fields": {
+        "hits": {
+          "annotation": "list",
+          "required": false
+        },
+        "mode": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "query": {
+          "annotation": "str",
+          "required": true
+        },
+        "searched": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
+    "MemorySettingsUpdateRequest": {
+      "fields": {
+        "autoExtract": {
+          "annotation": "bool",
+          "required": true
+        }
+      },
+      "module": "memory"
+    },
+    "MemoryView": {
+      "fields": {
+        "autoExtract": {
+          "annotation": "bool",
+          "required": false
+        },
+        "confirmed": {
+          "annotation": "list",
+          "required": false
+        },
+        "dismissed": {
+          "annotation": "list",
+          "required": false
+        },
+        "extractedChapterCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "pending": {
+          "annotation": "list",
+          "required": false
+        },
+        "pendingChapters": {
+          "annotation": "list",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "memory"
+    },
     "ModelChannelCreateRequest": {
       "fields": {
         "active": {
@@ -5712,6 +6186,265 @@
         }
       },
       "module": "settings"
+    },
+    "OnlineMarketplaceView": {
+      "fields": {
+        "available": {
+          "annotation": "bool",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "packs": {
+          "annotation": "list",
+          "required": false
+        },
+        "query": {
+          "annotation": "str",
+          "required": false
+        },
+        "sort": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "tag": {
+          "annotation": "str",
+          "required": false
+        },
+        "total": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackDownloadResult": {
+      "fields": {
+        "pack": {
+          "annotation": "OnlinePackView",
+          "required": true
+        },
+        "package": {
+          "annotation": "PluginPackage",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackInstallResult": {
+      "fields": {
+        "cardsAdded": {
+          "annotation": "int",
+          "required": false
+        },
+        "downloads": {
+          "annotation": "int",
+          "required": false
+        },
+        "installedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "myRating": {
+          "annotation": "int | None",
+          "required": false
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "packId": {
+          "annotation": "str",
+          "required": true
+        },
+        "promptsAdded": {
+          "annotation": "int",
+          "required": false
+        },
+        "ratingAverage": {
+          "annotation": "float",
+          "required": false
+        },
+        "ratingCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "version": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackPublishLocalRequest": {
+      "fields": {
+        "packId": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackPublishRequest": {
+      "fields": {
+        "package": {
+          "annotation": "PluginPackage",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackPublishResult": {
+      "fields": {
+        "pack": {
+          "annotation": "OnlinePackView",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackRatingRequest": {
+      "fields": {
+        "comment": {
+          "annotation": "str",
+          "required": false
+        },
+        "stars": {
+          "annotation": "int",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackRatingResult": {
+      "fields": {
+        "myRating": {
+          "annotation": "int | None",
+          "required": false
+        },
+        "packId": {
+          "annotation": "str",
+          "required": true
+        },
+        "ratingAverage": {
+          "annotation": "float",
+          "required": false
+        },
+        "ratingCount": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackUnpublishRequest": {
+      "fields": {
+        "confirmation": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackUnpublishResult": {
+      "fields": {
+        "packId": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
+    },
+    "OnlinePackView": {
+      "fields": {
+        "author": {
+          "annotation": "str",
+          "required": false
+        },
+        "cardCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "cardTitles": {
+          "annotation": "list",
+          "required": false
+        },
+        "description": {
+          "annotation": "str",
+          "required": false
+        },
+        "downloads": {
+          "annotation": "int",
+          "required": false
+        },
+        "id": {
+          "annotation": "str",
+          "required": true
+        },
+        "kind": {
+          "annotation": "Literal",
+          "required": false
+        },
+        "mine": {
+          "annotation": "bool",
+          "required": false
+        },
+        "myRating": {
+          "annotation": "int | None",
+          "required": false
+        },
+        "name": {
+          "annotation": "str",
+          "required": true
+        },
+        "official": {
+          "annotation": "bool",
+          "required": false
+        },
+        "ownerName": {
+          "annotation": "str",
+          "required": false
+        },
+        "promptCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "promptTitles": {
+          "annotation": "list",
+          "required": false
+        },
+        "publishedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "ratingAverage": {
+          "annotation": "float",
+          "required": false
+        },
+        "ratingCount": {
+          "annotation": "int",
+          "required": false
+        },
+        "tags": {
+          "annotation": "list",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "version": {
+          "annotation": "str",
+          "required": true
+        }
+      },
+      "module": "marketplace"
     },
     "OutlineChapter": {
       "fields": {
@@ -7040,6 +7773,10 @@
           "annotation": "Literal",
           "required": true
         },
+        "lexicalScore": {
+          "annotation": "float",
+          "required": false
+        },
         "resourceId": {
           "annotation": "str",
           "required": true
@@ -7055,6 +7792,10 @@
         "title": {
           "annotation": "str",
           "required": true
+        },
+        "vectorScore": {
+          "annotation": "float",
+          "required": false
         },
         "volume": {
           "annotation": "str",
@@ -8102,6 +8843,369 @@
         }
       },
       "module": "settings"
+    },
+    "SyncChapterEnvelope": {
+      "fields": {
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "contentHash": {
+          "annotation": "str",
+          "required": true
+        },
+        "fileHash": {
+          "annotation": "str",
+          "required": true
+        },
+        "format": {
+          "annotation": "int",
+          "required": false
+        },
+        "markdown": {
+          "annotation": "str",
+          "required": true
+        },
+        "order": {
+          "annotation": "int",
+          "required": false
+        },
+        "projectId": {
+          "annotation": "UUID",
+          "required": true
+        },
+        "revision": {
+          "annotation": "int",
+          "required": false
+        },
+        "title": {
+          "annotation": "str",
+          "required": false
+        },
+        "volume": {
+          "annotation": "str",
+          "required": false
+        },
+        "writerDeviceId": {
+          "annotation": "str",
+          "required": false
+        },
+        "writerDeviceName": {
+          "annotation": "str",
+          "required": false
+        },
+        "writtenAt": {
+          "annotation": "datetime",
+          "required": true
+        }
+      },
+      "module": "sync"
+    },
+    "SyncChapterResult": {
+      "fields": {
+        "action": {
+          "annotation": "Literal",
+          "required": true
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "conflictId": {
+          "annotation": "str",
+          "required": false
+        },
+        "detail": {
+          "annotation": "str",
+          "required": false
+        },
+        "revision": {
+          "annotation": "int",
+          "required": false
+        },
+        "title": {
+          "annotation": "str",
+          "required": false
+        }
+      },
+      "module": "sync"
+    },
+    "SyncChapterState": {
+      "fields": {
+        "baseHash": {
+          "annotation": "str",
+          "required": false
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "remoteRevision": {
+          "annotation": "int",
+          "required": false
+        },
+        "syncedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "sync"
+    },
+    "SyncConflict": {
+      "fields": {
+        "baseHash": {
+          "annotation": "str",
+          "required": false
+        },
+        "chapterId": {
+          "annotation": "str",
+          "required": true
+        },
+        "chapterTitle": {
+          "annotation": "str",
+          "required": false
+        },
+        "conflictId": {
+          "annotation": "str",
+          "required": true
+        },
+        "detectedAt": {
+          "annotation": "datetime",
+          "required": true
+        },
+        "localCopy": {
+          "annotation": "str",
+          "required": false
+        },
+        "localHash": {
+          "annotation": "str",
+          "required": false
+        },
+        "remoteCopy": {
+          "annotation": "str",
+          "required": false
+        },
+        "remoteDeviceName": {
+          "annotation": "str",
+          "required": false
+        },
+        "remoteHash": {
+          "annotation": "str",
+          "required": false
+        },
+        "remoteRevision": {
+          "annotation": "int",
+          "required": false
+        },
+        "resolutionNote": {
+          "annotation": "str",
+          "required": false
+        },
+        "resolvedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "status": {
+          "annotation": "Literal",
+          "required": false
+        }
+      },
+      "module": "sync"
+    },
+    "SyncConflictResolveRequest": {
+      "fields": {
+        "confirmation": {
+          "annotation": "str",
+          "required": true
+        },
+        "resolution": {
+          "annotation": "Literal",
+          "required": true
+        }
+      },
+      "module": "sync"
+    },
+    "SyncConflictResolveResult": {
+      "fields": {
+        "chapter": {
+          "annotation": "chapter.ChapterRecord | None",
+          "required": false
+        },
+        "conflict": {
+          "annotation": "SyncConflict",
+          "required": true
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "remoteRevision": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "sync"
+    },
+    "SyncDocument": {
+      "fields": {
+        "chapters": {
+          "annotation": "dict",
+          "required": false
+        },
+        "conflicts": {
+          "annotation": "list",
+          "required": false
+        },
+        "deviceId": {
+          "annotation": "str",
+          "required": false
+        },
+        "deviceName": {
+          "annotation": "str",
+          "required": false
+        },
+        "formatVersion": {
+          "annotation": "int",
+          "required": false
+        },
+        "lastResult": {
+          "annotation": "sync.SyncRunSummary | None",
+          "required": false
+        },
+        "lastSyncAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "updatedAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        }
+      },
+      "module": "sync"
+    },
+    "SyncRunRequest": {
+      "fields": {
+        "deviceName": {
+          "annotation": "str",
+          "required": false
+        },
+        "dryRun": {
+          "annotation": "bool",
+          "required": false
+        }
+      },
+      "module": "sync"
+    },
+    "SyncRunResult": {
+      "fields": {
+        "chapters": {
+          "annotation": "list",
+          "required": false
+        },
+        "deviceId": {
+          "annotation": "str",
+          "required": false
+        },
+        "deviceName": {
+          "annotation": "str",
+          "required": false
+        },
+        "dryRun": {
+          "annotation": "bool",
+          "required": false
+        },
+        "note": {
+          "annotation": "str",
+          "required": false
+        },
+        "openConflicts": {
+          "annotation": "list",
+          "required": false
+        },
+        "projectId": {
+          "annotation": "UUID",
+          "required": true
+        },
+        "summary": {
+          "annotation": "SyncRunSummary",
+          "required": false
+        },
+        "syncedAt": {
+          "annotation": "datetime",
+          "required": true
+        }
+      },
+      "module": "sync"
+    },
+    "SyncRunSummary": {
+      "fields": {
+        "conflicts": {
+          "annotation": "int",
+          "required": false
+        },
+        "inSync": {
+          "annotation": "int",
+          "required": false
+        },
+        "merged": {
+          "annotation": "int",
+          "required": false
+        },
+        "pulled": {
+          "annotation": "int",
+          "required": false
+        },
+        "pushed": {
+          "annotation": "int",
+          "required": false
+        },
+        "skipped": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "sync"
+    },
+    "SyncStatus": {
+      "fields": {
+        "configured": {
+          "annotation": "bool",
+          "required": false
+        },
+        "deviceId": {
+          "annotation": "str",
+          "required": false
+        },
+        "deviceName": {
+          "annotation": "str",
+          "required": false
+        },
+        "directory": {
+          "annotation": "str | None",
+          "required": false
+        },
+        "lastResult": {
+          "annotation": "sync.SyncRunSummary | None",
+          "required": false
+        },
+        "lastSyncAt": {
+          "annotation": "datetime.datetime | None",
+          "required": false
+        },
+        "localChapters": {
+          "annotation": "int",
+          "required": false
+        },
+        "openConflicts": {
+          "annotation": "list",
+          "required": false
+        },
+        "remoteChapters": {
+          "annotation": "int",
+          "required": false
+        }
+      },
+      "module": "sync"
     },
     "TextAuditRequest": {
       "fields": {

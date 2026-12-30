@@ -217,17 +217,22 @@ class RecoveryStore:
     # are lost if the local directory is damaged.
     #
     # Two producers write here: the chapter editor writes ``-disk.md`` /
-    # ``-memory.md`` pairs, and journal preflight writes ``-<index>.bin`` raw
-    # snapshots. Both are evidence, so both are listed, previewed and disposable.
-    _CONFLICT_NAME = re.compile(r"^[0-9a-f]{32}-(disk|memory)\.md$")
+    # ``-memory.md`` pairs, journal preflight writes ``-<index>.bin`` raw
+    # snapshots, and per-chapter sync writes ``-sync-local.md`` /
+    # ``-sync-remote.md`` pairs. All are evidence, so all are listed, previewed
+    # and disposable.
+    _CONFLICT_NAME = re.compile(
+        r"^[0-9a-f]{32}-(disk|memory|sync-local|sync-remote)\.md$"
+    )
     _JOURNAL_CONFLICT_NAME = re.compile(r"^[0-9a-f]{32}-\d+\.bin$")
 
     def _conflict_root(self) -> Path:
         return self._recovery_root / "conflicts"
 
     def _conflict_kind(self, name: str) -> str:
-        if self._CONFLICT_NAME.match(name):
-            return "chapter"
+        match = self._CONFLICT_NAME.match(name)
+        if match:
+            return "sync" if match.group(1).startswith("sync-") else "chapter"
         if self._JOURNAL_CONFLICT_NAME.match(name):
             return "journal"
         return ""
@@ -270,8 +275,8 @@ class RecoveryStore:
                 "name": path.name,
                 "kind": kind,
                 "size": stat.st_size,
-                "chapterId": self._conflict_chapter_id(path) if kind == "chapter" else "",
-                "preview": self._conflict_preview(path) if kind == "chapter" else "",
+                "chapterId": self._conflict_chapter_id(path) if kind in {"chapter", "sync"} else "",
+                "preview": self._conflict_preview(path) if kind in {"chapter", "sync"} else "",
                 "modifiedAt": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
             })
         return items
@@ -289,7 +294,7 @@ class RecoveryStore:
         if not path.is_file():
             raise NotFoundError("Conflict copy not found")
         kind = self._conflict_kind(name)
-        if kind == "chapter":
+        if kind in {"chapter", "sync"}:
             try:
                 document = split_frontmatter(path.read_text("utf-8"))
             except (OSError, ValueError) as exc:

@@ -43,8 +43,12 @@ BACKUP_INDEX = "backup-index.json"
 MANIFEST_NAME = "backup-manifest.json"
 
 # Chapter conflicts write ``-disk.md`` / ``-memory.md``; journal preflight writes
-# ``-<index>.bin``. Only these generated names are treated as evidence payload.
-_CONFLICT_ARTIFACT = re.compile(r"^[0-9a-f]{32}-((disk|memory)\.md|\d+\.bin)$")
+# ``-<index>.bin``; per-chapter sync conflicts preserve both sides as
+# ``-sync-local.md`` / ``-sync-remote.md``. Only these generated names are
+# treated as evidence payload.
+_CONFLICT_ARTIFACT = re.compile(
+    r"^[0-9a-f]{32}-((disk|memory|sync-local|sync-remote)\.md|\d+\.bin)$"
+)
 
 
 class BackupEntry(ContractModel):
@@ -261,7 +265,9 @@ def _is_authoritative(relative: Path) -> bool:
     parts = relative.parts
     if not parts or relative.suffix == ".tmp" or relative.name.startswith(".index.db"):
         return False
-    if parts[0] == "export":
+    if parts[0] in {"export", ".sync"}:
+        # ``.sync`` is per-device sync bookkeeping (device id, last base copies);
+        # it must never travel inside a backup or a restored copy.
         return False
     if parts[0] == ".recovery":
         if len(parts) == 2:

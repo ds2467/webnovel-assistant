@@ -142,13 +142,13 @@ export function ArchivePanel({ open, onClose, project, api, focusChapterId }: Ar
               {copies.map((copy) => <li key={copy.name}
                 className={copy.chapterId && copy.chapterId === focusChapterId ? "is-focus" : ""}>
                 <div className="archive-row">
-                  <strong>{copy.kind === "chapter" ? "正文副本" : "事务快照"}</strong>
+                  <strong>{copy.kind === "chapter" ? "正文副本" : copy.kind === "sync" ? "同步冲突副本" : "事务快照"}</strong>
                   {copy.chapterId && <code>{copy.chapterId}</code>}
                   <span>{formatTime(copy.modifiedAt)} · {formatBytes(copy.size)}</span>
                 </div>
                 {copy.preview && <p className="archive-preview">{copy.preview}</p>}
                 <div className="archive-actions">
-                  {copy.kind === "chapter" && <button type="button" disabled={busy}
+                  {(copy.kind === "chapter" || copy.kind === "sync") && <button type="button" disabled={busy}
                     onClick={() => void preview(copy.name)}>查看全文</button>}
                   {confirming === copy.name
                     ? <>
@@ -193,7 +193,7 @@ export function ArchivePanel({ open, onClose, project, api, focusChapterId }: Ar
 
       {viewing && <section className="archive-viewer" aria-label="留档全文">
         <header className="archive-heading">
-          <h4>{viewing.kind === "chapter" ? "留档全文" : "二进制快照"}</h4>
+          <h4>{viewing.kind === "chapter" ? "留档全文" : viewing.kind === "sync" ? "同步冲突副本" : "二进制快照"}</h4>
           <span>{viewing.chapterId}</span>
         </header>
         {viewing.binary

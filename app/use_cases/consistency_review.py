@@ -30,6 +30,7 @@ from app.storage.repositories import ChapterRepository
 from app.storage.summaries import SummaryRepository
 from app.use_cases.consistency import ConsistencyService
 from app.use_cases.execution import IdempotentExecutor, request_fingerprint
+from app.use_cases.memory import recall_memory_lines
 from app.use_cases.reference import reference_kwargs
 
 
@@ -158,6 +159,10 @@ class ConsistencyReviewService:
         records = chapters if chapters is not None else self._chapters.list(context.root)
         if chapter_id and not any(record.metadata.id == chapter_id for record in records):
             raise NotFoundError("Chapter not found")
+        recall_chapter = chapter_id or next(
+            (record.metadata.id for record in records if (record.body or "").strip()),
+            None,
+        )
         return assemble_consistency_context(
             chapters=records,
             cards=self._cards.list(context.root),
@@ -167,4 +172,7 @@ class ConsistencyReviewService:
             focus_chapter_id=chapter_id,
             rule_issues=report.issues,
             **reference_kwargs(context.root),
+            memory_recall=(
+                recall_memory_lines(context, recall_chapter) if recall_chapter else []
+            ),
         )

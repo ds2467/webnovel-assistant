@@ -51,10 +51,11 @@ export const materialsMethods = {
     }, true);
   },
 
-  search(this: ApiRuntime, projectId: string, query: string, kind?: "chapter" | "material" | "setting", volume?: string): Promise<SearchResult[]> {
+  search(this: ApiRuntime, projectId: string, query: string, kind?: SearchResult["kind"], volume?: string, semantic?: boolean): Promise<SearchResult[]> {
     const params = new URLSearchParams({ query });
     if (kind) params.set("kind", kind);
     if (volume) params.set("volume", volume);
+    if (semantic) params.set("semantic", "true");
     return this.request(`/api/v1/projects/${projectId}/search?${params}`);
   },
 

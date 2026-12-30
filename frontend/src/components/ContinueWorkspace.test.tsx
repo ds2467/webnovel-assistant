@@ -66,7 +66,7 @@ it("test_续写生成_未勾选确认时按钮禁用_勾选后携带节选与要
   await userEvent.click(button);
   await waitFor(() => expect(api.generateContinue).toHaveBeenCalledWith("p1", expect.objectContaining({
     chapterId: "c-1", instruction: "收住情绪", tailChars: 1200, consentSendContext: true,
-  })));
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
 });
 
 it("test_续写结果_提示追加采纳与禁用词_正文未改", async () => {

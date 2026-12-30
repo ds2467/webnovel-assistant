@@ -62,7 +62,7 @@ describe("CreativeIdeasWorkspace", () => {
 
     await waitFor(() => expect(api.generateCreative).toHaveBeenCalledWith("p-1", {
       kind: "names", instruction: "古风，男主和女主", consentSendContext: true,
-    }));
+    }, expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
     expect(await screen.findByText("陆沉舟")).toBeInTheDocument();
     expect(screen.getByText("苏晚照")).toBeInTheDocument();
 
@@ -123,7 +123,7 @@ describe("CreativeIdeasWorkspace", () => {
     await userEvent.click(screen.getByRole("button", { name: "生成开篇候选" }));
     await waitFor(() => expect(api.generateCreative).toHaveBeenCalledWith("p-1", {
       kind: "opening", instruction: "", consentSendContext: true,
-    }));
+    }, expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
     expect(await screen.findByText("雨砸在码头铁皮上，他怀中怀表突然停了。")).toBeInTheDocument();
 
     const first = screen.getByText("雨砸在码头铁皮上，他怀中怀表突然停了。").closest("li")!;

@@ -72,7 +72,7 @@ it("test_文风转换_展示预设与参考文风并传递目标", async () => {
   expect(api.generateRewrite).toHaveBeenCalledWith("p-1", {
     chapterId: "c-1", action: "style", selection: "怀表滴答。", instruction: "",
     consentSendContext: true, styleTarget: "imitation:si-1",
-  });
+  }, expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() }));
 });
 
 it("test_回收站_恢复与两步确认彻底删除", async () => {

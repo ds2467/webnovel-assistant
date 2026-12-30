@@ -31,6 +31,7 @@ from app.storage.style_profile import StyleProfileRepository
 from app.storage.summaries import SummaryRepository
 from app.use_cases.candidates import CandidateService
 from app.use_cases.execution import IdempotentExecutor, request_fingerprint
+from app.use_cases.memory import recall_memory_lines
 from app.use_cases.reference import reference_kwargs
 from app.use_cases.style_profile import StyleProfileService
 
@@ -60,6 +61,7 @@ class DraftService:
             samples=list(view.document.samples.values()),
             parameters=view.parameters,
             **reference_kwargs(context.root),
+            memory_recall=recall_memory_lines(context, chapter_id),
         )
 
     def generate(
@@ -101,6 +103,9 @@ class DraftService:
             samples=list(view.document.samples.values()),
             parameters=view.parameters,
             **reference_kwargs(context.root),
+            memory_recall=recall_memory_lines(
+                context, payload.chapterId, payload.instruction,
+            ),
         )
         if not preview.blocks:
             raise BusinessRuleError("上下文为空，请先补充本章大纲或设定")

@@ -8,7 +8,8 @@ import type {
   CostBudgetInput,
   CostLedgerView,
 } from "../types";
-import type { ApiRuntime } from "./core";
+import type { ApiRuntime, StreamHandlers } from "./core";
+import { postGenerate } from "./ai";
 
 export const creativeMethods = {
   // Standalone creative studio (app-level idea scratchpad; no project required).
@@ -37,11 +38,8 @@ export const creativeMethods = {
     });
   },
 
-  generateCreativeStudio(this: ApiRuntime, payload: CreativeStudioGenerateInput): Promise<CreativeStudioGenerateResult> {
-    return this.request("/api/v1/creative/studio/generate", {
-      method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(payload),
-    }, true);
+  generateCreativeStudio(this: ApiRuntime, payload: CreativeStudioGenerateInput, stream?: StreamHandlers): Promise<CreativeStudioGenerateResult> {
+    return postGenerate<CreativeStudioGenerateResult>(this, "/api/v1/creative/studio/generate", payload, stream);
   },
 
   // App-level studio AI ledger & budget (stored under the studio app-data root).

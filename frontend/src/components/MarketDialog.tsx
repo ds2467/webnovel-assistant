@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { type WorkbenchApi } from "../api/client";
-import type { MarketPackView, MarketplaceView, PluginPackage } from "../types";
+import type {
+  MarketPackView,
+  MarketplaceView,
+  OnlineMarketplaceView,
+  OnlinePackSort,
+  OnlinePackView,
+  PluginPackage,
+} from "../types";
 import { Icon } from "./Icon";
 import { ModalWindow } from "./ModalWindow";
 import { SkillPackGenerator } from "./SkillPackGenerator";
@@ -102,6 +109,7 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
   const [confirmDeleteId, setConfirmDeleteId] = useState("");
   const [generatorOpen, setGeneratorOpen] = useState(false);
   const [expandedId, setExpandedId] = useState("");
+  const [source, setSource] = useState<"local" | "online">("local");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -231,11 +239,34 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
     }
   };
 
+  const publishOnline = async (pack: MarketPackView) => {
+    if (busyId) return;
+    if (typeof api.publishOnlinePack !== "function") {
+      setError("当前客户端版本不支持在线技能广场，请升级后再试。"); return;
+    }
+    setBusyId(`publish:${pack.id}`); setError(""); setNotice("");
+    try {
+      const result = await api.publishOnlinePack(pack.id);
+      setNotice(`已将「${result.pack.name}」v${result.pack.version} 上架到在线广场。`);
+    } catch (err) {
+      setError(messageOf(err, "上架到在线广场失败，请确认已登录并连接中央服务。"));
+    } finally { setBusyId(""); }
+  };
+
   const importing = busyId === "__import__";
 
   return (
     <section className="market-panel-inline" aria-label="模板与插件">
       {heading && <h2 className="skills-plaza-title">{heading}</h2>}
+      <div className="market-source-tabs" role="tablist" aria-label="技能来源">
+        <button type="button" role="tab" aria-selected={source === "local"}
+          className={source === "local" ? "is-active" : ""} onClick={() => setSource("local")}>本机市场</button>
+        <button type="button" role="tab" aria-selected={source === "online"}
+          className={source === "online" ? "is-active" : ""} onClick={() => setSource("online")}>在线广场</button>
+      </div>
+      {source === "online" ? (
+        <OnlinePlazaPanel api={api} onLibraryChanged={onLibraryChanged} onLocalChanged={() => { void load(); }} />
+      ) : (<>
       <p className="skills-plaza-desc">点击技能图片卡展开详情，安装后模板与知识卡写入本机。</p>
       <div className="market-toolbar">
         <span className="s1-hint" role="status">
@@ -386,6 +417,12 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
                         onClick={() => void exportPack(pack)}>
                         <Icon name="export" />{busyId === `export:${pack.id}` ? "导出中…" : "导出 JSON"}
                       </button>
+                      {typeof api.publishOnlinePack === "function" && (
+                        <button type="button" className="secondary-button"
+                          disabled={busyId !== ""} onClick={() => void publishOnline(pack)}>
+                          <Icon name="upload" />{busyId === `publish:${pack.id}` ? "上架中…" : "上架到广场"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -394,7 +431,228 @@ export function MarketPanel({ api, onLibraryChanged, heading }: MarketPanelProps
           })}
         </div>
       )}
+      </>)}
     </section>
+  );
+}
+
+/** B4: online skill plaza backed by the central service (shared packs only, no pricing). */
+function OnlinePlazaPanel({ api, onLibraryChanged, onLocalChanged }: {
+  api: WorkbenchApi;
+  onLibraryChanged?: () => void;
+  onLocalChanged?: () => void;
+}) {
+  const supported = typeof api.getOnlineMarketplace === "function";
+  const [view, setView] = useState<OnlineMarketplaceView | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState("");
+  const [submittedQuery, setSubmittedQuery] = useState("");
+  const [tag, setTag] = useState("");
+  const [sort, setSort] = useState<OnlinePackSort>("hot");
+  const [knownTags, setKnownTags] = useState<string[]>([]);
+  const [busyId, setBusyId] = useState("");
+  const [confirmUnpublishId, setConfirmUnpublishId] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    if (!supported) return;
+    setLoading(true);
+    try {
+      const next = await api.getOnlineMarketplace(submittedQuery, tag, sort);
+      setView(next);
+      setError("");
+      setKnownTags((current) => {
+        const merged = new Set(current);
+        for (const pack of next.packs) for (const item of pack.tags) merged.add(item);
+        return [...merged].sort((a, b) => a.localeCompare(b, "zh-CN")).slice(0, 16);
+      });
+    } catch (err) {
+      setError(messageOf(err, "在线技能广场读取失败，请稍后重试。"));
+    } finally { setLoading(false); }
+  }, [api, supported, submittedQuery, tag, sort]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const install = async (pack: OnlinePackView) => {
+    if (busyId || typeof api.installOnlinePack !== "function") return;
+    setBusyId(pack.id); setError(""); setNotice(""); setConfirmUnpublishId("");
+    try {
+      const result = await api.installOnlinePack(pack.id);
+      const extra = result.note ? ` ${result.note}` : "";
+      setNotice(`已安装「${result.name}」v${result.version}：新增 ${result.promptsAdded} 条提示词、${result.cardsAdded} 张知识卡。${extra}`);
+      await load();
+      onLocalChanged?.();
+      onLibraryChanged?.();
+    } catch (err) {
+      setError(messageOf(err, "在线技能包安装失败，请确认已登录后重试。"));
+    } finally { setBusyId(""); }
+  };
+
+  const rate = async (pack: OnlinePackView, stars: number) => {
+    if (busyId || typeof api.rateOnlinePack !== "function") return;
+    setBusyId(`rate:${pack.id}:${stars}`); setError(""); setNotice("");
+    try {
+      const result = await api.rateOnlinePack(pack.id, stars);
+      setNotice(`已为「${pack.name}」评分 ${stars} 星，当前均分 ${result.ratingAverage.toFixed(1)}（${result.ratingCount} 人评分）。`);
+      await load();
+    } catch (err) {
+      setError(messageOf(err, "评分失败，请确认已登录后重试。"));
+    } finally { setBusyId(""); }
+  };
+
+  const unpublish = async (pack: OnlinePackView) => {
+    if (busyId || typeof api.unpublishOnlinePack !== "function") return;
+    if (confirmUnpublishId !== pack.id) { setConfirmUnpublishId(pack.id); return; }
+    setBusyId(pack.id); setError(""); setNotice("");
+    try {
+      await api.unpublishOnlinePack(pack.id);
+      setConfirmUnpublishId("");
+      setNotice(`已从在线广场下架「${pack.name}」。`);
+      await load();
+    } catch (err) {
+      setError(messageOf(err, "下架失败，请稍后重试。"));
+    } finally { setBusyId(""); }
+  };
+
+  if (!supported) {
+    return <p className="s1-hint" role="status">当前客户端版本不支持在线技能广场，请升级后再使用。</p>;
+  }
+
+  return (
+    <div className="online-plaza" aria-label="在线技能广场">
+      <p className="skills-plaza-desc">
+        在线广场由中央服务提供，作者可共享技能包（模板 + 知识卡）；登录后可安装、评分，并上架或下架自己的包。
+      </p>
+      <form className="market-toolbar" onSubmit={(event) => { event.preventDefault(); setSubmittedQuery(query); }}>
+        <div className="online-search">
+          <Icon name="search" />
+          <input aria-label="搜索在线技能" placeholder="搜索技能名、作者或标签"
+            value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        <div className="market-toolbar-actions">
+          <label className="online-sort">排序
+            <select aria-label="在线排序" value={sort}
+              onChange={(event) => setSort(event.target.value as OnlinePackSort)}>
+              <option value="hot">热门</option>
+              <option value="new">最新</option>
+              <option value="rating">评分</option>
+            </select>
+          </label>
+          <button type="submit" className="secondary-button">搜索</button>
+        </div>
+      </form>
+      {knownTags.length > 0 && (
+        <div className="skills-chips" aria-label="在线技能标签">
+          <button type="button" aria-pressed={tag === ""}
+            className={`skills-chip ${tag === "" ? "is-active" : ""}`} onClick={() => setTag("")}>
+            全部<span>{view?.total ?? 0}</span>
+          </button>
+          {knownTags.map((value) => (
+            <button key={value} type="button" aria-pressed={tag === value}
+              className={`skills-chip ${tag === value ? "is-active" : ""}`} onClick={() => setTag(value)}>
+              {value}
+            </button>
+          ))}
+        </div>
+      )}
+      {notice && <p className="s1-hint" role="status">{notice}</p>}
+      {error && <p className="s1-error" role="alert">{error}</p>}
+      {loading && !view ? (
+        <p className="s1-hint">正在读取在线技能广场…</p>
+      ) : view && !view.available ? (
+        <p className="s1-hint online-unavailable" role="status">{view.note || "当前无法访问在线技能广场。"}</p>
+      ) : view && view.packs.length === 0 ? (
+        <p className="s1-empty">没有符合条件的在线技能包。</p>
+      ) : (
+        <div className="market-grid">
+          {(view?.packs ?? []).map((pack) => {
+            const installing = busyId === pack.id;
+            return (
+              <article key={pack.id}
+                className={`market-card online-pack-card ${pack.mine ? "is-mine" : ""}`}
+                data-pack-id={pack.id}>
+                <div className={`market-cover theme-${coverTheme(pack.id)}`} aria-hidden="true">
+                  <span className="market-cover-kind">
+                    <Icon name={KIND_ICONS[pack.kind] ?? "cards"} />{KIND_LABELS[pack.kind] ?? "组合包"}
+                  </span>
+                  <span className="market-cover-status is-installed">
+                    {pack.official ? "官方" : pack.mine ? "我的" : "共享"}
+                  </span>
+                  <span className="market-cover-glyph">{pack.name.trim().slice(0, 1) || "技"}</span>
+                  <span className="market-cover-mark"><Icon name="spark" /></span>
+                </div>
+                <div className="market-card-body">
+                  <div className="market-card-head">
+                    <div className="market-card-title">
+                      <strong>{pack.name}</strong>
+                      <span className="market-version">v{pack.version}</span>
+                    </div>
+                    <div className="market-badges">
+                      {pack.official && <span className="market-badge">官方内置</span>}
+                      {pack.mine && !pack.official && <span className="market-badge">我的上架</span>}
+                    </div>
+                  </div>
+                  <p className="market-author">
+                    {pack.author || pack.ownerName || "匿名作者"}
+                    {pack.ownerName && pack.author && pack.ownerName !== pack.author ? ` · ${pack.ownerName}` : ""}
+                  </p>
+                  <p className="market-summary">{summaryOf(pack.description)}</p>
+                  <div className="market-card-foot">
+                    <span className="market-count">模板 {pack.promptCount} · 知识卡 {pack.cardCount}</span>
+                    <span className="market-count">下载 {pack.downloads}</span>
+                  </div>
+                  <p className="online-rating-line">
+                    {pack.ratingCount > 0 ? `★ ${pack.ratingAverage.toFixed(1)}（${pack.ratingCount} 人评分）` : "暂无评分"}
+                    {pack.myRating != null ? ` · 我的评分 ${pack.myRating} 星` : ""}
+                  </p>
+                  {pack.tags.length > 0 && (
+                    <p className="market-tags">{pack.tags.map((item) => <span key={item}>#{item}</span>)}</p>
+                  )}
+                  <div className="online-stars" role="group" aria-label={`为${pack.name}评分`}>
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button key={star} type="button"
+                        className={`online-star ${pack.myRating != null && star <= pack.myRating ? "is-active" : ""}`}
+                        aria-label={`评分 ${star} 星`} disabled={busyId !== ""}
+                        onClick={() => void rate(pack, star)}>★</button>
+                    ))}
+                  </div>
+                  <div className="market-actions">
+                    <button type="button" className="primary-button"
+                      disabled={busyId !== "" || typeof api.installOnlinePack !== "function"}
+                      onClick={() => void install(pack)}>
+                      <Icon name="spark" />{installing ? "处理中…" : "安装"}
+                    </button>
+                    {pack.mine && !pack.official && typeof api.unpublishOnlinePack === "function" && (
+                      confirmUnpublishId === pack.id ? (
+                        <>
+                          <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
+                            onClick={() => void unpublish(pack)}>确认下架</button>
+                          <button type="button" className="secondary-button"
+                            onClick={() => setConfirmUnpublishId("")}>取消</button>
+                        </>
+                      ) : (
+                        <button type="button" className="secondary-button library-danger" disabled={busyId !== ""}
+                          onClick={() => void unpublish(pack)}>
+                          <Icon name="trash" />下架
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {view && view.available && view.packs.length > 0 && (
+        <p className="s1-hint" role="status">
+          共 {view.total} 个在线技能包{tag ? ` · 标签 #${tag}` : ""}{submittedQuery ? ` · 搜索“${submittedQuery}”` : ""}
+        </p>
+      )}
+    </div>
   );
 }
 

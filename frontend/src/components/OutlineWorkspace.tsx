@@ -13,6 +13,8 @@ import {
   briefReferenceSelection, loadPreviewWithSelection, type CreativeBriefValue,
 } from "./CreativeBriefPanel";
 import { messageOf } from "../lib/errors";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
+import { AiStreamStatus } from "./AiStreamStatus";
 
 interface OutlineWorkspaceProps {
   projectId: string;
@@ -28,6 +30,8 @@ interface OutlineWorkspaceProps {
  * Plans the open chapter as scene-by-scene beats from the chapter card,
  * settings and prior summaries only. It never sends the chapter body, never
  * edits the manuscript or card and never creates a candidate.
+ *
+ * B1: streams over SSE (progress mode — scenes arrive as one structured result).
  */
 export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = true }: OutlineWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
@@ -40,6 +44,8 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
   const [brief, setBrief] = useState<CreativeBriefValue>(EMPTY_CREATIVE_BRIEF);
   const [sceneCount, setSceneCount] = useState(4);
   const [consent, setConsent] = useState(false);
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   const reload = useCallback(async () => {
     try {
@@ -72,19 +78,24 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
   const generate = async () => {
     if (readOnly || !chapter) return;
     if (!consent) { setError("请确认发送本次上下文后再生成细纲。"); return; }
-    setBusy(true); setError(""); setResult(null);
+    const controller = begin();
+    setBusy(true); setError(""); setResult(null); setLiveChars(0);
     try {
       const next = await api.generateOutlineAi(projectId, {
         chapterId: chapter.id,
         ...briefToPayload(brief),
         sceneCount,
         consentSendContext: true,
+      }, {
+        signal: controller.signal,
+        onDelta: (text) => setLiveChars((value) => value + text.length),
       });
       setResult(next);
     } catch (err) {
-      setError(messageOf(err, "细纲生成失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(err, "细纲生成失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy(false);
+      setLiveChars(0);
       setLedgerNonce((n) => n + 1);
     }
   };
@@ -146,8 +157,16 @@ export function OutlineWorkspace({ projectId, chapter, api, readOnly, active = t
           disabled={busy || readOnly || !config?.keyConfigured || !consent}>
           {busy ? "生成中…" : "生成细纲"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && !readOnly && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
       </div>
+
+      <AiStreamStatus busy={busy} mode="progress" chars={liveChars} label="正在生成细纲" />
 
       {error && <p className="s1-error" role="alert">{error}</p>}
 

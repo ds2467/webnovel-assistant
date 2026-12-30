@@ -9,7 +9,9 @@ import type {
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
+import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
+import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
 
 interface ReviewWorkspaceProps {
   projectId: string;
@@ -25,6 +27,8 @@ interface ReviewWorkspaceProps {
  * Sends a bounded snapshot (chapter body + settings + card + summaries) and
  * lists suspicious points only — it never rewrites the chapter or stores
  * findings, and cites which entries it leaned on.
+ *
+ * B1: streams over SSE (progress mode — findings arrive as one structured result).
  */
 export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = true }: ReviewWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
@@ -37,6 +41,8 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
   const [focus, setFocus] = useState("");
   const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [consent, setConsent] = useState(false);
+  const [liveChars, setLiveChars] = useState(0);
+  const { begin, cancel } = useStreamCancel();
 
   const reload = useCallback(async () => {
     try {
@@ -59,7 +65,8 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
   const generate = async () => {
     if (readOnly || !chapter) return;
     if (!consent) { setError("请确认发送本次上下文后再审查。"); return; }
-    setBusy(true); setError(""); setResult(null);
+    const controller = begin();
+    setBusy(true); setError(""); setResult(null); setLiveChars(0);
     try {
       const next = await api.generateReview(projectId, {
         chapterId: chapter.id,
@@ -68,12 +75,16 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
           ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
           : {}),
         consentSendContext: true,
+      }, {
+        signal: controller.signal,
+        onDelta: (text) => setLiveChars((value) => value + text.length),
       });
       setResult(next);
     } catch (err) {
-      setError(messageOf(err, "AI 审查失败，请检查模型配置后重试。"));
+      setError(streamFailureMessage(err, "AI 审查失败，请检查模型配置后重试。", controller.signal.aborted));
     } finally {
       setBusy(false);
+      setLiveChars(0);
       setLedgerNonce((n) => n + 1);
     }
   };
@@ -126,8 +137,16 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
           disabled={busy || readOnly || !config?.keyConfigured || !consent}>
           {busy ? "审查中…" : "开始 AI 审查"}
         </button>
+        {busy && (
+          <button type="button" className="secondary-button" onClick={cancel}>取消生成</button>
+        )}
+        {!busy && error && consent && !readOnly && (
+          <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
+        )}
         {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
       </div>
+
+      <AiStreamStatus busy={busy} mode="progress" chars={liveChars} label="正在审查" />
 
       {error && <p className="s1-error" role="alert">{error}</p>}
 

@@ -137,12 +137,50 @@ CREATE TABLE IF NOT EXISTS ai_generate_idempotency (
   PRIMARY KEY (user_id, idempotency_key)
 );
 
+CREATE TABLE IF NOT EXISTS market_packs (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL DEFAULT '',
+  owner_name TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  author TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'pack',
+  tags TEXT NOT NULL DEFAULT '[]',
+  package_json TEXT NOT NULL,
+  official INTEGER NOT NULL DEFAULT 0,
+  downloads INTEGER NOT NULL DEFAULT 0,
+  rating_sum INTEGER NOT NULL DEFAULT 0,
+  rating_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS market_pack_ratings (
+  pack_id TEXT NOT NULL REFERENCES market_packs(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  stars INTEGER NOT NULL CHECK (stars BETWEEN 1 AND 5),
+  comment TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (pack_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS market_pack_downloads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pack_id TEXT NOT NULL REFERENCES market_packs(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL,
+  downloaded_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_ai_idempotency_created ON ai_generate_idempotency(created_at);
 CREATE INDEX IF NOT EXISTS idx_login_audit_created ON login_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit(created_at);
 CREATE INDEX IF NOT EXISTS idx_model_usage_user_created ON model_usage(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_model_usage_channel_created ON model_usage(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_model_usage_created ON model_usage(created_at);
+CREATE INDEX IF NOT EXISTS idx_market_packs_updated ON market_packs(updated_at);
+CREATE INDEX IF NOT EXISTS idx_market_pack_downloads_pack ON market_pack_downloads(pack_id, downloaded_at);
 """
 
 
@@ -174,7 +212,7 @@ class CentralDB:
             try:
                 connection.executescript(SCHEMA)
                 self._migrate(connection)
-                connection.execute("PRAGMA user_version = 4")
+                connection.execute("PRAGMA user_version = 5")
             finally:
                 connection.close()
             harden_private_file(self.path)
