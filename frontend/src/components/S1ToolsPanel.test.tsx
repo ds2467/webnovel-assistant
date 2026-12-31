@@ -115,7 +115,7 @@ it("test_伏笔登记_提交原文摘录与完整预计区间", async () => {
 it("test_全书一致性_展示规则报告且不调用写接口", async () => {
   const api = fakeApi();
   mount(api);
-  await userEvent.click(screen.getByRole("tab", { name: "检查" }));
+  await userEvent.click(screen.getByRole("tab", { name: "一致性" }));
   await userEvent.click(screen.getByRole("button", { name: "检查全书" }));
 
   await waitFor(() => expect(api.checkConsistency).toHaveBeenCalledWith("project-1", undefined));
@@ -181,9 +181,10 @@ it("test_素材归属右栏_弹窗内不出现素材页签", () => {
   expect(ALL_TABS).not.toContain("materials");
 });
 
-it("test_草稿已迁出弹窗_数据与回看不再有草稿页签", () => {
+it("test_写作中助手不进弹窗_复盘与质检不再有草稿与右栏页签", () => {
   mount(fakeApi());
-  expect(screen.queryByRole("tab", { name: /草稿|AI 助手/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: /检索|续写|审查|去味|AI 草稿|AI 助手/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "复盘与质检" })).toBeInTheDocument();
   expect(ALL_TABS).not.toContain("draft");
 });
 
@@ -198,7 +199,7 @@ it("test_风格页签_挂载本地风格档案工作面", async () => {
   });
   const api = fakeApi({ getStyleProfile });
   mount(api);
-  await userEvent.click(screen.getByRole("tab", { name: "风格" }));
+  await userEvent.click(screen.getByRole("tab", { name: "风格档案" }));
   await waitFor(() => expect(getStyleProfile).toHaveBeenCalledWith("project-1"));
   expect(screen.getByRole("heading", { name: /风格档案/ })).toBeInTheDocument();
 });
@@ -215,7 +216,7 @@ it("test_体检页签_挂载章节体检工作面", async () => {
   });
   const api = fakeApi({ runCheckup });
   mount(api);
-  await userEvent.click(screen.getByRole("tab", { name: "体检" }));
+  await userEvent.click(screen.getByRole("tab", { name: "章节体检" }));
   expect(screen.getByRole("heading", { name: "章节风格体检" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "一键体检" }));
   await waitFor(() => expect(runCheckup).toHaveBeenCalledWith("project-1", "c-1"));

@@ -5,6 +5,8 @@ import { ModalWindow } from "./ModalWindow";
 interface WrapUpDialogProps {
   open: boolean;
   onClose: () => void;
+  /** P1-1：点「收工」确认时回调——落到今日页看收工总结。 */
+  onDone?: () => void;
   chapterTitle: string | null;
   chapterWords: number;
   chapterStatus?: ChapterStatus | null;
@@ -185,7 +187,8 @@ export function WrapUpDialog(props: WrapUpDialogProps) {
         )}
 
         <div className="modal-actions">
-          <button type="button" className="primary-button" onClick={props.onClose}>
+          <button type="button" className="primary-button"
+            onClick={() => { if (props.readOnly) props.onClose(); else props.onDone?.(); }}>
             {props.readOnly ? "知道了" : "收工"}
           </button>
         </div>

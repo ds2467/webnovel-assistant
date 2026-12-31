@@ -3,6 +3,7 @@ import {
   CHAPTER_HEADER_HEIGHT, CHAPTER_ROW_HEIGHT, computeVirtualWindow,
   estimateChapterOffset, VIRTUALIZE_AFTER,
 } from "../lib/virtualList";
+import { CHAPTER_STATUS_HINTS } from "../lib/aiScope";
 import type { ChapterMetadata, ChapterStatus, VolumeInfo } from "../types";
 import { Icon } from "./Icon";
 
@@ -28,6 +29,10 @@ interface ChapterSidebarProps {
   onCollapse?: () => void;
   /** 核心策划入口（作品设定 / 大纲与章卡），排在项目抬头下方、章节列表上方。 */
   topActions?: ReactNode;
+  /** P1-4：停靠在左栏「资料」槽位的策划面板（备忘录 / 设定 / 大纲）。 */
+  dock?: ReactNode;
+  /** P1-4：进入资料模式时隐藏章节列表与新建表单。 */
+  chaptersHidden?: boolean;
 }
 
 type RowAction = { kind: "rename"; id: string } | { kind: "delete"; id: string };
@@ -192,8 +197,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
     <aside className="chapter-sidebar">
       <div className="project-block">
         <span className="project-seal"><Icon name="book" /></span>
-        <div className="min-w-0"><p className="truncate text-sm font-medium text-ink">{props.projectName}</p>
-          <p className="mt-1 text-[13px] tracking-wider text-muted">本地作品书库</p></div>
+        <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink" title={props.projectName}>{props.projectName}</p>
         {props.onCollapse && (
           <button type="button" className="workbench-collapse-button" onClick={props.onCollapse}
             aria-label="收起侧边栏" aria-expanded="true" title="收起侧边栏">
@@ -202,19 +206,23 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
         )}
       </div>
       {props.topActions}
+      {props.dock}
+      {!props.chaptersHidden && (<>
       <div className="chapter-topbar">
-        <div className="sidebar-heading"><span>章节</span><span>{props.chapters.length.toString().padStart(2, "0")}</span></div>
+        <div className="sidebar-heading"><span>章节</span><span className="chapter-count">{props.chapters.length.toString().padStart(2, "0")}</span></div>
         <div className="chapter-topbar-actions">
           {canManageVolumes && props.onCreateVolume && (
-            <button type="button" className="new-volume-button" disabled={props.readOnly || props.busy}
+            <button type="button" className="chapter-topbar-icon new-volume-button" disabled={props.readOnly || props.busy}
               title="新建分卷" aria-label="新建分卷"
               onClick={() => { setVolumeEditor({ mode: "add" }); setVolumeDraft(""); setVolumeToDelete(null); }}>
-              <Icon name="plus" className="h-3.5 w-3.5" />分卷
+              <Icon name="folder" className="h-4 w-4" />
             </button>
           )}
-          <button type="button" className="new-chapter-button is-compact" disabled={props.readOnly || creating}
-            title={props.readOnly ? "项目处于只读保护状态" : "新建章节"} onClick={() => setCreating(true)}>
-            <Icon name="plus" className="h-4 w-4" />新建章节</button>
+          <button type="button" className="chapter-topbar-icon new-chapter-button" disabled={props.readOnly || creating}
+            title={props.readOnly ? "项目处于只读保护状态" : "新建章节"} aria-label="新建章节"
+            onClick={() => setCreating(true)}>
+            <Icon name="plus" className="h-4 w-4" />
+          </button>
         </div>
       </div>
       {props.error && !creating && volumeEditor?.mode !== "add" && (
@@ -370,7 +378,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                 </form> : <>
                   <button type="button" disabled={props.busy} data-chapter-id={chapter.id}
                     onClick={() => void props.onSelect(chapter.id)}
-                    title={`${chapter.title} · ${chapter.status}`}
+                    title={`${chapter.title} · ${chapter.status} · ${CHAPTER_STATUS_HINTS[chapter.status]}`}
                     tabIndex={active || (!props.selectedId && chapterIndex === 0) ? 0 : -1}
                     aria-current={active ? "true" : undefined}
                     aria-setsize={chapters.length} aria-posinset={chapterIndex + 1}
@@ -411,7 +419,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
                     {props.onToggleStatus && (
                       <select className="chapter-status-select"
                         aria-label={`设置章节状态 ${chapter.title}`}
-                        title="章节状态"
+                        title={`章节状态 · ${CHAPTER_STATUS_HINTS[chapter.status]}`}
                         value={chapter.status}
                         disabled={props.busy || props.readOnly}
                         onChange={(event) => {
@@ -446,6 +454,7 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
         }); })()}
         {!props.chapters.length && !volumeGroups.length && <p className="px-5 py-8 text-center text-xs leading-6 text-muted">书库还没有章节。<br />写下第一章，故事便开始了。</p>}
       </nav>
+      </>)}
     </aside>
   );
 }

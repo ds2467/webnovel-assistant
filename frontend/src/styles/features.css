@@ -321,7 +321,8 @@
 .workbench-shell.is-focus-mode .assistant-action-bar,
 .workbench-shell.is-focus-mode .editor-toolbar-wrap,
 .workbench-shell.is-focus-mode .editor-heading,
-.workbench-shell.is-focus-mode .editor-footer { display: none !important; }
+.workbench-shell.is-focus-mode .editor-footer,
+.workbench-shell.is-focus-mode .workbench-statusbar { display: none !important; }
 .workbench-shell.is-focus-mode .workbench-grid,
 .workbench-shell.is-focus-mode .workbench-grid.focus-grid { grid-template-columns: minmax(0, 1fr) !important; height: 100vh; transition: none; }
 .workbench-shell.is-focus-mode .editor-column { width: 100%; max-width: 900px; margin: 0 auto; justify-self: center; }
@@ -585,6 +586,8 @@
 .word-hud-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s ease; }
 .word-hud-error { margin: 0; font-size: 11px; }
 .word-hud-link { align-self: flex-start; border: 0; padding: 0; background: none; color: var(--accent); font-size: 12px; }
+.word-hud-close { position: absolute; top: 4px; right: 6px; border: 0; padding: 2px 4px; border-radius: 4px; background: none; color: var(--muted); font-size: 14px; line-height: 1; }
+.word-hud-close:hover { background: rgba(0, 0, 0, .05); color: var(--ink); }
 .workbench-shell.is-focus-mode .editor-word-hud { display: none !important; }
 @media (max-width: 1000px) {
   .editor-stage.is-markdown-split { flex-direction: column; }

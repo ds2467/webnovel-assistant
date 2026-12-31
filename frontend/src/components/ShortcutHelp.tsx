@@ -41,6 +41,7 @@ export function ShortcutHelp() {
           <p><kbd>Ctrl</kbd><span>+</span><kbd>S</kbd><span>立即保存</span></p>
           <p><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd><span>命令面板</span></p>
           <p><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>F</kbd><span>专注写作</span></p>
+          <p><kbd>Ctrl</kbd><span>+</span><kbd>J</kbd><span>今日页 / 回到正文</span></p>
           <p><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>H</kbd><span>行内高亮浮卡</span></p>
           <p><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>T</kbd><span>打字机滚动</span></p>
           <p><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>M</kbd><span>Markdown 预览</span></p>

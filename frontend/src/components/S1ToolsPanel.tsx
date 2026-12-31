@@ -28,7 +28,7 @@ interface S1ToolsPanelProps {
   initialLeftSnapshotId?: string;
 }
 
-/** 承载「数据与回看」里低频、允许占整屏的工具；素材检索在右栏，不在此处。 */
+/** 承载「复盘与质检」（B 组）里项目级、允许占整屏的工具；写作中的助手在右栏，不在此处。 */
 export function S1ToolsPanel(props: S1ToolsPanelProps) {
   const tabs = props.tabs ?? DIALOG_TOOLS;
   const [picked, setPicked] = useState<ToolKey | null>(props.initialTool ?? null);
@@ -41,9 +41,9 @@ export function S1ToolsPanel(props: S1ToolsPanelProps) {
 
   const active = picked && tabs.includes(picked) ? picked : tabs[0];
 
-  return <ModalWindow label="数据与回看" title="数据与回看" panelClassName="s1-panel" onClose={props.onClose}>
-      <p className="modal-subtitle">管理创作资料，回看已保存内容；写操作仍受项目只读门禁约束。</p>
-      {tabs.length > 1 && <div className="s1-tabs" role="tablist" aria-label="数据与回看工具">
+  return <ModalWindow label="复盘与质检" title="复盘与质检" panelClassName="s1-panel" onClose={props.onClose}>
+      <p className="modal-subtitle">回看已保存的章节与设定，做一致性质检；写操作仍受项目只读门禁约束。</p>
+      {tabs.length > 1 && <div className="s1-tabs" role="tablist" aria-label="复盘与质检工具">
         {tabs.map((value) => <button key={value} type="button" role="tab" aria-selected={active === value}
           className={active === value ? "is-active" : ""} onClick={() => setPicked(value)}>{toolLabel(value)}</button>)}
       </div>}

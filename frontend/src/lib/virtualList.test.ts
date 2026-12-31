@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { computeVirtualWindow, estimateChapterOffset, VIRTUALIZE_AFTER } from "./virtualList";
+import {
+  CHAPTER_HEADER_HEIGHT, CHAPTER_ROW_HEIGHT,
+  computeVirtualWindow, estimateChapterOffset, VIRTUALIZE_AFTER,
+} from "./virtualList";
 
 it("test_虚拟窗口_长目录只渲染可视区与缓冲行", () => {
   const win = computeVirtualWindow(1_000, 4_600, 460, 46, 4);
@@ -29,7 +32,10 @@ it("test_目录偏移估算_跳过折叠分卷并定位目标章节", () => {
     { id: "c-1", volume: "卷一" }, { id: "c-2", volume: "卷一" },
     { id: "c-3", volume: "卷二" }, { id: "c-4", volume: "卷三" },
   ];
-  expect(estimateChapterOffset(chapters, [{ name: "卷一" }, { name: "卷二" }], new Set(), "c-3")).toBe(44 + 92 + 44);
-  expect(estimateChapterOffset(chapters, [{ name: "卷一" }], new Set(["卷一"]), "c-3")).toBe(44 + 44);
+  // P0-4：章节行与卷标题压缩后的偏移估算（卷一标题 + 两行章节 + 卷二标题）。
+  expect(estimateChapterOffset(chapters, [{ name: "卷一" }, { name: "卷二" }], new Set(), "c-3"))
+    .toBe(CHAPTER_HEADER_HEIGHT + CHAPTER_ROW_HEIGHT * 2 + CHAPTER_HEADER_HEIGHT);
+  expect(estimateChapterOffset(chapters, [{ name: "卷一" }], new Set(["卷一"]), "c-3"))
+    .toBe(CHAPTER_HEADER_HEIGHT + CHAPTER_HEADER_HEIGHT);
   expect(estimateChapterOffset(chapters, [], new Set(), "missing")).toBeNull();
 });

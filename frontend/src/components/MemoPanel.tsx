@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { MemoItem, Project } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { PlanningDockShell } from "./PlanningDockShell";
 
 interface MemoPanelProps {
   open: boolean;
@@ -10,6 +11,12 @@ interface MemoPanelProps {
   api: WorkbenchApi;
   readOnly?: boolean;
   onSaved?: (content: string) => void;
+  /** P1-4：停靠在左栏资料槽（配合 onExpand）。 */
+  docked?: boolean;
+  /** 停靠但被其他策划对象占用时隐藏（保持挂载以保留编辑状态）。 */
+  dockHidden?: boolean;
+  /** 放大为弹窗。 */
+  onExpand?: () => void;
 }
 
 const FALLBACK_MEMO: MemoItem = {
@@ -20,7 +27,10 @@ const FALLBACK_MEMO: MemoItem = {
 };
 
 /** 作者备忘录：支持多份备忘录，用下拉框切换；保存后随 AI 上下文一起发送。 */
-export function MemoPanel({ open, onClose, project, api, readOnly = false, onSaved }: MemoPanelProps) {
+export function MemoPanel({
+  open, onClose, project, api, readOnly = false, onSaved,
+  docked = false, dockHidden = false, onExpand,
+}: MemoPanelProps) {
   const [items, setItems] = useState<MemoItem[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [title, setTitle] = useState("");
@@ -161,8 +171,14 @@ export function MemoPanel({ open, onClose, project, api, readOnly = false, onSav
 
   if (!open) return null;
 
-  return (
-    <ModalWindow label="备忘录" title="备忘录" panelClassName="memo-panel" onClose={onClose}>
+  // P1-4：同一份内容、同一组状态；docked 时渲染进左栏资料槽，可「放大为弹窗」长编辑。
+  const dockedSubtitle = docked
+    ? "停靠在左栏，写作中随手查看；点右上「放大」可展开长编辑。"
+    : "支持保存多份备忘录，用下拉框切换；保存为本地文件，只在你确认发送 AI 上下文时随请求发送。";
+
+  const memoBody = (
+    <>
+      <p className="modal-subtitle">{dockedSubtitle}</p>
       <p className="modal-subtitle">支持保存多份备忘录，用下拉框切换；保存为本地文件，只在你确认发送 AI 上下文时随请求发送。</p>
       {readOnly && <p className="bible-readonly">项目处于只读保护状态，备忘录暂不可修改。</p>}
       <div className="memo-toolbar">
@@ -222,6 +238,21 @@ export function MemoPanel({ open, onClose, project, api, readOnly = false, onSav
         <button type="button" className="primary-button" disabled={loading || busy || readOnly || !dirty}
           onClick={() => void save()}>{busy ? "保存中…" : "保存备忘录"}</button>
       </div>
+    </>
+  );
+
+  if (docked && onExpand) {
+    return (
+      <PlanningDockShell label="备忘录" title="备忘录" panelClassName="memo-panel"
+        hidden={dockHidden} onExpand={onExpand} onClose={onClose}>
+        {memoBody}
+      </PlanningDockShell>
+    );
+  }
+
+  return (
+    <ModalWindow label="备忘录" title="备忘录" panelClassName="memo-panel" onClose={onClose}>
+      {memoBody}
     </ModalWindow>
   );
 }

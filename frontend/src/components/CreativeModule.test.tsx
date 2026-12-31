@@ -245,7 +245,7 @@ it("test_创意模块_已打开作品可进入大纲与圣经面板", async () =
   expect(screen.getByRole("button", { name: /^金手指/ })).toBeEnabled();
   expect(screen.getByRole("button", { name: /^黄金开篇/ })).toBeEnabled();
   expect(screen.getByRole("button", { name: /^名字生成器/ })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "继续写作 · 雾都余烬" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "返回写作台 · 雾都余烬" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /当前作品 · 雾都余烬/ })).toHaveAttribute("aria-pressed", "true");
 
   await userEvent.click(screen.getByRole("button", { name: /^大纲/ }));

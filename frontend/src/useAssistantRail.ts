@@ -2,16 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { RAIL_WIDTH_PREFIX, readPreference, writePreference } from "./lib/preferences";
 
 /**
- * 右栏助手槽的五个并存工作面：查（检索）、续写、审查、去味、AI 助手（候选草稿）。
+ * 右栏助手槽的五个并存工作面（A 组 · 写作中）：检索、续写、审查、去味、AI 草稿。
  * 与 scope 的 ToolKey 对应；入口药丸排在编辑区顶部，各自记忆右栏宽度。
- * 细纲已合并进左侧栏「大纲与章卡」弹窗，不再占用右栏页签。
+ * 右栏整高只做助手工作面（保存/恢复状态移到窗口底部状态栏），
+ * 默认宽度 348px（原 292px 被状态卡片挤占），上限 640px。
  */
 export type RailTab = "materials" | "continue" | "review" | "deflavor" | "draft";
 
 const TAB_ORDER: readonly RailTab[] = ["materials", "continue", "review", "deflavor", "draft"];
 const MIN_WIDTH = 220;
-const MAX_WIDTH = 560;
-const DEFAULT_WIDTH = 292;
+const MAX_WIDTH = 640;
+const DEFAULT_WIDTH = 348;
 const STORAGE_PREFIX = RAIL_WIDTH_PREFIX;
 
 function clamp(width: number): number {

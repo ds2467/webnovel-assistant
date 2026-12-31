@@ -60,12 +60,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .text-field { @apply mt-2 block h-11 w-full rounded-md border border-line bg-white/50 px-3 text-sm text-ink placeholder:text-muted/60 focus:border-accent; }
   .form-error { @apply rounded-md bg-accent/10 px-3 py-2 text-xs leading-5 text-accent; }
 
-  /* 右栏宽度由 --rail-width 驱动（拖拽后内联覆盖，220–560 由 JS 夹紧）；fallback 292px 保持初始布局不变。 */
-  .workbench-grid { display: grid; grid-template-columns: 258px minmax(0, 1fr) var(--rail-width, 292px); height: calc(100vh - 65px); transition: grid-template-columns 160ms ease; position: relative; }
+  /* 右栏宽度由 --rail-width 驱动（拖拽后内联覆盖，220–640 由 JS 夹紧）；fallback 348px 为默认助手栏宽。 */
+  .workbench-grid { display: grid; grid-template-columns: 258px minmax(0, 1fr) var(--rail-width, 348px); height: calc(100vh - 95px); transition: grid-template-columns 160ms ease; position: relative; }
   .workbench-grid.is-resizing { transition: none; }
   .workbench-grid.status-collapsed { grid-template-columns: 258px minmax(0, 1fr) 0; }
   /* 作品页左侧栏收起为与一级导航同宽的图标窄条 */
-  .workbench-grid.left-collapsed { grid-template-columns: 56px minmax(0, 1fr) var(--rail-width, 292px); }
+  .workbench-grid.left-collapsed { grid-template-columns: 56px minmax(0, 1fr) var(--rail-width, 348px); }
+  /* P1-4 资料模式：左栏拓宽为 420px 停靠槽，正文仍占主区 */
+  .workbench-grid.left-planning { grid-template-columns: 420px minmax(0, 1fr) var(--rail-width, 348px); }
   .workbench-grid.left-collapsed.status-collapsed { grid-template-columns: 56px minmax(0, 1fr) 0; }
   .workbench-grid.status-collapsed #chapter-status { @apply invisible overflow-hidden; }
   /* 助手栏左缘拖拽手柄：未展开时随状态栏一起隐藏。 */
@@ -1028,11 +1030,298 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .ai-service-badge.is-rejected, .ai-service-badge.is-disabled { @apply bg-accent/10 text-accent; }
 }
 
+
+/* ---------- P0 壳层整理：顶栏三段 / 项目切换器 / 底部状态栏 / 紧凑左栏 / 视图与工具菜单 ---------- */
+@layer components {
+  /* 顶栏三段化（工作台与模块页共用） */
+  .header-left { @apply flex min-w-0 items-center gap-3; }
+  .header-center { @apply hidden min-w-0 flex-1 items-center justify-center px-3 sm:flex; }
+  .header-right { @apply flex shrink-0 items-center gap-1.5; }
+  .header-crumb { @apply flex min-w-0 items-center gap-2 text-[13px] text-muted; }
+  .header-crumb-root { @apply max-w-[160px] truncate text-muted/80; }
+  .header-crumb-sep { @apply text-muted/40; }
+  .header-crumb-current { @apply max-w-[240px] truncate font-medium text-ink; }
+  .header-brand-name { @apply font-manuscript text-[17px] font-medium tracking-wide text-ink; }
+  .header-note { @apply text-[13px] text-muted; }
+  .header-account { @apply flex items-center; }
+  .header-save { @apply inline-flex items-center gap-2 whitespace-nowrap text-[13px] text-muted; }
+  .header-save-dot { @apply h-1.5 w-1.5 shrink-0 rounded-full bg-[#6e8973]; }
+  .header-save.is-warning { @apply text-accent; }
+  .header-save.is-warning .header-save-dot { @apply bg-accent; }
+  /* 收工是工作台唯一的主按钮：实心强调色 */
+  .header-act-primary { @apply bg-accent px-3.5 font-medium text-paper ring-0 hover:bg-accent/90 hover:text-paper; }
+  .header-focus-button[aria-pressed="true"] { @apply bg-accent/10 text-accent; }
+  .header-wrapup { @apply h-9; }
+  .header-today-button { @apply h-9 whitespace-nowrap rounded-md border border-line bg-transparent px-2.5 text-[13px] text-ink/80 transition hover:border-accent/50 hover:text-accent; }
+  .header-today-button[aria-pressed="true"] { @apply border-accent/60 bg-accent/10 text-accent; }
+
+  /* 「保存正文」是常规动作，弱于唯一主按钮「收工」 */
+  .header-save-body { @apply border border-line bg-transparent text-ink hover:border-accent/50 hover:bg-accent/5 hover:text-accent; }
+  .header-save-body kbd { @apply border-line text-muted; }
+  .project-switcher { @apply relative min-w-0; }
+  .project-switch-trigger { @apply flex h-9 min-w-0 items-center gap-2 rounded-md px-1.5 pr-2 transition hover:bg-black/[0.045]; }
+  .project-switch-trigger:focus-visible { @apply outline-none ring-2 ring-accent/40; }
+  .project-switch-name { @apply max-w-[170px] truncate font-manuscript text-[17px] font-medium tracking-wide text-ink; }
+  .project-switch-chevron { @apply h-3.5 w-3.5 shrink-0 text-muted transition-transform; }
+  .project-switch-chevron.is-open { transform: rotate(90deg); }
+  .project-switch-popover { @apply absolute left-0 top-[calc(100%+8px)] z-50 w-[292px] rounded-md border border-line bg-paper p-1.5; box-shadow: var(--shadow-popover); }
+  .project-switch-heading { @apply block px-2 pb-1 pt-1.5 text-[12px] font-medium tracking-[0.14em] text-muted; }
+  .project-switch-list { @apply flex flex-col; }
+  .project-switch-item { @apply flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-[13px] text-ink transition hover:bg-black/[0.04] disabled:opacity-50; }
+  .project-switch-item.is-current { @apply bg-accent/[0.07] text-accent; }
+  .project-switch-item em { @apply rounded bg-accent/10 px-1.5 py-0.5 text-[11px] not-italic text-accent; }
+  .project-switch-item-name { @apply min-w-0 flex-1 truncate; }
+  .project-switch-divider { @apply my-1 h-px bg-line; }
+  .project-switch-action { @apply flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-[13px] text-ink/80 transition hover:bg-black/[0.04] hover:text-ink; }
+  .project-switch-action svg { @apply h-4 w-4 shrink-0 text-muted; }
+  .project-switch-hint { @apply -mt-1 px-1 text-[12px] leading-5 text-muted; }
+  .project-rename-form { @apply space-y-2 p-1; }
+  .project-rename-form .text-field { @apply mt-0 h-9 text-[13px]; }
+  .project-rename-form .primary-button, .project-rename-form .secondary-button { @apply h-9 text-[13px]; }
+
+  /* 底部状态栏（30px）：保存状态、字数、备份、待处理与同步的唯一可信出口 */
+  .workbench-statusbar { @apply relative z-20 flex h-[30px] shrink-0 items-center justify-between gap-4 border-t border-line bg-paper px-4 text-[12px] leading-none text-muted; }
+  .statusbar-left { @apply flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap; }
+  .statusbar-right { @apply flex shrink-0 items-center gap-3 whitespace-nowrap; }
+  .statusbar-project { @apply max-w-[120px] truncate text-ink/80; }
+  .statusbar-chapter { @apply max-w-[150px] truncate text-ink/70; }
+  .statusbar-status { @apply rounded-sm bg-black/[0.045] px-1.5 py-0.5 text-[11px] leading-none text-ink/75; }
+  .statusbar-status[data-status="修改中"] { @apply bg-[#b98342]/10 text-[#8a5f2e]; }
+  .statusbar-status[data-status="定稿"] { @apply bg-[#6e8973]/10 text-[#4d6354]; }
+  .statusbar-status[data-status="已发布"] { @apply bg-[#4a6f8a]/10 text-[#395a75]; }
+  .statusbar-sep { @apply text-muted/40; }
+  .statusbar-words { @apply rounded px-1 py-0.5 text-muted transition hover:bg-black/[0.04] hover:text-ink; }
+  .statusbar-words strong { @apply font-mono font-medium text-ink; }
+  .statusbar-words em { @apply not-italic text-accent; }
+  .statusbar-stat { @apply inline-flex items-center gap-1; }
+  .statusbar-stat strong { @apply font-mono font-medium text-ink/85; }
+  .statusbar-stat em { @apply ml-0.5 not-italic font-mono text-accent; }
+  .statusbar-item { @apply inline-flex items-center gap-1; }
+  .statusbar-item.is-pending strong { @apply font-mono text-accent; }
+  .statusbar-item.is-warning { @apply text-accent; }
+  .statusbar-button { @apply inline-flex items-center gap-1 rounded px-1 py-0.5 text-muted transition hover:bg-black/[0.04] hover:text-ink; }
+  .statusbar-save { @apply flex items-center gap-1.5 py-0.5; }
+  .statusbar-dot { @apply h-1.5 w-1.5 shrink-0 rounded-full bg-[#6e8973]; }
+  .statusbar-save.is-warning { @apply text-accent; }
+  .statusbar-save.is-warning .statusbar-dot { @apply bg-accent; }
+  .statusbar-save-time { @apply text-muted/70; }
+  .statusbar-detail-button { @apply rounded border border-accent/40 px-1.5 py-0.5 text-[12px] text-accent transition hover:bg-accent/10; }
+  .statusbar-popover { @apply absolute bottom-[calc(100%+8px)] right-3 z-40 w-[340px] max-w-[min(340px,90vw)] space-y-2 rounded-md border border-line bg-paper p-3 text-[13px] leading-5 text-muted; box-shadow: var(--shadow-popover); }
+  .statusbar-popover-head { @apply flex items-center gap-1.5 text-accent; }
+  .statusbar-popover-head strong { @apply text-[13px] font-medium text-ink; }
+  .statusbar-popover .readonly-reasons { @apply space-y-1; }
+  .statusbar-popover-action { @apply h-8 w-full text-[12px]; }
+  .statusbar-popover-note { @apply text-[11px] leading-4 text-muted/80; }
+
+  /* P0-4 左栏：2×2 紧凑策划条 + 更矮的项目抬头与章节行 */
+  .project-block { @apply flex h-[52px] shrink-0 items-center gap-2.5 border-b border-line px-4; }
+  .project-seal { @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-line bg-paper text-accent; }
+  .project-seal svg { @apply h-3.5 w-3.5; }
+  .workbench-tools { @apply grid shrink-0 grid-cols-2 gap-1.5 px-3 pb-2 pt-2; }
+  .workbench-tool-tile { @apply flex min-h-[30px] w-full flex-col items-start justify-center gap-0.5 rounded-md border border-line/70 bg-paper/60 px-2 py-1 text-left text-[12px] leading-4 text-ink/80 transition hover:border-accent/40 hover:bg-paper hover:text-ink disabled:opacity-45; }
+  .workbench-tool-tile:focus-visible { @apply outline-none ring-2 ring-accent/40; }
+  .workbench-tool-line { @apply flex max-w-full items-center gap-1.5 whitespace-nowrap; }
+  .workbench-tool-line svg { @apply h-3.5 w-3.5 shrink-0 text-accent/80; }
+  .workbench-tool-name { @apply truncate; }
+  .workbench-tool-preview { @apply block w-full truncate text-[11px] leading-4 text-muted; }
+  .tool-dropdown { @apply relative min-w-0; }
+  .tool-dropdown-popover { @apply absolute left-0 top-[calc(100%+4px)] z-50 w-[230px] rounded-md border border-line bg-paper p-2; box-shadow: var(--shadow-popover); }
+  .chapter-topbar { @apply flex h-10 shrink-0 items-center justify-between gap-1.5 pr-2; }
+  .chapter-topbar .sidebar-heading { @apply h-10 flex-1 px-4 pr-1; }
+  .chapter-topbar .chapter-count { @apply font-mono tracking-normal text-muted/70; }
+  .chapter-topbar-actions { @apply flex items-center gap-1; }
+  .chapter-topbar-icon { @apply inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line/80 bg-paper/70 text-muted transition hover:border-accent/40 hover:text-accent disabled:opacity-40; }
+  .chapter-topbar-icon svg { @apply h-4 w-4; }
+  .volume-title { @apply flex items-center gap-1.5 px-2 pb-1 pt-2 text-[12px] leading-5 tracking-[0.18em] text-muted; }
+  .chapter-item { @apply relative flex h-9 w-full items-center gap-1.5 rounded-md px-2.5 py-0 text-left text-[15px] leading-5 text-muted transition hover:bg-black/[0.035] hover:text-ink disabled:opacity-50; }
+  .chapter-row { contain-intrinsic-size: auto 36px; }
+  /* 当前行的低频操作（改、删、状态、移动）收成右侧浮层：悬停或键盘聚焦时才显示 */
+  .chapter-row .chapter-actions { position: absolute; right: 2px; top: 3px; z-index: 5; max-width: calc(100% - 4px); margin: 0; padding: 2px 4px; border-radius: 6px; background: var(--paper); box-shadow: 0 1px 4px rgb(0 0 0 / .08); opacity: 0; transition: opacity .12s ease; }
+  .chapter-row:hover .chapter-actions, .chapter-row:focus-within .chapter-actions { opacity: 1; }
+
+  /* P1-6：章节状态显性化——标题旁状态选择器与 AI 纳入范围说明 */
+  /* 让出右侧悬浮字数的空间，避免与「AI 上下文」说明重叠 */
+  .editor-heading-meta { @apply mt-3 flex flex-wrap items-center gap-2.5 pr-40; }
+  .editor-status-chip { @apply inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-paper/80 px-2 transition hover:border-accent/40; }
+  .editor-status-chip.is-disabled { @apply opacity-55 hover:border-line; }
+  .editor-status-chip:focus-within { @apply border-accent/50 ring-1 ring-accent/30; }
+  .editor-status-select { @apply border-0 bg-transparent font-medium text-ink outline-none; }
+  .ai-scope-note { @apply text-[12px] tracking-wide text-muted; }
+
+  /* 快捷键小贴士让出底部状态栏高度 */
+  .workbench-shell .shortcut-help { bottom: 38px; }
+
+  /* 键盘焦点在导航、菜单与页签上保持可见 */
+  .module-nav-item:focus-visible, .project-switch-item:focus-visible, .project-switch-action:focus-visible,
+  .view-menu-item:focus-visible, .workbench-tool-tile:focus-visible, .more-menu-subtabs button:focus-visible {
+    @apply outline-none ring-2 ring-accent/40;
+  }
+
+  /* P1-3：右栏待确认任务条 */
+  .assistant-pending { @apply flex flex-wrap gap-1.5 px-4 pb-2; }
+  .assistant-pending-chip { @apply inline-flex h-6 items-center gap-1 rounded-full border border-accent/40 bg-accent/[0.06] px-2 text-[12px] text-accent transition hover:bg-accent/10 disabled:cursor-default; }
+  .assistant-pending-chip strong { @apply font-mono font-medium; }
+  .assistant-pending-chip:disabled:hover { @apply bg-accent/[0.06]; }
+
+  /* P1-2：章节标签栏 + 向右拆分的只读参考槽 */
+  .chapter-tabs { @apply flex min-h-[36px] shrink-0 items-center gap-1 border-b border-line px-2.5 py-1; }
+  .chapter-tab-wrap { @apply relative flex items-center; }
+  .chapter-tab { @apply flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] text-muted transition hover:bg-black/[0.04] hover:text-ink; }
+  .chapter-tab[aria-selected="true"] { @apply bg-accent/10 text-accent; }
+  .chapter-tab-name { @apply max-w-[120px] truncate; }
+  .chapter-tab-close { @apply -ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full text-[13px] leading-none text-muted/70 transition hover:bg-black/10 hover:text-ink; }
+  .chapter-tab-split { @apply ml-auto border border-line text-muted hover:border-accent/40 hover:text-accent; }
+  .chapter-tab-split[aria-pressed="true"] { @apply border-accent/60 bg-accent/10 text-accent; }
+  .editor-column { @apply relative; }
+  .editor-column.is-split { @apply pr-[380px]; }
+  .split-pane { @apply absolute bottom-0 right-0 top-[44px] flex w-[380px] flex-col border-l border-line bg-paper; }
+  .split-pane-head { @apply flex h-10 shrink-0 items-center gap-2 border-b border-line px-3; }
+  .split-pane-head select { @apply h-7 rounded-md border border-line bg-paper px-1.5 text-[12px] text-ink; }
+  .split-pane-chapter { @apply min-w-0 flex-1; }
+  .split-pane-close { @apply ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-muted transition hover:bg-black/5 hover:text-ink; }
+  .split-pane-body { @apply min-h-0 flex-1 overflow-y-auto px-4 py-3 text-[13px] leading-6 text-ink/80; }
+  .split-pane-empty { @apply text-[13px] text-muted; }
+  .split-pane-body-text { white-space: pre-wrap; }
+  .split-outline-volume { @apply mb-4; }
+  .split-outline-volume h3 { @apply font-manuscript text-[15px] font-medium text-ink; }
+  .split-outline-summary { @apply mt-1 text-[12px] leading-5 text-muted; }
+  .split-outline-volume ul { @apply mt-1.5 space-y-1.5; }
+  .split-outline-volume li strong { @apply text-[13px] font-medium text-ink/90; }
+  .split-outline-volume li span { @apply ml-1.5 text-[12px] leading-5 text-muted; }
+  @media (max-width: 1100px) {
+    .editor-column.is-split { padding-right: 0; }
+    .split-pane { display: none; }
+  }
+
+  /* P1-5：作品库项目中心——搜索排序工具条、封面色块、进度条与列表视图 */
+  .works-toolbar { @apply mt-4 flex flex-wrap items-center gap-3; }
+  .works-search { @apply h-9 min-w-[220px] flex-1 rounded-md border border-line bg-paper px-3 text-[13px] text-ink placeholder:text-muted/70 focus:border-accent/50 focus:outline-none; }
+  .works-sort { @apply flex items-center gap-1.5 text-[13px] text-muted; }
+  .works-sort select { @apply h-9 rounded-md border border-line bg-paper px-2 text-[13px] text-ink; }
+  .works-layout { @apply flex items-center gap-1 rounded-md border border-line p-0.5; }
+  .works-layout button { @apply inline-flex h-8 w-8 items-center justify-center rounded text-muted transition hover:text-ink; }
+  .works-layout button svg { @apply h-4 w-4; }
+  .works-layout button[aria-pressed="true"] { @apply bg-accent/10 text-accent; }
+  .work-card { @apply relative flex flex-row items-start gap-3.5 p-4; }
+  .work-card-new { @apply flex-col items-center justify-center gap-2 border-dashed bg-paper/50 text-muted transition hover:border-accent/50 hover:text-accent; }
+  .work-card-cover { @apply flex h-12 w-12 shrink-0 select-none items-center justify-center rounded-md font-manuscript text-[22px] font-medium text-paper; background: hsl(var(--cover-hue, 18) 42% 46%); }
+  .work-card-main { @apply min-w-0 flex-1; }
+  .work-card-words strong { @apply font-mono text-ink/85; }
+  .work-card-created { @apply text-muted/80; }
+  .work-card-progress { @apply mt-2 h-1 overflow-hidden rounded-full bg-black/[0.06]; }
+  .work-card-progress span { @apply block h-full rounded-full bg-accent/70; }
+  .works-grid.is-list { @apply grid-cols-1 gap-2.5; }
+  .works-grid.is-list .work-card { @apply items-center py-3; }
+  .works-grid.is-list .work-card-cover { @apply h-10 w-10 text-[18px]; }
+  .works-grid.is-list .work-card-progress { @apply hidden; }
+  .works-grid.is-list .work-card-actions { @apply ml-auto shrink-0 flex-col items-end; }
+
+  /* 新建作品：类型选择 */
+  .work-kind-picker { @apply mt-1.5 grid grid-cols-2 gap-2.5; }
+  .work-kind-picker button { @apply flex flex-col gap-1 rounded-md border border-line bg-paper/70 p-3 text-left transition hover:border-accent/50; }
+  .work-kind-picker button.is-active { @apply border-accent bg-accent/[0.06] ring-1 ring-accent/30; }
+  .work-kind-picker strong { @apply text-[14px] font-medium text-ink; }
+  .work-kind-picker small { @apply text-[12px] leading-5 text-muted; }
+
+  /* P1-1：今日页——开工落点与收工总结 */
+  .today-panel { @apply mx-auto w-full max-w-[880px] overflow-y-auto px-10 pb-10 pt-9; }
+  .today-head { @apply mb-6 flex items-end justify-between gap-4; }
+  .today-head h1 { @apply mt-2 font-manuscript text-[30px] font-medium tracking-[0.06em] text-ink; }
+  .today-sub { @apply mt-1.5 text-[13px] text-muted; }
+  .today-start { @apply h-10 shrink-0 px-4; }
+  .today-grid { @apply grid gap-3.5 sm:grid-cols-2; }
+  .today-card { @apply rounded-lg border border-line bg-paper/70 p-4 text-left; }
+  .today-card-title { @apply text-[12px] font-medium tracking-[0.16em] text-muted; }
+  .today-continue { @apply cursor-pointer transition hover:border-accent/50; }
+  .today-chapter { @apply mt-2 flex items-center gap-2 font-manuscript text-[18px] font-medium text-ink; }
+  .today-chapter em { @apply text-[12px] not-italic text-muted; }
+  .today-preview { @apply mt-1.5 line-clamp-2 text-[13px] leading-6 text-muted; }
+  .today-cta { @apply mt-2.5 inline-block text-[13px] text-accent; }
+  .today-number { @apply mt-2 flex items-baseline gap-1 text-[14px] text-muted; }
+  .today-number strong { @apply font-mono text-[24px] font-medium text-ink; }
+  .today-number em { @apply not-italic text-[13px] text-muted; }
+  .today-bar { @apply mt-2 h-1.5 overflow-hidden rounded-full bg-black/[0.06]; }
+  .today-bar span { @apply block h-full rounded-full bg-accent/70; }
+  .today-meta { @apply mt-2.5 flex items-center gap-1 text-[12px] text-muted; }
+  .today-meta strong { @apply font-mono text-ink/85; }
+  .today-meta .link-button { @apply ml-1 text-[12px]; }
+  .today-suggestion { @apply mt-2 flex items-start gap-2 text-[14px] leading-6 text-ink/85; }
+  .today-suggestion svg { @apply mt-1 h-4 w-4 shrink-0 text-accent; }
+  .today-action { @apply mt-3 h-8 px-3 text-[13px]; }
+  .today-pending { @apply mt-2 space-y-1.5 text-[13px] text-muted; }
+  .today-pending li { @apply flex items-center justify-between gap-2; }
+  .today-pending li.is-warn { @apply text-accent; }
+  .today-pending-value { @apply inline-flex items-center gap-1.5 font-mono text-ink/80; }
+  .today-pending li.is-warn .today-pending-value { @apply text-accent; }
+  .today-shortcuts { @apply mt-2 space-y-1.5 text-[13px] text-muted; }
+  .today-shortcuts li { @apply flex items-center gap-2.5; }
+  .today-shortcuts kbd { @apply min-w-[86px] rounded border border-line bg-canvas px-1.5 py-0.5 text-center font-sans text-[12px] text-muted; }
+
+  /* P1-4：策划对象停靠槽（资料模式） */
+  .planning-dock { @apply flex min-h-0 flex-1 flex-col; }
+  .planning-dock.is-hidden { display: none; }
+  .planning-dock-head { @apply flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line px-4; }
+  .planning-dock-title { @apply font-manuscript text-[15px] font-medium tracking-wide text-ink; }
+  .planning-dock-actions { @apply flex items-center gap-0.5; }
+  .planning-dock-action { @apply inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-black/[0.05] hover:text-ink; }
+  .planning-dock-action svg { @apply h-4 w-4; }
+  .planning-dock-body { @apply min-h-0 flex-1 overflow-y-auto p-3; }
+  .planning-dock-body:focus-visible { @apply outline-none ring-1 ring-accent/30; }
+  /* 停靠时面板自身宽度/高度约束让位给左栏槽 */
+  .planning-dock-body.memo-panel { max-width: none; }
+  .planning-dock-body.outline-panel { max-width: none; }
+  .planning-dock-body.bible-panel { height: auto; max-width: none; overflow: visible; }
+
+  /* 模块导航在工作台内的 56px 收起态 */
+  .module-nav.is-compact { @apply w-[56px] pb-3; }
+  .module-nav.is-compact .module-nav-item { @apply w-[44px] px-0; }
+  .module-nav.is-compact .module-nav-item span { @apply hidden; }
+  .module-nav.is-compact .module-nav-item.is-active::before { @apply -left-1.5; }
+
+  /* 顶栏「⋯」视图与工具菜单 */
+  .view-menu { @apply relative shrink-0; }
+  .view-menu-trigger svg { @apply h-[18px] w-[18px]; }
+  .view-menu-popover { @apply absolute right-0 top-[calc(100%+8px)] z-50 w-[300px] max-w-[min(300px,90vw)] max-h-[min(78vh,560px)] overflow-y-auto rounded-md border border-line bg-paper p-1.5; box-shadow: var(--shadow-popover); }
+  .view-menu-heading { @apply px-2 pb-1 pt-2 text-[11px] font-medium tracking-[0.16em] text-muted/80; }
+  .view-menu-item { @apply flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-ink/85 transition hover:bg-black/[0.04] hover:text-ink; }
+  .view-menu-item.is-static { @apply cursor-default hover:bg-transparent; }
+  .view-menu-item-main { @apply shrink-0; }
+  .view-menu-item small { @apply min-w-0 flex-1 truncate text-right text-[12px] text-muted; }
+  .view-menu-inline-actions { @apply ml-auto flex items-center gap-1; }
+  .view-menu-chip { @apply rounded border border-line px-2 py-0.5 text-[12px] text-muted transition hover:border-accent/50 hover:text-accent; }
+  .view-menu-kbd { @apply ml-auto rounded border border-line bg-canvas px-1 font-sans text-[11px] text-muted; }
+  .view-menu-subhead { @apply flex items-center gap-2 px-1 pb-1 pt-1 text-[13px] text-ink; }
+  .view-menu-back { @apply flex h-6 w-6 items-center justify-center rounded text-muted transition hover:bg-black/5 hover:text-ink; }
+  .view-menu-row { @apply flex items-center justify-between gap-2 px-2 py-1.5 text-[13px] text-ink/80; }
+  .view-menu-stepper { @apply inline-flex items-center gap-1; }
+  .view-menu-stepper button { @apply h-6 rounded border border-line px-1.5 text-[12px] text-ink/80 transition hover:border-accent/50 hover:text-accent disabled:opacity-40; }
+  .view-menu-stepper span { @apply inline-block min-w-[38px] text-center font-mono text-[12px] text-muted; }
+  .view-menu-themes { @apply inline-flex gap-1; }
+  .view-menu-theme { @apply h-6 rounded border border-line px-2 text-[12px] text-muted transition; }
+  .view-menu-theme.is-paper { background: #fffdf8; }
+  .view-menu-theme.is-sepia { background: #f4ead8; color: #3d3326; }
+  .view-menu-theme.is-night { background: #1f2328; color: #ddd6c8; }
+  .view-menu-theme[aria-pressed="true"] { @apply border-accent ring-1 ring-accent/40; }
+  .view-menu-toggles { @apply mt-1 space-y-0.5 border-t border-line/70 pt-1.5; }
+  .view-menu-check { @apply flex items-center justify-between px-2 py-1 text-[13px] text-ink/80; }
+  .view-menu-switch { @apply relative h-4 w-8 shrink-0 rounded-full bg-muted/25 transition; }
+  .view-menu-switch::after { content: ""; @apply absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-paper shadow-sm transition-transform; }
+  .view-menu-switch[aria-pressed="true"] { @apply bg-accent/80; }
+  .view-menu-switch[aria-pressed="true"]::after { transform: translateX(16px); }
+  .view-menu-note { @apply px-2 pb-1 pt-1.5 text-[11px] leading-4 text-muted/80; }
+
+  /* 「项目」菜单内嵌的候选与快照分栏 */
+  .more-menu-subtabs { @apply -mx-1.5 mb-1.5 flex gap-1 border-b border-line px-1.5; }
+  .more-menu-subtabs button { @apply flex-1 border-b-2 border-transparent pb-1.5 text-[13px] text-muted transition hover:text-ink; }
+  .more-menu-subtabs button.is-active { @apply border-accent text-ink; }
+}
+
 @media (max-width: 1100px) {
   /* 窄屏仍尊重拖拽值，但夹紧到 40vw 以内，避免正文被压到不可读。 */
-  .workbench-grid { grid-template-columns: 226px minmax(0, 1fr) min(var(--rail-width, 270px), 40vw); }
+  .workbench-grid { grid-template-columns: 226px minmax(0, 1fr) min(var(--rail-width, 348px), 40vw); }
   .workbench-grid.status-collapsed { grid-template-columns: 226px minmax(0, 1fr) 0; }
-  .workbench-grid.left-collapsed { grid-template-columns: 56px minmax(0, 1fr) min(var(--rail-width, 270px), 40vw); }
+  .workbench-grid.left-collapsed { grid-template-columns: 56px minmax(0, 1fr) min(var(--rail-width, 348px), 40vw); }
+  .workbench-grid.left-planning { grid-template-columns: minmax(300px, 38vw) minmax(0, 1fr) min(var(--rail-width, 348px), 40vw); }
   .workbench-grid.left-collapsed.status-collapsed { grid-template-columns: 56px minmax(0, 1fr) 0; }
   .editor-heading, .manuscript-editor, .editor-toolbar-wrap { @apply px-10; }
   .editor-actionbar { @apply px-4; }

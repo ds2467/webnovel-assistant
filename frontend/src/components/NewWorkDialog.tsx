@@ -14,10 +14,13 @@ interface NewWorkDialogProps {
   busy: boolean;
   onClose: () => void;
   onCreate: (root: string, name: string) => Promise<OpenWorkResult>;
+  /** P1-5：选择「导入已有书稿」时切换到导入流程（模板化新建入口之一）。 */
+  onImportInstead?: () => void;
 }
 
 /** 「新建作品」：选择本地书库目录并创建作品，成功后直接进入写作台。 */
-export function NewWorkDialog({ open, shell, busy, onClose, onCreate }: NewWorkDialogProps) {
+export function NewWorkDialog({ open, shell, busy, onClose, onCreate, onImportInstead }: NewWorkDialogProps) {
+  const [kind, setKind] = useState<"blank" | "import">("blank");
   const [name, setName] = useState("未命名作品");
   const [root, setRoot] = useState("");
   const [pickError, setPickError] = useState("");
@@ -26,6 +29,7 @@ export function NewWorkDialog({ open, shell, busy, onClose, onCreate }: NewWorkD
 
   useEffect(() => {
     if (!open) return;
+    setKind("blank");
     setName("未命名作品");
     setRoot("");
     setPickError("");
@@ -64,6 +68,20 @@ export function NewWorkDialog({ open, shell, busy, onClose, onCreate }: NewWorkD
     <ModalWindow label="新建作品" title="新建作品" onClose={onClose}>
       <form className="space-y-4 pt-4" onSubmit={(event) => void submit(event)}>
         <p className="modal-hint">选择本地书库目录，创建后直接进入写作台。只写入你选择的目录，不扫描其他文件。</p>
+        <div className="field-label">从哪里开始
+          <div className="work-kind-picker" role="radiogroup" aria-label="作品类型">
+            <button type="button" role="radio" aria-checked={kind === "blank"}
+              className={kind === "blank" ? "is-active" : ""} onClick={() => setKind("blank")}>
+              <strong>空白作品</strong>
+              <small>新建空书库，从第一章开始写</small>
+            </button>
+            <button type="button" role="radio" aria-checked={kind === "import"}
+              className={kind === "import" ? "is-active" : ""} onClick={() => onImportInstead?.()}>
+              <strong>导入已有书稿</strong>
+              <small>TXT / Markdown / DOCX，预览分章后入库</small>
+            </button>
+          </div>
+        </div>
         <label className="field-label">作品名称
           <input value={name} onChange={(event) => setName(event.target.value)}
             maxLength={200} required className="text-field" placeholder="例如：雾都余烬" />

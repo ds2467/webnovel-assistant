@@ -11,6 +11,7 @@ import type {
   SettingEntryType,
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { PlanningDockShell } from "./PlanningDockShell";
 import { RelationshipGraph, type RelationshipDraft } from "./RelationshipGraph";
 import { SettingBodyView, parseSettingBody, settingBodyPreview } from "./SettingBody";
 import { UndoToast } from "./UndoToast";
@@ -66,6 +67,12 @@ interface BiblePanelProps {
   api: WorkbenchApi;
   readOnly?: boolean;
   initialView?: BibleView;
+  /** P1-4：停靠在左栏资料槽（配合 onExpand）。 */
+  docked?: boolean;
+  /** 停靠但被其他策划对象占用时隐藏（保持挂载以保留编辑状态）。 */
+  dockHidden?: boolean;
+  /** 放大为弹窗。 */
+  onExpand?: () => void;
 }
 
 function fieldPairs(entry: SettingEntry): Array<[string, string]> {
@@ -75,7 +82,10 @@ function fieldPairs(entry: SettingEntry): Array<[string, string]> {
 }
 
 /** Modal exposing the bible single-source setting domain (minimal editor for S1). */
-export function BiblePanel({ open, onClose, project, api, readOnly = false, initialView = "all" }: BiblePanelProps) {
+export function BiblePanel({
+  open, onClose, project, api, readOnly = false, initialView = "all",
+  docked = false, dockHidden = false, onExpand,
+}: BiblePanelProps) {
   const [view, setView] = useState<BibleView>(initialView);
   const [bible, setBible] = useState<BibleDocumentResponse | null>(null);
   const [derivatives, setDerivatives] = useState<DerivativeInfo[]>([]);
@@ -452,8 +462,8 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
     .map((type) => ({ type, group: visibleEntries.filter((entry) => entry.type === type) }))
     .filter((item) => item.group.length > 0);
 
-  return (
-    <ModalWindow label={title} title={title} panelClassName="bible-panel" onClose={onClose}>
+  const bibleBody = (
+    <>
       <p className="modal-subtitle">{description}</p>
 
       <div className="bible-toolbar">
@@ -711,6 +721,22 @@ export function BiblePanel({ open, onClose, project, api, readOnly = false, init
           </div>
         )}
       </div>
+    </>
+  );
+
+  // P1-4：同一份内容与状态；docked 时停靠左栏资料槽，可「放大为弹窗」长编辑。
+  if (docked && onExpand) {
+    return (
+      <PlanningDockShell label={title} title={title} panelClassName="bible-panel"
+        hidden={dockHidden} onExpand={onExpand} onClose={onClose}>
+        {bibleBody}
+      </PlanningDockShell>
+    );
+  }
+
+  return (
+    <ModalWindow label={title} title={title} panelClassName="bible-panel" onClose={onClose}>
+      {bibleBody}
     </ModalWindow>
   );
 }

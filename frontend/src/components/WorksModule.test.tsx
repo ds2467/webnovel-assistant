@@ -31,15 +31,17 @@ function setup(overrides: Record<string, unknown> = {}) {
     onUpdateMeta: vi.fn().mockResolvedValue({ ok: true }),
     onUpdateShelf: vi.fn().mockResolvedValue({ ok: true }),
     onDeleteWork: vi.fn().mockResolvedValue({ ok: true }),
-    onFetchOverview: vi.fn().mockResolvedValue({
+    onFetchOverview: vi.fn().mockImplementation(async (item: ProjectSummary) => ({
       ok: true,
       overview: {
-        projectId: "p-1", name: "旧梦", root: "C:/Books/旧梦", platform: "无",
-        schemaVersion: 2, createdAt: "2026-12-01T08:00:00+08:00",
-        chapterCount: 3, totalWords: 12345,
-        description: "雾都雨夜里的旧梦。", tags: ["系统流", "悬疑"], targetWords: 800000,
+        projectId: item.projectId, name: item.name, root: item.root, platform: item.platform,
+        schemaVersion: 2, createdAt: item.projectId === "p-1" ? "2026-12-01T08:00:00+08:00" : "2026-12-20T08:00:00+08:00",
+        chapterCount: item.projectId === "p-1" ? 3 : 12,
+        totalWords: item.projectId === "p-1" ? 12345 : 45600,
+        description: item.projectId === "p-1" ? "雾都雨夜里的故事。" : "长夜难明。",
+        tags: ["系统流", "悬疑"], targetWords: 800000,
       },
-    }),
+    })),
     onContinue: vi.fn(),
     ...overrides,
   };
@@ -345,7 +347,7 @@ it("test_作品信息_读取概览并展示章节字数与书库路径", async (
   expect(within(dialog).getByText("本地书库")).toBeInTheDocument();
   expect(within(dialog).getAllByText("C:/Books/旧梦").length).toBeGreaterThan(0);
   expect(within(dialog).getByText(/2026/)).toBeInTheDocument();
-  expect(await within(dialog).findByText("雾都雨夜里的旧梦。")).toBeInTheDocument();
+  expect(await within(dialog).findByText("雾都雨夜里的故事。")).toBeInTheDocument();
   expect(within(dialog).getByText("系统流、悬疑")).toBeInTheDocument();
   expect(within(dialog).getByText("800,000 字")).toBeInTheDocument();
 });
@@ -359,7 +361,7 @@ it("test_编辑作品信息_回填概览并提交名称简介标签与目标字�
   const dialog = screen.getByRole("dialog", { name: "编辑作品信息" });
   const nameInput = await within(dialog).findByLabelText("作品名称");
   expect(nameInput).toHaveValue("旧梦");
-  expect(within(dialog).getByLabelText("简介")).toHaveValue("雾都雨夜里的旧梦。");
+  expect(within(dialog).getByLabelText("简介")).toHaveValue("雾都雨夜里的故事。");
   expect(within(dialog).getByLabelText(/标签/)).toHaveValue("系统流、悬疑");
   expect(within(dialog).getByLabelText(/目标字数/)).toHaveValue("800000");
 
@@ -484,4 +486,42 @@ it("test_系列与共享世界观_可创建系列、加入作品、维护共享�
   await waitFor(() => expect(api.deleteSeriesSharedEntry).toHaveBeenCalledWith(baseSeries.id, "ss-1234567890ab"));
   expect(await within(dialog).findByText("还没有共享设定。")).toBeInTheDocument();
   expect(props.onUpdateMeta).not.toHaveBeenCalled();
+});
+
+it("test_项目中心_卡片显示字数章节数进度且支持搜索排序与视图切换", async () => {
+    setup();
+    const card = cardOf("旧梦");
+    // P1-5：卡片从作品概览取数——字数、章节数、目标进度条；路径收进悬浮说明。
+    expect(await within(card).findByText("12,345")).toBeInTheDocument();
+    expect(within(card).getByText("3 章")).toBeInTheDocument();
+    expect(within(card).getByText("进度 2%")).toBeInTheDocument();
+    expect(card.querySelector(".work-card-progress")).not.toBeNull();
+    expect(card.querySelector(".work-card-path")).toBeNull();
+    expect(card.querySelector(".work-card-cover")?.textContent).toBe("旧");
+
+    // 搜索：按书名过滤。
+    await userEvent.type(screen.getByRole("searchbox", { name: "搜索作品" }), "旧梦");
+    expect(cardOf("旧梦")).toBeInTheDocument();
+    expect(screen.queryByText("长夜")).not.toBeInTheDocument();
+    await userEvent.clear(screen.getByRole("searchbox", { name: "搜索作品" }));
+
+    // 排序与视图切换。
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "作品排序" }), "words");
+    await userEvent.click(screen.getByRole("button", { name: "列表视图" }));
+    expect(screen.getByRole("button", { name: "列表视图" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelector(".works-grid")).toHaveClass("is-list");
+    await userEvent.click(screen.getByRole("button", { name: "网格视图" }));
+    expect(screen.getByRole("button", { name: "网格视图" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelector(".works-grid")).not.toHaveClass("is-list");
+  });
+
+  it("test_新建作品_选择导入已有书稿切换到导入流程", async () => {
+    setup();
+    await userEvent.click(screen.getAllByRole("button", { name: /新建作品/ })[0]);
+    const dialog = screen.getByRole("dialog", { name: "新建作品" });
+    expect(within(dialog).getByRole("radio", { name: /空白作品/ })).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(within(dialog).getByRole("radio", { name: /导入已有书稿/ }));
+    expect(screen.queryByRole("dialog", { name: "新建作品" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "导入书籍" })).toBeInTheDocument();
 });

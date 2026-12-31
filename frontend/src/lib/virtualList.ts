@@ -8,8 +8,8 @@ export interface VirtualWindow {
 
 /** Below this count the DOM cost is small and all rows stay rendered. */
 export const VIRTUALIZE_AFTER = 120;
-export const CHAPTER_HEADER_HEIGHT = 44;
-export const CHAPTER_ROW_HEIGHT = 46;
+export const CHAPTER_HEADER_HEIGHT = 32;
+export const CHAPTER_ROW_HEIGHT = 36;
 
 export function computeVirtualWindow(
   count: number,

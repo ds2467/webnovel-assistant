@@ -142,7 +142,9 @@ describe("B5 inline term highlights and hover card", () => {
     expect(textarea.selectionStart).toBe(0);
 
     await userEvent.click(within(card).getByRole("button", { name: "打开角色库" }));
-    expect(await screen.findByRole("dialog", { name: "角色库" })).toBeInTheDocument();
+    // P1-4：跳转角色库默认停靠左栏资料槽，不再弹窗遮挡正文。
+    expect(await screen.findByRole("region", { name: "角色库" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "角色库" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
   });
 
@@ -191,9 +193,13 @@ describe("B5 Markdown live preview", () => {
 });
 
 describe("B5 word target HUD", () => {
-  it("shows live chapter words plus daily goal progress and whole-book progress", async () => {
+  it("shows live chapter words plus daily goal progress and whole-book progress once HUD is turned on", async () => {
     const api = fakeApi(BODY, { getWritingStats: vi.fn().mockResolvedValue(stats) });
     const { textarea } = await renderWorkbench(api);
+    // P0-2：字数/目标/全书进度已并入底部状态栏，浮层默认关闭，可从工具栏手动打开。
+    expect(screen.queryByRole("complementary", { name: "字数目标 HUD" })).not.toBeInTheDocument();
+    const toolbar = screen.getByRole("toolbar", { name: "写作辅助工具栏" });
+    await userEvent.click(within(toolbar).getByRole("button", { name: "字数 HUD" }));
     const hud = await screen.findByRole("complementary", { name: "字数目标 HUD" });
     expect(within(hud).getByText("12")).toBeInTheDocument();
     await waitFor(() => expect(within(hud).getByText("1,380")).toBeInTheDocument());
@@ -209,16 +215,27 @@ describe("B5 word target HUD", () => {
     expect(within(hud).getByText("保存后同步")).toBeInTheDocument();
 
     await userEvent.click(within(hud).getByRole("button", { name: "写作统计" }));
-    expect(await screen.findByRole("dialog", { name: "写作统计" })).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "写作统计" });
+    await userEvent.click(within(dialog).getAllByRole("button", { name: "关闭" })[0]);
+
+    // 浮层自带关闭按钮：关闭后字数与进度仍可在底部状态栏查看。
+    await userEvent.click(screen.getByRole("button", { name: "关闭字数 HUD" }));
+    expect(screen.queryByRole("complementary", { name: "字数目标 HUD" })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("shimo:editor-enhance")).toContain('"wordHud":false');
   });
 
-  it("still shows live chapter words when writing stats are unavailable and honors the HUD toggle", async () => {
+  it("keeps the HUD off by default, still shows live chapter words without stats, and honors the toolbar toggle", async () => {
     const { container } = await renderWorkbench(fakeApi());
+    expect(screen.queryByRole("complementary", { name: "字数目标 HUD" })).not.toBeInTheDocument();
+    expect(container.querySelector(".editor-word-hud")).toBeNull();
+
+    const toolbar = screen.getByRole("toolbar", { name: "写作辅助工具栏" });
+    await userEvent.click(within(toolbar).getByRole("button", { name: "字数 HUD" }));
     const hud = await screen.findByRole("complementary", { name: "字数目标 HUD" });
     expect(within(hud).getByText("12")).toBeInTheDocument();
     expect(within(hud).queryByText("今日")).not.toBeInTheDocument();
+    expect(window.localStorage.getItem("shimo:editor-enhance")).toContain('"wordHud":true');
 
-    const toolbar = screen.getByRole("toolbar", { name: "写作辅助工具栏" });
     await userEvent.click(within(toolbar).getByRole("button", { name: "字数 HUD" }));
     expect(screen.queryByRole("complementary", { name: "字数目标 HUD" })).not.toBeInTheDocument();
     expect(window.localStorage.getItem("shimo:editor-enhance")).toContain('"wordHud":false');
@@ -276,10 +293,13 @@ describe("B5 paragraph focus and typewriter scrolling", () => {
 describe("B5 keyboard shortcuts and command palette", () => {
   it("toggles preview and HUD via Ctrl+Shift shortcuts and runs the HUD command from the palette", async () => {
     await renderWorkbench(fakeApi());
-    expect(screen.getByRole("complementary", { name: "字数目标 HUD" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "字数目标 HUD" })).not.toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "M", ctrlKey: true, shiftKey: true });
     expect(await screen.findByRole("complementary", { name: "Markdown 即时预览" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "U", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(screen.getByRole("complementary", { name: "字数目标 HUD" })).toBeInTheDocument());
 
     fireEvent.keyDown(window, { key: "U", ctrlKey: true, shiftKey: true });
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "字数目标 HUD" })).not.toBeInTheDocument());

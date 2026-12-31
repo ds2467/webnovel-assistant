@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type WorkbenchApi } from "../api/client";
-import type { ChapterRecord, Project } from "../types";
+import type { ChapterRecord, ChapterStatus, Project } from "../types";
 import { Workbench } from "./Workbench";
 
 const record: ChapterRecord = {
@@ -16,15 +16,29 @@ const firstSnapshot = { snapshotId: "s-1", chapterId: "c-1", reason: "初稿", t
 const editAck = { seq: 1, requestHash: "request", resultSeq: 1, checksum: "checksum", editorRevision: 1 };
 const selectDirectory = () => Promise.resolve<string | null>(null);
 
-/** Open the low-frequency "更多功能" dropdown next to the AI action pills. */
+/** Open the "项目" dropdown (C 组：项目与文件) next to the AI action pills. */
 async function openMoreMenu(): Promise<HTMLElement> {
-  await userEvent.click(screen.getByRole("button", { name: "更多功能" }));
-  return screen.getByRole("region", { name: "更多功能面板" });
+  await userEvent.click(screen.getByRole("button", { name: "项目" }));
+  return screen.getByRole("region", { name: "项目菜单" });
+}
+
+/** Open the project menu and switch to its 候选与快照 sub-view. */
+async function openVersions(tab: "candidates" | "snapshots" = "snapshots"): Promise<HTMLElement> {
+  const menu = await openMoreMenu();
+  await userEvent.click(within(menu).getByRole("button", { name: /候选与快照/ }));
+  if (tab === "snapshots") {
+    await userEvent.click(within(menu).getByRole("tab", { name: "版本快照" }));
+  }
+  return menu;
 }
 
 function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
   return {
     listChapters: vi.fn().mockResolvedValue([record.metadata]),
+    getOutline: vi.fn().mockResolvedValue({
+      volumes: [{ title: "卷一 · 出鞘", summary: "少年携剑出山。",
+        chapters: [{ title: "第一章 雪落青冥", summary: "初遇与埋伏。" }] }],
+    }),
     getChapter: vi.fn().mockResolvedValue(record),
     recoveryCandidates: vi.fn().mockResolvedValue([]),
     createChapter: vi.fn(),
@@ -111,6 +125,9 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
 }
 
 describe("Workbench", () => {
+  // P1-4：资料模式偏好写入 localStorage，测试间必须清空，避免章节列表被隐藏。
+  beforeEach(() => localStorage.clear());
+
   it("test_右栏收起_保留正文并提供展开入口", async () => {
     render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -137,7 +154,7 @@ describe("Workbench", () => {
     render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
     const bar = screen.getByRole("tablist", { name: "AI 动作" });
-    expect(within(bar).getByRole("tab", { name: "查" })).toHaveAttribute("aria-selected", "true");
+    expect(within(bar).getByRole("tab", { name: "检索" })).toHaveAttribute("aria-selected", "true");
     expect(document.getElementById("chapter-status")?.querySelector('[role="tab"]')).toBeNull();
     expect(bar.closest("main.editor-column")).not.toBeNull();
 
@@ -201,8 +218,11 @@ describe("Workbench", () => {
     render(<Workbench api={api} project={project} readOnly onSelectDirectory={selectDirectory} />);
 
     await waitFor(() => expect(screen.getByRole("heading", { name: "第二章" })).toBeInTheDocument());
-    expect(screen.getByLabelText("章节正文")).toHaveValue("待恢复正文");
-    expect(screen.getByText("待恢复")).toBeInTheDocument();
+    // 编辑器正文是标题之后的异步加载（getChapter → 恢复候选 → setState），
+    // 必须等待值本身，否则断言与加载竞速，结果依赖文件内执行顺序。
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("待恢复正文"));
+    // P1-3 待确认任务条也有「待恢复」chip；此处断言的是章节列表的恢复徽标。
+    expect(screen.getByText("待恢复", { selector: ".chapter-recovery" })).toBeInTheDocument();
     await openMoreMenu();
     expect(screen.getByRole("button", { name: /1 个候选/ })).toBeEnabled();
   });
@@ -225,8 +245,7 @@ describe("Workbench", () => {
     fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "修改后正文" } });
     await waitFor(() => expect(api.appendEdit).toHaveBeenCalled());
 
-    await openMoreMenu();
-    await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
+    await openVersions("snapshots");
     await userEvent.type(screen.getByPlaceholderText(/快照说明/), "定稿");
     await userEvent.click(screen.getByRole("button", { name: "创建" }));
     await waitFor(() => expect(createSnapshot).toHaveBeenCalledWith("project-1", "c-1", "定稿"));
@@ -247,8 +266,7 @@ describe("Workbench", () => {
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
     fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "未保存正文" } });
-    await openMoreMenu();
-    await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
+    await openVersions("snapshots");
     await userEvent.type(screen.getByPlaceholderText(/快照说明/), "失败节点");
     await userEvent.click(screen.getByRole("button", { name: "创建" }));
 
@@ -315,8 +333,7 @@ describe("Workbench", () => {
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
     fireEvent.change(screen.getByLabelText("章节正文"), { target: { value: "未保存正文" } });
-    await openMoreMenu();
-    await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
+    await openVersions("snapshots");
 
     expect(screen.getByRole("button", { name: "回滚" })).toBeDisabled();
     expect(rollbackSnapshot).not.toHaveBeenCalled();
@@ -327,8 +344,7 @@ describe("Workbench", () => {
     const api = fakeApi({ rollbackSnapshot, listSnapshots: vi.fn().mockResolvedValue([firstSnapshot]) });
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
-    await openMoreMenu();
-    await userEvent.click(screen.getByRole("button", { name: /版本快照/ }));
+    await openVersions("snapshots");
     await userEvent.click(screen.getByRole("button", { name: "回滚" }));
     await userEvent.click(screen.getByRole("button", { name: "确认回滚" }));
 
@@ -354,7 +370,7 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("第二正文"));
   });
 
-  it("test_放开范围_检索在右栏且设定大纲数据回看入口均可见", async () => {
+  it("test_放开范围_检索在右栏且设定大纲与项目文件入口均可见", async () => {
     const api = fakeApi();
     render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
@@ -368,15 +384,33 @@ describe("Workbench", () => {
     expect(screen.queryByRole("button", { name: "章卡" })).not.toBeInTheDocument();
     await waitFor(() => expect(api.listSnapshots).toHaveBeenCalledWith("project-1", "c-1"));
 
+    // C 组「项目与文件」菜单：候选与快照、恢复接管、冲突与留档、导出、备份、云端同步。
     const menu = await openMoreMenu();
-    expect(within(menu).getByRole("button", { name: /数据与回看/ })).toBeInTheDocument();
-    expect(within(menu).getByRole("button", { name: /版本快照/ })).toBeEnabled();
+    expect(within(menu).queryByRole("button", { name: /数据与回看/ })).not.toBeInTheDocument();
+    expect(within(menu).getByRole("button", { name: /候选与快照/ })).toBeEnabled();
+    expect(within(menu).getByRole("button", { name: /恢复接管/ })).toBeInTheDocument();
     expect(within(menu).getByRole("button", { name: /备份与恢复/ })).toBeEnabled();
     expect(within(menu).getByRole("button", { name: /导出作品/ })).toBeInTheDocument();
     expect(within(menu).getByRole("button", { name: /冲突与留档/ })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    // B 组「复盘与质检」与视图入口统一收进顶栏「⋯」视图与工具菜单。
+    const viewTrigger = screen.getByRole("button", { name: "视图与工具" });
+    expect(viewTrigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(viewTrigger);
+    const viewMenu = screen.getByRole("menu", { name: "视图与工具菜单" });
+    for (const name of ["摘要", "伏笔", "记忆", "一致性", "对比", "审稿", "章节体检", "风格档案"]) {
+      expect(within(viewMenu).getByRole("menuitem", { name })).toBeInTheDocument();
+    }
+    for (const name of ["写作统计", "合规检查", "智能排版", "导出作品", "专注写作", "外观与设置"]) {
+      expect(within(viewMenu).getByRole("menuitem", { name })).toBeInTheDocument();
+    }
+    await userEvent.click(within(viewMenu).getByRole("menuitem", { name: "一致性" }));
+    expect(await screen.findByRole("dialog", { name: "复盘与质检" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "一致性" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("test_作品页左侧栏_只保留策划入口与章节且低频工具收进AI旁下拉框", async () => {
+  it("test_作品页左侧栏_只保留紧凑策划条与章节且项目文件收进项目菜单", async () => {
     const onExit = vi.fn();
     render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory}
       onExitLibrary={onExit} />);
@@ -385,15 +419,18 @@ describe("Workbench", () => {
     const left = document.querySelector(".workbench-left") as HTMLElement;
     const grid = document.querySelector(".workbench-grid") as HTMLElement;
     expect(left).not.toBeNull();
-    // 左栏顶部只保留备忘录、作品设定（下拉收纳角色库/词条库/世界设定）、大纲与章卡与世界涌现。
+    // 左栏顶部只保留 2×2 紧凑策划条：图标 + 名称，说明收进 title，不再有「点击操作 / 展开 ▾」。
     const tools = within(left).getByRole("region", { name: "作品功能模块" });
     expect(within(tools).getAllByRole("button").map((button) => button.textContent)).toEqual([
-      "备忘录写作提醒与伏笔点击查看",
-      "作品设定角色库 · 词条库 · 世界设定展开 ▾",
-      "大纲与章卡结构规划点击操作",
-      "世界涌现角色出手 · 碰撞 · 账本点击操作",
+      "备忘录",
+      "作品设定",
+      "大纲与章卡",
+      "世界涌现",
     ]);
-    expect(within(tools).getByRole("button", { name: /角色库/ })).toBeInTheDocument();
+    expect(within(tools).getByRole("button", { name: "作品设定" }))
+      .toHaveAttribute("title", expect.stringContaining("角色库"));
+    expect(within(tools).getByRole("button", { name: "备忘录" }))
+      .toHaveAttribute("title", expect.stringContaining("写作提醒与伏笔"));
     for (const name of [/数据与回看/, /候选/, /版本快照/, /恢复接管/, /冲突与留档/, /导出作品/, /备份与恢复/]) {
       expect(within(left).queryByRole("button", { name })).not.toBeInTheDocument();
     }
@@ -401,28 +438,32 @@ describe("Workbench", () => {
     // 章节列表排在「作品设定」「大纲与章卡」下方。
     expect(tools.compareDocumentPosition(chapterNav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // 低频工具集中在编辑区顶部 AI 动作条旁的「更多功能」下拉框里。
+    // C 组低频工具集中在编辑区顶部 AI 动作条旁的「项目」菜单里。
     const actionBar = document.querySelector(".editor-actionbar") as HTMLElement;
-    const trigger = within(actionBar).getByRole("button", { name: "更多功能" });
+    const trigger = within(actionBar).getByRole("button", { name: "项目" });
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("region", { name: "更多功能面板" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "项目菜单" })).not.toBeInTheDocument();
     await userEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    const menu = within(actionBar).getByRole("region", { name: "更多功能面板" });
-    for (const name of [/数据与回看/, /候选/, /版本快照/, /恢复接管/, /冲突与留档/, /导出作品/, /备份与恢复/]) {
+    const menu = within(actionBar).getByRole("region", { name: "项目菜单" });
+    for (const name of [/候选与快照/, /恢复接管/, /冲突与留档/, /导出作品/, /备份与恢复/]) {
       expect(within(menu).getByRole("button", { name })).toBeInTheDocument();
     }
-    // 候选 / 版本快照在下拉框内直接管理，收起后回到菜单而不占左侧栏。
-    await userEvent.click(within(menu).getByRole("button", { name: /候选/ }));
+    expect(screen.queryByRole("button", { name: "更多功能" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /数据与回看/ })).not.toBeInTheDocument();
+    // 候选与版本快照在菜单内分栏直接管理，收起后回到菜单而不占左侧栏。
+    await userEvent.click(within(menu).getByRole("button", { name: /候选与快照/ }));
+    expect(within(menu).getByRole("tablist", { name: "候选与快照" })).toBeInTheDocument();
     expect(within(menu).getByRole("region", { name: "候选区" })).toBeInTheDocument();
     await userEvent.click(within(menu).getByRole("button", { name: "收起候选" }));
     expect(within(menu).queryByRole("region", { name: "候选区" })).not.toBeInTheDocument();
-    await userEvent.click(within(menu).getByRole("button", { name: /版本快照/ }));
+    await userEvent.click(within(menu).getByRole("button", { name: /候选与快照/ }));
+    await userEvent.click(within(menu).getByRole("tab", { name: "版本快照" }));
     expect(within(menu).getByPlaceholderText(/快照说明/)).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("region", { name: "更多功能面板" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "项目菜单" })).not.toBeInTheDocument();
 
-    // 左栏整栏收起为图标窄条：只保留章节列表与两个策划入口。
+    // 左栏整栏收起为图标窄条：只保留章节列表与策划入口。
     await userEvent.click(within(left).getByRole("button", { name: "收起侧边栏" }));
     expect(left).toHaveClass("is-collapsed");
     expect(grid).toHaveClass("left-collapsed");
@@ -438,9 +479,11 @@ describe("Workbench", () => {
     expect(left).not.toHaveClass("is-collapsed");
     expect(within(left).getByRole("navigation", { name: "章节列表" })).toBeInTheDocument();
 
-    // 作品页内一级导航隐藏，通过显式「返回作品库」回到一级页面。
-    expect(screen.getByRole("button", { name: "返回作品库" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "返回作品库" }));
+    // 顶栏不再单放「返回作品库」按钮：它收进左侧项目切换器菜单。
+    expect(screen.queryByRole("button", { name: "返回作品库" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "切换作品：雾都余烬" }));
+    const switcher = screen.getByRole("menu", { name: "项目切换" });
+    await userEvent.click(within(switcher).getByRole("menuitem", { name: "返回作品库" }));
     expect(onExit).toHaveBeenCalledTimes(1);
   });
 
@@ -457,15 +500,34 @@ describe("Workbench", () => {
       expect(within(menu).getByRole("menuitem", { name: new RegExp(`^${name}$`) })).toBeInTheDocument();
     }
     await userEvent.click(within(menu).getByRole("menuitem", { name: /角色库/ }));
+    // P1-4：默认停靠左栏资料槽，不弹窗遮挡正文；章节列表隐藏、网格加宽。
+    const dock = await screen.findByRole("region", { name: "角色库" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect((await within(dock).findAllByText("沈砚")).length).toBeGreaterThan(0);
+    expect(within(dock).queryByText("雾都")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "章节列表" })).not.toBeInTheDocument();
+    expect(document.querySelector(".workbench-grid")).toHaveClass("left-planning");
+    expect(within(tools).getByRole("button", { name: /作品设定/ })).toHaveAttribute("aria-pressed", "true");
+
+    // 放大为弹窗：同一实例切回 ModalWindow 承载长编辑，关闭后回到停靠。
+    await userEvent.click(within(dock).getByRole("button", { name: "放大为弹窗：角色库" }));
     const dialog = await screen.findByRole("dialog", { name: "角色库" });
     expect((await within(dialog).findAllByText("沈砚")).length).toBeGreaterThan(0);
-    expect(within(dialog).queryByText("雾都")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+    expect(screen.queryByRole("dialog", { name: "角色库" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "角色库" })).toBeInTheDocument();
 
+    // 关闭停靠，回到章节模式。
+    await userEvent.click(within(screen.getByRole("region", { name: "角色库" }))
+      .getByRole("button", { name: "关闭角色库" }));
+    expect(screen.getByRole("navigation", { name: "章节列表" })).toBeInTheDocument();
+    expect(document.querySelector(".workbench-grid")).not.toHaveClass("left-planning");
+
+    // 再次进入：词条库直接停靠。
     await userEvent.click(within(tools).getByRole("button", { name: /作品设定/ }));
     await userEvent.click(within(screen.getByRole("menu", { name: "作品设定下拉菜单" }))
       .getByRole("menuitem", { name: /词条库/ }));
-    const glossary = await screen.findByRole("dialog", { name: "词条库" });
+    const glossary = await screen.findByRole("region", { name: "词条库" });
     expect(await within(glossary).findByText("雾都")).toBeInTheDocument();
     expect(within(glossary).queryByText("沈砚")).not.toBeInTheDocument();
   });
@@ -476,16 +538,19 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"), { timeout: 4000 });
     const tools = screen.getByRole("region", { name: "作品功能模块" });
     await userEvent.click(within(tools).getByRole("button", { name: /备忘录/ }));
-    const dialog = await screen.findByRole("dialog", { name: "备忘录" });
-    const textarea = within(dialog).getByLabelText("备忘录内容");
+    // P1-4：备忘录默认停靠左栏资料槽。
+    const dock = await screen.findByRole("region", { name: "备忘录" });
+    const textarea = within(dock).getByLabelText("备忘录内容");
     await userEvent.type(textarea, "本章别让女二暴露身份");
-    await userEvent.click(within(dialog).getByRole("button", { name: "保存备忘录" }));
+    await userEvent.click(within(dock).getByRole("button", { name: "保存备忘录" }));
     await waitFor(() => expect(api.updateMemoItem).toHaveBeenCalledWith(
       "project-1", "memo-default",
       { title: "默认备忘录", content: "本章别让女二暴露身份", sourceHash: null },
     ));
-    expect(await within(dialog).findByText(/已保存/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+    expect(await within(dock).findByText(/已保存/)).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "章节列表" })).not.toBeInTheDocument();
+    await userEvent.click(within(dock).getByRole("button", { name: "关闭备忘录" }));
+    expect(screen.getByRole("navigation", { name: "章节列表" })).toBeInTheDocument();
     expect(within(tools).getByRole("button", { name: /本章别让女二暴露身份/ })).toBeInTheDocument();
   });
 
@@ -922,7 +987,7 @@ describe("Workbench", () => {
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
 
     await openMoreMenu();
-    await userEvent.click(screen.getByRole("button", { name: /候选/ }));
+    await userEvent.click(screen.getByRole("button", { name: /候选与快照/ }));
     await userEvent.type(screen.getByLabelText("候选标题"), "候选开头");
     await userEvent.type(screen.getByLabelText("候选正文"), "候选正文");
     await userEvent.click(screen.getByRole("button", { name: "存入候选" }));
@@ -1037,17 +1102,20 @@ describe("Workbench", () => {
       await userEvent.click(close as HTMLElement);
     };
 
+    // P1-4：策划入口默认停靠左栏资料槽（同一实例切换对象），不遮挡正文。
     await userEvent.click(within(toolbar).getByRole("button", { name: "角色库" }));
-    const characters = await screen.findByRole("dialog", { name: "角色库" });
-    await closeDialog(characters);
+    const characters = await screen.findByRole("region", { name: "角色库" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(within(characters).getByRole("button", { name: /关闭角色库/ }));
 
     await userEvent.click(within(toolbar).getByRole("button", { name: "词条库" }));
-    const glossary = await screen.findByRole("dialog", { name: "词条库" });
-    await closeDialog(glossary);
+    const glossary = await screen.findByRole("region", { name: "词条库" });
+    await userEvent.click(within(glossary).getByRole("button", { name: /关闭词条库/ }));
 
     await userEvent.click(within(toolbar).getByRole("button", { name: "备忘录" }));
-    const memo = await screen.findByRole("dialog", { name: "备忘录" });
-    await closeDialog(memo);
+    const memo = await screen.findByRole("region", { name: "备忘录" });
+    await userEvent.click(within(memo).getByRole("button", { name: /关闭备忘录/ }));
+    expect(screen.getByRole("navigation", { name: "章节列表" })).toBeInTheDocument();
 
     await userEvent.click(within(toolbar).getByRole("button", { name: "智能排版" }));
     const formatDialog = await screen.findByRole("dialog", { name: "合规与排版" });
@@ -1130,5 +1198,123 @@ describe("Workbench", () => {
     fireEvent.keyDown(window, { key: "ArrowDown", altKey: true });
     await waitFor(() => expect(api.getChapter).toHaveBeenCalledWith("project-1", "c-2"));
     expect(await screen.findByRole("heading", { name: "第二章" })).toBeInTheDocument();
+  });
+
+  it("test_章节状态显性化_标题旁选择器可改状态并说明AI纳入范围", async () => {
+    const setStatus = vi.fn().mockImplementation(
+      (_projectId: string, _chapterId: string, status: ChapterStatus, _fileHash: string) =>
+        Promise.resolve({ ...record, metadata: { ...record.metadata, status } }),
+    );
+    render(<Workbench api={fakeApi({ setChapterStatus: setStatus })} project={project}
+      onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    // P1-6：章节标题旁直接放状态选择器，默认「草稿」，可改为「定稿」。
+    const select = screen.getByRole("combobox", { name: "章节状态" });
+    expect(select).toHaveValue("草稿");
+    await userEvent.selectOptions(select, "定稿");
+    await waitFor(() => expect(setStatus).toHaveBeenCalledWith("project-1", "c-1", "定稿", record.fileHash));
+
+    // AI 纳入范围一行说明：诚实告知当前四种状态全部纳入（后端暂不过滤）。
+    const note = screen.getByText(/AI 上下文 · 检索 · 摘要 · 记忆 · 一致性 · 续写/);
+    expect(note).toHaveAttribute("title", expect.stringContaining("四种章节状态都会进入"));
+  });
+
+  it("test_底部状态栏显示章节状态徽标_列表与状态点提示纳入范围", async () => {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    const chip = document.querySelector(".statusbar-status") as HTMLElement;
+    expect(chip).toHaveAttribute("data-status", "草稿");
+    expect(chip).toHaveTextContent("草稿");
+    expect(chip).toHaveAttribute("title", expect.stringContaining("AI"));
+
+    // 左栏状态点的悬停说明带 AI 纳入范围提示。
+    const row = screen.getByRole("button", { name: /01 雨夜/ });
+    expect(row).toHaveAttribute("title", expect.stringContaining("AI 上下文"));
+  });
+
+  it("test_今日页_空书库默认打开且顶栏按钮可切换", async () => {
+    const api = fakeApi({ listChapters: vi.fn().mockResolvedValue([]) });
+    const { container } = render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    // 空书库：今日页自动打开，承接空态。
+    expect(await screen.findByRole("region", { name: "今日" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("章节正文")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "先去新建章节" })).toBeDisabled();
+
+    // 顶栏「今日」按钮可来回切换。
+    const todayButton = screen.getByRole("button", { name: "今日" });
+    expect(todayButton).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(todayButton);
+    expect(screen.queryByRole("region", { name: "今日" })).not.toBeInTheDocument();
+    expect(container.querySelector(".workbench-shell")).not.toBeNull();
+  });
+
+  it("test_今日页_有章节时顶栏可进入并从继续写作卡跳章", async () => {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getByRole("button", { name: "今日" }));
+    const today = await screen.findByRole("region", { name: "今日" });
+    expect(screen.queryByLabelText("章节正文")).not.toBeInTheDocument();
+
+    // 继续写作卡默认指向当前章节，点击跳回该章正文。
+    await userEvent.click(within(today).getByText(/雨夜/).closest("button") as HTMLElement);
+    const textarea = await screen.findByLabelText("章节正文");
+    expect(textarea).toHaveValue("正文");
+    expect(screen.queryByRole("region", { name: "今日" })).not.toBeInTheDocument();
+  });
+
+  it("test_收工完成后_落到今日页显示收工总结", async () => {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    await userEvent.click(screen.getAllByRole("button", { name: "收工" })[0]);
+    const dialog = await screen.findByRole("dialog", { name: "今日收工" });
+    await userEvent.click(within(dialog).getAllByRole("button", { name: "收工" }).at(-1) as HTMLElement);
+
+    const today = await screen.findByRole("region", { name: "今日" });
+    expect(screen.getByText("收工总结")).toBeInTheDocument();
+    expect(within(today).getByText(/今天到这里，辛苦了/)).toBeInTheDocument();
+    // Ctrl J 可从今日页回到正文。
+    fireEvent.keyDown(window, { key: "J", ctrlKey: true });
+    expect(await screen.findByLabelText("章节正文")).toBeInTheDocument();
+  });
+
+  it("test_章节标签栏_切章自动成标签_今日标签互切_拆分展开参考槽", async () => {
+    // 侧栏只有一个章节可用；直接用今日页与拆分验证容器联动。
+    const api = fakeApi();
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+
+    // 当前章节自动出现在标签栏。
+    const bar = await screen.findByRole("tablist", { name: "章节标签" });
+    expect(within(bar).getByRole("tab", { name: /雨夜/ })).toHaveAttribute("aria-selected", "true");
+
+    // 拆分：右侧参考槽默认显示大纲，编辑器仍在主区。
+    await userEvent.click(within(bar).getByRole("button", { name: /拆分/ }));
+    const pane = await screen.findByRole("complementary", { name: "参考槽" });
+    expect(await within(pane).findByText("卷一 · 出鞘")).toBeInTheDocument();
+    expect(screen.getByLabelText("章节正文")).toBeVisible();
+    expect(document.querySelector(".editor-column")).toHaveClass("is-split");
+
+    // 参考槽切换到另一章时排除当前章节；关掉拆分回到单栏。
+    await userEvent.selectOptions(within(pane).getByRole("combobox", { name: "参考内容" }), "chapter");
+    expect(within(pane).getByRole("combobox", { name: "参考章节" })).toBeInTheDocument();
+    await userEvent.click(within(pane).getByRole("button", { name: "关闭参考槽" }));
+    expect(screen.queryByRole("complementary", { name: "参考槽" })).not.toBeInTheDocument();
+
+    // 今日标签互切：进入今日页后章节标签让位，回到正文后恢复。
+    await userEvent.click(within(bar).getByRole("tab", { name: "今日" }));
+    expect(await screen.findByRole("region", { name: "今日" })).toBeInTheDocument();
+    expect(within(bar).getByRole("tab", { name: "今日" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(within(bar).getByRole("tab", { name: /雨夜/ }));
+    expect(await screen.findByLabelText("章节正文")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "今日" })).not.toBeInTheDocument();
+
+    // 关闭唯一标签：标签栏整体收起，编辑器保留当前章节。
+    await userEvent.click(within(bar).getByRole("button", { name: "关闭标签 雨夜" }));
+    expect(screen.queryByRole("tablist", { name: "章节标签" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("章节正文")).toHaveValue("正文");
   });
 });

@@ -9,6 +9,7 @@ import type {
   Project,
 } from "../types";
 import { ModalWindow } from "./ModalWindow";
+import { PlanningDockShell } from "./PlanningDockShell";
 
 const STATUS_OPTIONS: ChapterCardStatus[] = ["规划中", "写作中", "已完成"];
 
@@ -19,6 +20,12 @@ interface OutlinePanelProps {
   api: WorkbenchApi;
   chapters: ChapterMetadata[];
   readOnly?: boolean;
+  /** P1-4：停靠在左栏资料槽（配合 onExpand）。 */
+  docked?: boolean;
+  /** 停靠但被其他策划对象占用时隐藏（保持挂载以保留编辑状态）。 */
+  dockHidden?: boolean;
+  /** 放大为弹窗。 */
+  onExpand?: () => void;
 }
 
 /** Split comma/whitespace separated ref text into clean bible entry ids. */
@@ -29,6 +36,7 @@ export function parseRefs(text: string): string[] {
 /** 只承载已生成的大纲与章卡编辑；大纲/细纲的 AI 生成统一放在创意模块。 */
 export function OutlinePanel({
   open, onClose, project, api, chapters, readOnly = false,
+  docked = false, dockHidden = false, onExpand,
 }: OutlinePanelProps) {
   const [tab, setTab] = useState<"outline" | "cards">("outline");
   const [outline, setOutline] = useState<OutlineDocument>({ volumes: [] });
@@ -72,8 +80,8 @@ export function OutlinePanel({
 
   if (!open) return null;
 
-  return (
-    <ModalWindow label="大纲与章卡" title="大纲与章卡" panelClassName="outline-panel" onClose={onClose}>
+  const outlineBody = (
+    <>
         <p className="modal-subtitle">大纲规划全书结构；章卡绑定章节，人物/场景填写圣经条目 id（逗号分隔）。</p>
         <div className="outline-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "outline"}
@@ -90,9 +98,26 @@ export function OutlinePanel({
           <CardEditor project={project} api={api} chapters={chapters} cards={cards}
             onChanged={reload} readOnly={readOnly} />
         )}
+    </>
+  );
+
+  // P1-4：同一份内容与状态；docked 时停靠左栏，可「放大为弹窗」长编辑。
+  if (docked && onExpand) {
+    return (
+      <PlanningDockShell label="大纲与章卡" title="大纲与章卡" panelClassName="outline-panel"
+        hidden={dockHidden} onExpand={onExpand} onClose={onClose}>
+        {outlineBody}
+      </PlanningDockShell>
+    );
+  }
+
+  return (
+    <ModalWindow label="大纲与章卡" title="大纲与章卡" panelClassName="outline-panel" onClose={onClose}>
+      {outlineBody}
     </ModalWindow>
   );
 }
+
 
 interface OutlineEditorProps {
   outline: OutlineDocument;

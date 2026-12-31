@@ -75,7 +75,7 @@ it("test_长目录虚拟滚动_只渲染可视窗口滑动的章节", async () =
   const nav = screen.getByRole("navigation", { name: "章节列表" });
   nav.scrollTop = 6_000;
   fireEvent.scroll(nav);
-  await waitFor(() => expect(screen.getByText("章节 130")).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText("章节 160")).toBeInTheDocument());
   expect(screen.queryByText("章节 1")).not.toBeInTheDocument();
   expect(document.querySelectorAll("[data-chapter-id]").length).toBeLessThan(60);
 });

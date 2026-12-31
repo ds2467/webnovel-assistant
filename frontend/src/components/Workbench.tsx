@@ -10,11 +10,14 @@ import {
   type InlineTerm,
 } from "../editor/highlight";
 import { computeTypewriterScrollTop, measureCaretTop } from "../editor/typewriter";
+import { countWords } from "../editor/wordCount";
+import { aiScopeLine, AI_SCOPE_NOTE, CHAPTER_STATUS_HINTS } from "../lib/aiScope";
 import { useEditorEnhancements } from "../editor/useEditorEnhancements";
 import type {
-  BackupStatus, BibleDocumentResponse, Project, RewriteAction, SearchResult, SettingEntry,
+  BackupStatus, BibleDocumentResponse, ChapterStatus, Project, ProjectSummary, RewriteAction, SearchResult, SettingEntry,
 } from "../types";
-import { RELEASE_SCOPE } from "../scope";
+import { CHAPTER_STATUSES } from "../types";
+import { RELEASE_SCOPE, type ToolKey } from "../scope";
 import { useAssistantRail, type RailTab } from "../useAssistantRail";
 import { useCandidates } from "../workbench/useCandidates";
 import { useChapterCatalog } from "../workbench/useChapterCatalog";
@@ -24,11 +27,15 @@ import { ArchivePanel } from "./ArchivePanel";
 import { AssistantActionBar } from "./AssistantActionBar";
 import { BackupDialog } from "./BackupDialog";
 import { CloudSyncDialog } from "./CloudSyncDialog";
-import { BiblePanel } from "./BiblePanel";
+import { BiblePanel, type BibleView } from "./BiblePanel";
+import { readPreference, writePreference } from "../lib/preferences";
 import { EmergencePanel } from "./EmergencePanel";
 import { MarkdownPreviewPane } from "./EditorMarkdownPreview";
 import { EditorWordHud } from "./EditorWordHud";
 import { MemoPanel } from "./MemoPanel";
+import { TodayPanel } from "./TodayPanel";
+import { ChapterTabs } from "./ChapterTabs";
+import { SplitReference } from "./SplitReference";
 import { ChapterSidebar } from "./ChapterSidebar";
 import { CommandPalette, type CommandItem } from "./CommandPalette";
 import { ComplianceDialog } from "./ComplianceDialog";
@@ -40,6 +47,7 @@ import {
 } from "./FocusModeControls";
 import { Icon } from "./Icon";
 import { OutlinePanel } from "./OutlinePanel";
+import { ProjectSwitcher } from "./ProjectSwitcher";
 import { S1ToolsPanel } from "./S1ToolsPanel";
 import { SelectionRewriteDialog, type SelectionTarget } from "./SelectionRewriteDialog";
 import { ShortcutHelp } from "./ShortcutHelp";
@@ -47,21 +55,11 @@ import { StatusSidebar } from "./StatusSidebar";
 import { WorkbenchMoreMenu } from "./WorkbenchMoreMenu";
 import { WorkbenchLeftRail, WorkbenchToolsPanel } from "./WorkbenchToolsPanel";
 import { WritingStatsDialog } from "./WritingStatsDialog";
+import { WorkbenchStatusBar, editorPersistenceLabel } from "./WorkbenchStatusBar";
+import { WorkbenchViewMenu } from "./WorkbenchViewMenu";
 import { WrapUpDialog } from "./WrapUpDialog";
 
 const EMPTY_READ_ONLY_REASONS: string[] = [];
-
-/** Describe durable persistence without treating failures as saved content. */
-function editorPersistenceLabel(status: SaveStatus): string {
-  if (status === "clean" || status === "saved") return "正文已落盘";
-  if (["pending", "dirty", "saving"].includes(status)) {
-    return "有未落盘的改动 · 失焦或 Ctrl S 立即保存";
-  }
-  if (status === "loading") return "正在读取正文…";
-  if (status === "offline") return "离线 · 草稿尚未落盘";
-  if (status === "error") return "保存失败 · 草稿尚未落盘";
-  return "正文未确认落盘 · 请先处理当前状态";
-}
 
 const SELECTION_ACTIONS: readonly { key: RewriteAction; label: string }[] = [
   { key: "expand", label: "扩写" },
@@ -81,17 +79,24 @@ interface WorkbenchProps {
   onOpenProject?: (root: string, name: string) => Promise<boolean>;
   /** Registered by the workbench so the shell can flush/save before switching works. */
   beforeLeaveRef?: { current: (() => Promise<boolean>) | null };
-  /** 返回作品库（一级页面）——作品页内不展示一级导航，需要显式出口。 */
+  /** 返回作品库（一级页面）——收进顶栏项目切换器菜单里，不再单占一个顶栏按钮。 */
   onExitLibrary?: () => void;
   accountMenu?: ReactNode;
   /** Whether the workbench is the visible app view; hidden instances stay mounted. */
   active?: boolean;
+  /** 书架登记的作品（项目切换器里的「最近作品」，取前 5 个）。 */
+  projects?: ProjectSummary[];
+  /** 切换到另一个作品（先保存再轮换会话）。 */
+  onSwitchProject?: (projectId: string) => Promise<{ ok: boolean; message?: string }>;
+  /** 只改当前作品显示名。 */
+  onRenameProject?: (name: string) => Promise<{ ok: boolean; message?: string }>;
 }
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
 export function Workbench({
   api, project, readOnly = false, readOnlyReasons = EMPTY_READ_ONLY_REASONS, onRefreshSession,
   onSelectDirectory, onOpenProject, beforeLeaveRef, onExitLibrary, accountMenu, active = true,
+  projects, onSwitchProject, onRenameProject,
 }: WorkbenchProps) {
   const projectId = project.projectId;
   const [findSignal, setFindSignal] = useState(0);
@@ -102,6 +107,29 @@ export function Workbench({
   const [toolError, setToolError] = useState("");
   const [rightOpen, setRightOpen] = useState(true);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
+  // P1-4：左栏「章节 | 资料」模式。资料模式把策划对象停靠在左栏，不再遮挡正文；
+  // 记住上次的选择，重进作品时保持。
+  const [leftMode, setLeftMode] = useState<"chapters" | "planning">(() =>
+    readPreference("shimo.left.mode") === "planning" ? "planning" : "chapters");
+  const [planningTool, setPlanningTool] = useState<"memo" | "bible" | "outline">("memo");
+  useEffect(() => { writePreference("shimo.left.mode", leftMode); }, [leftMode]);
+
+  // P1-1：今日页。空项目/空书库默认打开；「收工」完成后也落到这里。
+  const [todayOpen, setTodayOpen] = useState(false);
+  const [todayJustWrappedUp, setTodayJustWrappedUp] = useState(false);
+
+  // P1-2：章节标签（最近打开的章节，按作品记忆）与向右拆分的只读参考槽。
+  const [openTabs, setOpenTabs] = useState<string[]>([]);
+  const [splitOpen, setSplitOpen] = useState(false);
+  useEffect(() => {
+    const raw = readPreference(`shimo.tabs.${project.projectId}`);
+    setOpenTabs(raw ? (JSON.parse(raw) as string[]) : []);
+    setSplitOpen(false);
+  }, [project.projectId]);
+  useEffect(() => {
+    writePreference(`shimo.tabs.${project.projectId}`, JSON.stringify(openTabs));
+  }, [project.projectId, openTabs]);
+
   const [focusMode, setFocusMode] = useState(false);
   const [focusSettings, setFocusSettings] = useState<FocusSettings>(() => loadFocusSettings());
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -126,16 +154,28 @@ export function Workbench({
     exportOpen, setExportOpen,
     backupOpen, setBackupOpen,
     archiveOpen, setArchiveOpen,
-    bibleOpen, setBibleOpen, bibleView, openBible,
+    bibleOpen, setBibleOpen, bibleView, setBibleView, openBible,
     memoOpen, setMemoOpen, memoPreview, setMemoPreview,
     emergenceOpen, setEmergenceOpen,
     outlineOpen, setOutlineOpen,
     toolsOpen, setToolsOpen, toolsInitialTool, setToolsInitialTool,
-    toolsLeftSnapshot, setToolsLeftSnapshot, openTools, closeTools,
+    toolsLeftSnapshot, setToolsLeftSnapshot, closeTools,
     complianceOpen, setComplianceOpen, complianceTab, openCompliance,
     rewriteDialog, setRewriteDialog,
     wrapupOpen, setWrapupOpen, wrapupBusy, setWrapupBusy, wrapupNote, setWrapupNote,
   } = dialogs;
+
+  const enterPlanning = useCallback((tool: "memo" | "bible" | "outline", view?: BibleView) => {
+    setLeftMode("planning");
+    setPlanningTool(tool);
+    if (tool === "bible" && view) setBibleView(view);
+  }, [setBibleView]);
+
+  const openToolsAt = useCallback((key: ToolKey) => {
+    setToolsLeftSnapshot(null);
+    setToolsInitialTool(key);
+    setToolsOpen(true);
+  }, [setToolsInitialTool, setToolsLeftSnapshot, setToolsOpen]);
 
   const catalog = useChapterCatalog({
     api, projectId, readOnly, reloadNonce, setReloadNonce, onRefreshSession,
@@ -149,6 +189,30 @@ export function Workbench({
     createVolume, renameVolume, deleteVolume, reorderVolumes, moveChapter,
     adoptRecovery, disposeInvalidRecovery,
   } = catalog;
+
+  // 空书库默认打开今日页（EmptyCatalog 状态由它承接）。
+  useEffect(() => {
+    if (!catalogLoading && chapters.length === 0) setTodayOpen(true);
+  }, [catalogLoading, chapters.length]);
+
+  // P1-3：记忆待确认数（入典确认），其余待确认在候选/恢复/冲突各自入口。
+  const [memoryPending, setMemoryPending] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    setMemoryPending(0);
+    const fetchMemory = (api as unknown as { getMemory?: WorkbenchApi["getMemory"] }).getMemory;
+    if (typeof fetchMemory !== "function") return;
+    fetchMemory.call(api, project.projectId)
+      .then((view) => { if (alive) setMemoryPending(view.pending.length); })
+      .catch(() => { if (alive) setMemoryPending(0); });
+    return () => { alive = false; };
+  }, [api, project.projectId]);
+
+  // 任何路径打开章节（侧栏/今日页/标签/上一章下一章）都会出现在标签栏。
+  useEffect(() => {
+    if (!selectedId) return;
+    setOpenTabs((prev) => prev.includes(selectedId) ? prev : [...prev.slice(-7), selectedId]);
+  }, [selectedId]);
 
   const railAvailable: readonly RailTab[] = useMemo(
     () => ([
@@ -164,6 +228,11 @@ export function Workbench({
   const rollbackDisabled = editor.readOnly
     || !["clean", "saved"].includes(editor.status)
     || !editor.fileHash;
+  // 字数与保存态统一由底部状态栏呈现：liveWords 随输入变化，savedWordCount 为已落盘基线。
+  const liveWords = countWords(editor.body);
+  const savedWordCount = editor.wordCount;
+  const headerWarning = editor.readOnly
+    || ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(editor.status);
 
   // Load character/glossary entries for inline highlighting; refresh after the bible panel closes.
   useEffect(() => {
@@ -344,6 +413,17 @@ export function Workbench({
     return onOpenProject(destination, project.name);
   };
 
+  /** 项目切换器「打开其他作品…」：选一个本地目录，按目录末段命名并打开（先保存当前章节）。 */
+  const openOtherWork = async () => {
+    if (!onOpenProject) return;
+    const dir = await onSelectDirectory();
+    if (!dir) return;
+    const trimmed = dir.replace(/[\\/]+$/, "");
+    const name = trimmed.split(/[\\/]/).pop() || "未命名作品";
+    const ok = await onOpenProject(trimmed, name);
+    if (!ok) setToolError("未能打开所选目录，请确认它是有效的拾墨书库。");
+  };
+
   const locateSearchResult = async (result: SearchResult, keyword: string) => {
     if (result.kind === "chapter") {
       if (result.resourceId !== selectedId) await selectChapter(result.resourceId);
@@ -353,7 +433,7 @@ export function Workbench({
       }
       return;
     }
-    if (result.kind === "setting") openBible("all");
+    if (result.kind === "setting") enterPlanning("bible", "all");
   };
   // Stable wrappers keep the memoized right sidebar from re-rendering per keystroke.
   const locateSearchResultRef = useRef(locateSearchResult);
@@ -395,6 +475,11 @@ export function Workbench({
         setPaletteOpen((value) => !value);
         return;
       }
+      if (modifier && !event.altKey && !event.shiftKey && key === "j") {
+        event.preventDefault();
+        setTodayOpen((value) => !value);
+        return;
+      }
       if (modifier && event.shiftKey && key === "f") {
         event.preventDefault();
         setFocusMode((value) => !value);
@@ -426,12 +511,6 @@ export function Workbench({
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, [active]);
-
-  const headerStatus = readOnly
-    ? readOnlyReasons.length
-      ? `只读保护已启用：${readOnlyReasons.join("、")}`
-      : "只读保护已启用，可查看并处理恢复候选"
-    : "本地书库已连接";
 
   const updateFocusSettings = (next: FocusSettings) => {
     setFocusSettings(next);
@@ -796,19 +875,19 @@ export function Workbench({
         disabled: !selected, run: () => setFindSignal((value) => value + 1),
       },
       {
-        id: "search", label: "全文检索", detail: "打开右侧「查」面板搜索全书、素材与设定", shortcut: "Ctrl K",
+        id: "search", label: "全文检索", detail: "打开右侧「检索」面板搜索全书、素材与设定", shortcut: "Ctrl K",
         run: () => selectRailTab("materials"),
       },
       {
         id: "bible-characters", label: "打开角色库", detail: "查看角色条目与人物关系图谱",
-        run: () => openBible("characters"),
+        run: () => enterPlanning("bible", "characters"),
       },
       {
         id: "bible-terms", label: "打开词条库", detail: "查看世界观与专有名词词条",
-        run: () => openBible("glossary"),
+        run: () => enterPlanning("bible", "glossary"),
       },
-      { id: "memo", label: "打开备忘录", detail: "记录灵感与伏笔提醒", run: () => setMemoOpen(true) },
-      { id: "outline", label: "打开大纲与章卡", detail: "规划分卷、章节与细纲", run: () => setOutlineOpen(true) },
+      { id: "memo", label: "打开备忘录", detail: "记录灵感与伏笔提醒", run: () => enterPlanning("memo") },
+      { id: "outline", label: "打开大纲与章卡", detail: "规划分卷、章节与细纲", run: () => enterPlanning("outline") },
       {
         id: "check", label: "合规检查", detail: "检查风险词、标点与段落", disabled: !selected,
         run: () => openCompliance("check"),
@@ -817,9 +896,17 @@ export function Workbench({
         id: "format", label: "智能排版", detail: "先预览再应用到正文", disabled: !selected,
         run: () => openCompliance("format"),
       },
+      {
+        id: "today", label: todayOpen ? "回到正文" : "打开今日页",
+        detail: todayOpen ? "继续写当前章节" : "今日进度、下一步建议与待处理", shortcut: "Ctrl J",
+        run: () => setTodayOpen((value) => !value),
+      },
       { id: "stats", label: "写作统计", detail: "查看字数与写作节奏", run: () => setStatsOpen(true) },
       { id: "export", label: "导出作品", detail: "TXT / DOCX / EPUB / Markdown", run: () => setExportOpen(true) },
-      { id: "tools", label: "数据与回看", detail: "风格、摘要、伏笔、检查与版本对比", run: () => setToolsOpen(true) },
+      {
+        id: "tools", label: "复盘与质检", detail: "摘要、伏笔、记忆、一致性、对比、审稿、章节体检与风格档案",
+        run: () => { setToolsInitialTool(undefined); setToolsLeftSnapshot(null); setToolsOpen(true); },
+      },
       {
         id: "exit-library", label: "返回作品库", detail: "回到一级页面选择其他作品",
         disabled: !onExitLibrary, run: () => onExitLibrary?.(),
@@ -831,32 +918,48 @@ export function Workbench({
   const focusPalette = focusThemeColors(focusSettings.theme);
 
   return <div className={`workbench-shell h-screen overflow-hidden bg-canvas text-ink ${focusMode ? "is-focus-mode" : ""}`}>
-    <header className="app-header">
-      <div className="flex items-center gap-3">
-        {onExitLibrary && (
-          <button type="button" className="header-act" onClick={onExitLibrary}
-            aria-label="返回作品库" title="返回作品库">← 作品库</button>
-        )}
-        <span className="header-brand"><Icon name="book" /></span>
-        <span className="text-sm font-semibold tracking-[0.16em]">拾墨</span><span className="header-divider" />
-        <span className="max-w-64 truncate text-xs text-muted">{project.name}</span></div>
-      <div className="header-acts">
-        <button type="button" className="header-act" onClick={() => setStatsOpen(true)}>写作统计</button>
-        <button type="button" className="header-act" disabled={!selected}
-          onClick={() => openCompliance("check")}>合规排版</button>
-        <button type="button" className="header-act" onClick={() => setFocusMode((value) => !value)}
-          aria-pressed={focusMode} title="专注写作（Ctrl+Shift+F）">{focusMode ? "退出专注" : "专注写作"}</button>
-        {RELEASE_SCOPE.outline && <span className="header-act-sep" />}
-        <button type="button" className="header-act header-act-primary" disabled={wrapupBusy}
-          onClick={() => void openWrapUp()}>{wrapupBusy ? "保存中…" : "收工"}</button>
+    <header className="app-header workbench-header">
+      <div className="header-left">
+        <ProjectSwitcher project={project} projects={projects}
+          onSwitchProject={onSwitchProject}
+          onOpenOther={onOpenProject ? openOtherWork : undefined}
+          onRenameProject={onRenameProject}
+          onExitLibrary={onExitLibrary} />
+        <span className="header-divider" />
+        <span className="header-crumb" title={selected ? `${selected.volume} · 第 ${selected.order} 章 ${selected.title}` : undefined}>
+          <span className="header-crumb-current">{selected ? selected.title : "未选择章节"}</span>
+        </span>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="header-center">
+        <span className={`header-save ${headerWarning ? "is-warning" : ""}`}
+          title={editorPersistenceLabel(editor.status)}>
+          <span className="header-save-dot" aria-hidden="true" />
+          <span className="header-save-text">{headerSaveLabel(editor.status, liveWords !== savedWordCount)}</span>
+        </span>
+      </div>
+      <div className="header-right">
+        <button type="button" className="header-today-button" aria-pressed={todayOpen}
+          title="今日 · 开工落点与收工总结" onClick={() => setTodayOpen((value) => !value)}>
+          今日
+        </button>
+        <button type="button" className="icon-button header-focus-button" aria-pressed={focusMode}
+          aria-label={focusMode ? "退出专注写作" : "专注写作"} title="专注写作（Ctrl+Shift+F）"
+          onClick={() => setFocusMode((value) => !value)}>
+          <Icon name={focusMode ? "minimize" : "maximize"} />
+        </button>
+        <WorkbenchViewMenu focusMode={focusMode} onToggleFocus={() => setFocusMode((value) => !value)}
+          onOpenStats={() => setStatsOpen(true)}
+          onOpenCompliance={(tab) => openCompliance(tab)}
+          onOpenExport={() => setExportOpen(true)}
+          onOpenTool={openToolsAt}
+          enhancements={enhanceControls} focusSettings={focusSettings}
+          onFocusSettingsChange={updateFocusSettings} />
         {accountMenu}
-        <span className="mr-3 hidden text-[13px] tracking-wide text-muted sm:inline">
-          {headerStatus}</span>
-        <button type="button" className="save-button" disabled={!selected || editor.readOnly}
+        <button type="button" className="save-button header-save-body" disabled={!selected || editor.readOnly}
           onClick={() => void editor.save()}><Icon name="save" />{editor.status === "saving" ? "保存中" : "保存正文"}
           <kbd>Ctrl S</kbd></button>
+        <button type="button" className="header-act header-act-primary header-wrapup" disabled={wrapupBusy}
+          onClick={() => void openWrapUp()}>{wrapupBusy ? "保存中…" : "收工"}</button>
         <button type="button" className="icon-button ml-1" aria-label={rightOpen ? "收起右侧状态栏" : "展开右侧状态栏"}
           aria-expanded={rightOpen} aria-controls="chapter-status" onClick={() => setRightOpen((open) => !open)}>
           <Icon name="panel" /></button>
@@ -864,7 +967,7 @@ export function Workbench({
     </header>
     {focusMode && <FocusModeControls settings={focusSettings} onChange={updateFocusSettings}
       onExit={() => setFocusMode(false)} />}
-    <div className={`workbench-grid ${rightOpen ? "" : "status-collapsed"} ${leftCollapsed ? "left-collapsed" : ""} ${focusMode ? "focus-grid" : ""} ${railDragging ? "is-resizing" : ""}`}
+    <div className={`workbench-grid ${rightOpen ? "" : "status-collapsed"} ${leftCollapsed ? "left-collapsed" : ""} ${!leftCollapsed && leftMode === "planning" ? "left-planning" : ""} ${focusMode ? "focus-grid" : ""} ${railDragging ? "is-resizing" : ""}`}
       style={{ "--rail-width": `${rail.width}px` } as React.CSSProperties}>
       <div className={`workbench-left ${leftCollapsed ? "is-collapsed" : ""}`}>
         {leftCollapsed ? (
@@ -886,19 +989,55 @@ export function Workbench({
             onMoveChapter={moveChapter}
             onCollapse={() => setLeftCollapsed(true)}
             topActions={<WorkbenchToolsPanel
-              onOpenMemo={() => setMemoOpen(true)}
-              onOpenBible={(view) => openBible(view ?? "all")}
-              onOpenOutline={() => setOutlineOpen(true)}
+              onOpenMemo={() => enterPlanning("memo")}
+              onOpenBible={(view) => enterPlanning("bible", view ?? "all")}
+              onOpenOutline={() => enterPlanning("outline")}
               onOpenEmergence={() => setEmergenceOpen(true)}
-              memoPreview={memoPreview} />} />
+              activeTool={leftMode === "planning" ? planningTool : null}
+              memoPreview={memoPreview} />}
+            chaptersHidden={leftMode === "planning"}
+            dock={<>
+              <MemoPanel open={leftMode === "planning" || memoOpen}
+                docked={leftMode === "planning" && !memoOpen}
+                dockHidden={leftMode === "planning" && planningTool !== "memo"}
+                onExpand={() => setMemoOpen(true)}
+                onClose={() => { if (memoOpen) setMemoOpen(false); else setLeftMode("chapters"); }}
+                project={project} api={api} readOnly={readOnly}
+                onSaved={(content) => setMemoPreview(content)} />
+              {RELEASE_SCOPE.bible && (
+                <BiblePanel open={leftMode === "planning" || bibleOpen}
+                  docked={leftMode === "planning" && !bibleOpen}
+                  dockHidden={leftMode === "planning" && planningTool !== "bible"}
+                  onExpand={() => openBible(bibleView)}
+                  onClose={() => { if (bibleOpen) setBibleOpen(false); else setLeftMode("chapters"); }}
+                  project={project} api={api} readOnly={readOnly} initialView={bibleView} />
+              )}
+              {RELEASE_SCOPE.outline && (
+                <OutlinePanel open={leftMode === "planning" || outlineOpen}
+                  docked={leftMode === "planning" && !outlineOpen}
+                  dockHidden={leftMode === "planning" && planningTool !== "outline"}
+                  onExpand={() => setOutlineOpen(true)}
+                  onClose={() => { if (outlineOpen) setOutlineOpen(false); else setLeftMode("chapters"); }}
+                  project={project} api={api} chapters={chapters} readOnly={readOnly} />
+              )}
+            </>} />
         )}
       </div>
-      <main className="editor-column" aria-label="写作区"
+      <main className={`editor-column ${splitOpen && !todayOpen ? "is-split" : ""}`} aria-label="写作区"
         style={focusMode ? { background: focusPalette.background, color: focusPalette.color } : undefined}>
         <a className="skip-link" href="#manuscript-editor" onClick={(event) => {
           event.preventDefault();
           textareaRef.current?.focus();
         }}>跳到正文</a>
+        <ChapterTabs
+          openTabs={openTabs
+            .map((id) => chapters.find((item) => item.id === id))
+            .filter((item): item is NonNullable<typeof item> => Boolean(item))}
+          activeId={selectedId} todayOpen={todayOpen} splitOpen={splitOpen}
+          onSelectTab={(chapterId) => { setTodayOpen(false); void selectChapter(chapterId); }}
+          onSelectToday={() => setTodayOpen(true)}
+          onCloseTab={(chapterId) => setOpenTabs((prev) => prev.filter((id) => id !== chapterId))}
+          onToggleSplit={() => setSplitOpen((value) => !value)} />
         <AssistantActionBar tabs={rail.tabs} active={rail.active} open={rightOpen}
           onSelect={selectRailTab}
           menu={<WorkbenchMoreMenu
@@ -919,7 +1058,6 @@ export function Workbench({
             onDismissCandidate={(id) => void dismissCandidate(id)}
             onRollbackCandidate={(id) => void rollbackCandidate(id)}
             backupStatus={backupStatus}
-            onOpenTools={openTools}
             onOpenArchive={() => setArchiveOpen(true)}
             onOpenExport={() => setExportOpen(true)}
             onOpenBackup={() => setBackupOpen(true)}
@@ -933,7 +1071,12 @@ export function Workbench({
               disabled={undoBusy} onClick={clearUndoEntry}>×</button>
           </div>
         )}
-        {selected ? <>
+        {splitOpen && !todayOpen && (
+          <SplitReference api={api} projectId={project.projectId} chapters={chapters}
+            excludeChapterId={selectedId} onClose={() => setSplitOpen(false)} />
+        )}
+        {/* P1-1：今日页打开时编辑器让位；状态保留在 hook，回到写作即恢复。 */}
+        {todayOpen ? null : selected ? <>
           <EditorToolbar body={editor.body} readOnly={editor.readOnly}
             canUndo={editor.canUndo} canRedo={editor.canRedo}
             textareaRef={textareaRef} openSearchToken={findSignal}
@@ -946,8 +1089,8 @@ export function Workbench({
               setSelection(next);
             }}
             onCaretRequest={(position) => { pendingCaretRef.current = position; }}
-            onOpenBible={(view) => openBible(view)}
-            onOpenMemo={() => setMemoOpen(true)}
+            onOpenBible={(view) => enterPlanning("bible", view)}
+            onOpenMemo={() => enterPlanning("memo")}
             onOpenFormat={() => openCompliance("format")}
             onOpenCheck={() => openCompliance("check")}
             onOpenExport={() => setExportOpen(true)}
@@ -955,7 +1098,23 @@ export function Workbench({
           <div className="editor-heading"><p className="eyebrow">{selected.volume} · 第 {selected.order} 章</p>
             <h1>{selected.title}</h1><span className="title-rule" />
             <span className="title-wordcount"><strong>{editor.wordCount.toLocaleString("zh-CN")}</strong>字
-              {["pending", "dirty", "saving"].includes(editor.status) && <em>· 保存后更新</em>}</span></div>
+              {["pending", "dirty", "saving"].includes(editor.status) && <em>· 保存后更新</em>}</span>
+            <div className="editor-heading-meta">
+              <span className={`editor-status-chip ${editor.readOnly || navigationBusy ? "is-disabled" : ""}`}
+                title={CHAPTER_STATUS_HINTS[selected.status]}>
+                <span className="chapter-status-dot" data-status={selected.status} aria-hidden="true" />
+                <select className="editor-status-select" aria-label="章节状态" value={selected.status}
+                  disabled={editor.readOnly || navigationBusy}
+                  onChange={(event) => {
+                    const next = event.target.value as ChapterStatus;
+                    if (next !== selected.status) void toggleChapterStatus(selected.id, next);
+                  }}>
+                  {CHAPTER_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </span>
+              <span className="ai-scope-note" title={AI_SCOPE_NOTE}>{aiScopeLine()}</span>
+            </div>
+          </div>
           <EditorNotice status={editor.status} message={editor.message} title={editor.title}
             busy={navigationBusy}
             onRetry={editor.retry} onAdoptRecovery={() => void adoptRecovery()}
@@ -1057,13 +1216,12 @@ export function Workbench({
               )}
             </div>
           </div>
-          <footer id="editor-status-hint" className="editor-footer" aria-label="正文保存状态"><span aria-live="polite">{editorPersistenceLabel(editor.status)}</span>
-            <span>{formatSavedAt(editor.lastSavedAt)}{!rightOpen && " · 专注写作"}</span></footer>
           {enhance.wordHud && (
             <EditorWordHud api={api} projectId={project.projectId} body={editor.body}
               savedWordCount={editor.wordCount}
               savedToken={editor.lastSavedAt ? editor.lastSavedAt.getTime() : 0}
-              onOpenStats={() => setStatsOpen(true)} />
+              onOpenStats={() => setStatsOpen(true)}
+              onClose={() => updateEnhance({ wordHud: false })} />
           )}
           {termCard && (
             <aside className="editor-term-card" role="tooltip" aria-label="设定浮卡"
@@ -1095,7 +1253,7 @@ export function Workbench({
                   onClick={() => {
                     const kind = termCard.term.kind;
                     setTermCard(null);
-                    openBible(kind === "character" ? "characters" : "glossary");
+                    enterPlanning("bible", kind === "character" ? "characters" : "glossary");
                   }}>
                   打开{termCard.term.kind === "character" ? "角色库" : "词条库"}
                 </button>
@@ -1103,18 +1261,48 @@ export function Workbench({
             </aside>
           )}
         </> : <EmptyCatalog loading={catalogLoading} />}
+        {todayOpen && (
+          <TodayPanel project={project} api={api} chapters={chapters} selectedId={selectedId}
+            savedToken={editor.lastSavedAt ? editor.lastSavedAt.getTime() : 0}
+            pendingCandidates={candidates.filter((item) => item.candidate.status === "pending").length}
+            recoveryCount={editor.recoveryCount} recoveryChapters={recoveryChapterCount}
+            backupStatus={backupStatus} readOnly={readOnly}
+            justWrappedUp={todayJustWrappedUp}
+            onOpenChapter={(chapterId) => { setTodayOpen(false); setTodayJustWrappedUp(false); void selectChapter(chapterId); }}
+            onOpenPlanning={(tool) => enterPlanning(tool)}
+            onOpenStats={() => setStatsOpen(true)}
+            onOpenBackup={RELEASE_SCOPE.backups ? () => setBackupOpen(true) : undefined}
+            onStartWriting={() => { setTodayOpen(false); setTodayJustWrappedUp(false); }} />
+        )}
       </main>
-      <div id="chapter-status"><StatusSidebar status={editor.status}
-        message={editor.message}
-        readOnly={editor.readOnly} readOnlyReasons={readOnlyReasons}
+      <div id="chapter-status"><StatusSidebar
+        readOnly={editor.readOnly}
         project={project} api={api} chapter={selected ?? null}
         railTabs={rail.tabs} railTab={rail.active}
         railDragging={railDragging} onRailResizeStart={onRailResizeStart}
         volumes={volumes}
         onLocateSearch={handleLocateSearch}
-        onClose={closeStatusSidebar} onRetry={editor.retry}
-        onDisposeRecovery={editor.status === "recovery-invalid" ? handleDisposeRecovery : undefined} /></div>
+        pendingTasks={{
+          candidates: candidates.filter((item) => item.candidate.status === "pending").length,
+          recovery: editor.recoveryCount,
+          conflicts: editor.status === "conflict" ? 1 : 0,
+          memoryPending,
+          onOpenMemory: () => openToolsAt("memory"),
+        }}
+        onClose={closeStatusSidebar} /></div>
     </div>
+    <WorkbenchStatusBar api={api} project={project} chapter={selected ?? null}
+      liveWords={liveWords} savedWordCount={savedWordCount}
+      status={editor.status} message={editor.message} lastSavedAt={editor.lastSavedAt}
+      readOnly={editor.readOnly} readOnlyReasons={readOnlyReasons}
+      savedToken={editor.lastSavedAt ? editor.lastSavedAt.getTime() : 0}
+      backupStatus={backupStatus}
+      pendingCandidates={candidates.filter((item) => item.candidate.status === "pending").length}
+      recoveryCount={editor.recoveryCount} recoveryChapters={recoveryChapterCount}
+      onOpenStats={() => setStatsOpen(true)}
+      onOpenBackup={RELEASE_SCOPE.backups ? () => setBackupOpen(true) : undefined}
+      onRetry={editor.retry}
+      onDisposeRecovery={editor.status === "recovery-invalid" ? handleDisposeRecovery : undefined} />
     <ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} project={project} chapters={chapters}
       defaultChapterId={selectedId} api={api} selectDirectory={onSelectDirectory} />
     <WritingStatsDialog open={statsOpen} onClose={() => setStatsOpen(false)} project={project} api={api}
@@ -1129,22 +1317,17 @@ export function Workbench({
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
     <ArchivePanel open={archiveOpen} onClose={() => setArchiveOpen(false)} project={project} api={api}
       focusChapterId={selectedId} />
-    <BiblePanel open={bibleOpen} onClose={() => setBibleOpen(false)} project={project} api={api}
-      readOnly={readOnly} initialView={bibleView} />
-    <MemoPanel open={memoOpen} onClose={() => setMemoOpen(false)} project={project} api={api}
-      readOnly={readOnly} onSaved={(content) => setMemoPreview(content)} />
     <EmergencePanel open={emergenceOpen} onClose={() => setEmergenceOpen(false)}
       project={project} api={api} chapters={chapters} initialChapterId={selectedId}
       readOnly={readOnly}
       onCandidateCreated={(chapterId) => {
         if (chapterId === selectedId) void refreshCandidates(chapterId);
       }} />
-    <OutlinePanel open={outlineOpen} onClose={() => setOutlineOpen(false)} project={project} api={api}
-      chapters={chapters} readOnly={readOnly} />
     <S1ToolsPanel open={toolsOpen} onClose={closeTools} project={project} api={api}
       chapter={selected} snapshots={snapshots} readOnly={readOnly}
       initialTool={toolsInitialTool} initialLeftSnapshotId={toolsLeftSnapshot ?? undefined} />
     <WrapUpDialog open={wrapupOpen} onClose={() => setWrapupOpen(false)}
+      onDone={() => { setWrapupOpen(false); setTodayJustWrappedUp(true); setTodayOpen(true); }}
       chapterTitle={selected?.title ?? null} chapterWords={editor.wordCount}
       chapterStatus={selected?.status ?? null}
       lastSavedAt={editor.lastSavedAt}
@@ -1182,9 +1365,17 @@ function EmptyCatalog({ loading }: { loading: boolean }) {
     {!loading && <p>选择左侧「新建章节」，为这部作品落下第一笔。</p>}</div>;
 }
 
-function formatSavedAt(value: Date | null): string {
-  if (!value) return "尚未保存";
-  return `最后保存 ${new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(value)}`;
+/** 顶栏中段的轻量保存态：一个点 + 四个字以内，详细文案与动作在底部状态栏。 */
+function headerSaveLabel(status: SaveStatus, dirty: boolean): string {
+  if (status === "loading") return "读取正文…";
+  if (status === "saving") return "保存中…";
+  if (status === "offline") return "离线 · 未落盘";
+  if (status === "error") return "保存失败";
+  if (status === "conflict") return "版本冲突";
+  if (status === "recovery" || status === "recovery-invalid") return "待恢复 · 只读";
+  if (status === "readonly") return "只读保护";
+  if (dirty || !["clean", "saved"].includes(status)) return "有未保存改动";
+  return "已保存";
 }
 
 const TERM_KIND_LABELS: Record<SettingEntry["type"], string> = {

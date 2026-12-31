@@ -2,8 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { WorkbenchApi } from "../api/client";
 import type { ShellBridge } from "../shell";
 import type {
-  DocumentImportInput, Project, ProjectMetadataInput, ProjectSummary, TrashRestoreResult,
+  DocumentImportInput, Project, ProjectMetadataInput, ProjectOverview, ProjectSummary, TrashRestoreResult,
 } from "../types";
+import { readPreference, writePreference } from "../lib/preferences";
 import { BeginnerGuide } from "./BeginnerGuide";
 import { Icon } from "./Icon";
 import { SeriesDialog } from "./SeriesDialog";
@@ -76,6 +77,31 @@ export function WorksModule({
   const [view, setView] = useState<"active" | "archived">("active");
   const [dialog, setDialog] = useState<ShelfDialog | null>(null);
 
+  // P1-5 项目中心：搜索、排序与网格/列表视图，偏好本地记忆。
+  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"created" | "words" | "name">(
+    () => (readPreference("shimo.works.sort") as "created" | "words" | "name") || "created");
+  const [layout, setLayout] = useState<"grid" | "list">(
+    () => (readPreference("shimo.works.layout") as "grid" | "list") || "grid");
+  const [overviews, setOverviews] = useState<Record<string, ProjectOverview>>({});
+
+  useEffect(() => { writePreference("shimo.works.sort", sortBy); }, [sortBy]);
+  useEffect(() => { writePreference("shimo.works.layout", layout); }, [layout]);
+
+  // 每张卡片的字数/章节数/目标进度来自作品概览，异步懒加载，失败只影响卡片细节。
+  useEffect(() => {
+    let alive = true;
+    for (const item of projects) {
+      if (overviews[item.projectId]) continue;
+      onFetchOverview(item).then((result) => {
+        if (!alive || !result.ok || !result.overview) return;
+        setOverviews((prev) => ({ ...prev, [item.projectId]: result.overview! }));
+      }).catch(() => { /* 卡片显示占位 */ });
+    }
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects]);
+
   // 菜单打开时：点击菜单外部或按 Esc 收起。
   useEffect(() => {
     if (!menuId) return;
@@ -98,7 +124,24 @@ export function WorksModule({
   const archivedProjects = projects.filter((item) => item.archived);
   const activeProjects = projects.filter((item) => !item.archived);
   const effectiveView = view === "archived" && archivedProjects.length === 0 ? "active" : view;
-  const visibleProjects = effectiveView === "archived" ? archivedProjects : activeProjects;
+  const keyword = query.trim().toLowerCase();
+  const filteredProjects = (effectiveView === "archived" ? archivedProjects : activeProjects)
+    .filter((item) => {
+      if (!keyword) return true;
+      const overview = overviews[item.projectId];
+      return item.name.toLowerCase().includes(keyword)
+        || item.root.toLowerCase().includes(keyword)
+        || (overview?.description ?? "").toLowerCase().includes(keyword)
+        || (overview?.tags ?? []).some((tag) => tag.toLowerCase().includes(keyword));
+    });
+  const visibleProjects = [...filteredProjects].sort((a, b) => {
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+    if (sortBy === "name") return a.name.localeCompare(b.name, "zh-CN");
+    if (sortBy === "words") {
+      return (overviews[b.projectId]?.totalWords ?? -1) - (overviews[a.projectId]?.totalWords ?? -1);
+    }
+    return (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+  });
 
   const resetMessages = () => {
     setNotice("");
@@ -178,23 +221,50 @@ export function WorksModule({
   const renderCard = (item: ProjectSummary) => {
     const current = project?.projectId === item.projectId;
     const menuOpen = menuId === item.projectId;
+    const overview = overviews[item.projectId];
+    const progress = overview?.targetWords && overview.targetWords > 0
+      ? Math.min(100, Math.round((overview.totalWords / overview.targetWords) * 100))
+      : null;
     return (
-      <article key={item.projectId} className={`work-card ${current ? "is-current" : ""}`}>
-        <div className="work-card-head">
-          <h3 title={item.name}>{item.name}</h3>
-          <div className="work-card-badges">
-            {item.pinned && <span className="work-card-badge is-pin">置顶</span>}
-            {item.seriesId && <span className="work-card-badge">系列作品</span>}
-            {item.archived && <span className="work-card-badge is-muted">已归档</span>}
-            <span className="work-card-badge">{current ? "当前作品" : "作品"}</span>
+      <article key={item.projectId}
+        className={`work-card ${layout === "list" ? "work-card-row" : ""} ${current ? "is-current" : ""}`}>
+        <span className="work-card-cover" aria-hidden="true"
+          style={{ "--cover-hue": [...item.name].reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 360, 7) } as React.CSSProperties}>
+          {item.name.slice(0, 1)}
+        </span>
+        <div className="work-card-main">
+          <div className="work-card-head">
+            <h3 title={`${item.name}（${item.root}）`}>{item.name}</h3>
+            <div className="work-card-badges">
+              {item.pinned && <span className="work-card-badge is-pin">置顶</span>}
+              {item.seriesId && <span className="work-card-badge">系列作品</span>}
+              {item.archived && <span className="work-card-badge is-muted">已归档</span>}
+              <span className="work-card-badge">{current ? "当前作品" : "作品"}</span>
+            </div>
           </div>
+          <div className="work-card-meta">
+            <span>{item.platform === "无" ? "本地书库" : `${item.platform}书库`}</span>
+            <span aria-hidden="true">·</span>
+            <span>{overview ? `${overview.chapterCount} 章` : "草稿与正文"}</span>
+            {overview && <>
+              <span aria-hidden="true">·</span>
+              <span className="work-card-words"><strong>{overview.totalWords.toLocaleString("zh-CN")}</strong> 字</span>
+              {overview.targetWords ? <>
+                <span aria-hidden="true">·</span>
+                <span>进度 {progress}%</span>
+              </> : null}
+            </>}
+            {overview?.createdAt && <>
+              <span aria-hidden="true">·</span>
+              <span className="work-card-created">创建于 {overview.createdAt.slice(0, 10)}</span>
+            </>}
+          </div>
+          {progress !== null && (
+            <div className="work-card-progress" aria-hidden="true">
+              <span style={{ width: `${progress}%` }} />
+            </div>
+          )}
         </div>
-        <div className="work-card-meta">
-          <span>{item.platform === "无" ? "本地书库" : `${item.platform}书库`}</span>
-          <span aria-hidden="true">·</span>
-          <span>草稿与正文</span>
-        </div>
-        <p className="work-card-path" title={item.root}>{item.root}</p>
         <div className="work-card-actions">
           <span>{current ? "已打开，可继续写作" : "打开后进入写作台"}</span>
           <div className="work-card-buttons">
@@ -283,6 +353,28 @@ export function WorksModule({
             </div>
           )}
 
+          {projects.length > 0 && (
+            <div className="works-toolbar" role="group" aria-label="书架工具">
+              <input type="search" className="works-search" aria-label="搜索作品"
+                placeholder="搜索书名、标签或简介…" value={query}
+                onChange={(event) => setQuery(event.target.value)} />
+              <label className="works-sort">排序
+                <select aria-label="作品排序" value={sortBy}
+                  onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
+                  <option value="created">最近创建</option>
+                  <option value="words">字数最多</option>
+                  <option value="name">名称</option>
+                </select>
+              </label>
+              <div className="works-layout" role="group" aria-label="视图切换">
+                <button type="button" aria-pressed={layout === "grid"} title="网格视图"
+                  aria-label="网格视图" onClick={() => setLayout("grid")}><Icon name="cards" /></button>
+                <button type="button" aria-pressed={layout === "list"} title="列表视图"
+                  aria-label="列表视图" onClick={() => setLayout("list")}><Icon name="panel" /></button>
+              </div>
+            </div>
+          )}
+
           {notice && <p role="alert" className="form-error mt-4">{notice}</p>}
           {!notice && error && <p role="alert" className="form-error mt-4">{error}</p>}
           {status && <p role="status" className="library-status mt-4">{status}</p>}
@@ -302,7 +394,7 @@ export function WorksModule({
               </div>
             </div>
           ) : (
-            <div className="works-grid">
+            <div className={`works-grid ${layout === "list" ? "is-list" : ""}`}>
               {effectiveView === "active" && (
                 <button type="button" className="work-card work-card-new" onClick={() => setCreateOpen(true)}>
                   <span className="work-card-new-icon"><Icon name="plus" /></span>
@@ -323,6 +415,7 @@ export function WorksModule({
         </div>
       </div>
       <NewWorkDialog open={createOpen} shell={shell} busy={busy} onClose={() => setCreateOpen(false)}
+        onImportInstead={() => { setCreateOpen(false); setImportOpen(true); }}
         onCreate={async (root, name) => {
           const result = await onCreateWork(root, name);
           if (result.ok) setCreateOpen(false);

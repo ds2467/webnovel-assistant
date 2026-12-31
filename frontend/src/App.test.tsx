@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { autoLoginAccount, getAuthStatus, loginAccount, logoutAccount } from "./api/auth";
@@ -12,6 +12,12 @@ const harness = vi.hoisted(() => ({
   deleteResult: { current: null as null | { ok: boolean; message?: string } },
   importResult: { current: null as null | { ok: boolean; message?: string } },
   api: { current: null as null | { session: SessionInfo | null } },
+  workbench: {
+    current: null as null | {
+      project: { projectId: string; name: string };
+      projects?: { projectId: string; name: string }[];
+    },
+  },
 }));
 
 vi.mock("./api/auth", () => ({
@@ -44,10 +50,28 @@ vi.mock("./components/Workbench", () => ({
   Workbench: (props: {
     beforeLeaveRef: { current: (() => Promise<boolean>) | null };
     onExitLibrary: () => void;
+    project: { projectId: string; name: string };
+    projects?: { projectId: string; name: string }[];
+    onSwitchProject?: (projectId: string) => Promise<{ ok: boolean; message?: string }>;
   }) => {
     props.beforeLeaveRef.current = harness.leaveGuard;
-    return <button onClick={props.onExitLibrary}>exit-library</button>;
+    harness.workbench.current = { project: props.project, projects: props.projects };
+    return <>
+      <button onClick={props.onExitLibrary}>exit-library</button>
+      <button onClick={() => void props.onSwitchProject?.("p-2")}>switch-work</button>
+      <span data-testid="workbench-project">{props.project.name}</span>
+    </>;
   },
+}));
+
+vi.mock("./components/CreativeModule", () => ({
+  CreativeModule: (props: {
+    project: { projectId: string; name: string } | null;
+    onContinue?: () => void;
+  }) => <div>
+    <span data-testid="creative-project">{props.project ? props.project.name : "无作品"}</span>
+    {props.onContinue && <button onClick={props.onContinue}>continue-creative</button>}
+  </div>,
 }));
 
 vi.mock("./components/WorksModule", () => ({
@@ -132,6 +156,7 @@ describe("App", () => {
     harness.deleteResult.current = null;
     harness.importResult.current = null;
     harness.api.current = null;
+    harness.workbench.current = null;
   });
 
   afterEach(() => {
@@ -353,5 +378,61 @@ describe("App", () => {
     } finally {
       now.mockRestore();
     }
+  });
+  it("test_工作台内常驻紧凑导航_进入模块保留作品上下文并可返回写作台", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "open-work" }));
+
+    // P0-1：工作台内常驻全局导航，强制 56px 收起态且不显示展开开关，「作品」高亮。
+    let nav = await screen.findByRole("navigation", { name: "功能模块" });
+    expect(nav).toHaveClass("is-compact");
+    expect(nav).toHaveAttribute("data-compact", "true");
+    expect(within(nav).queryByRole("button", { name: /收起侧边栏|展开侧边栏/ })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "作品" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("button", { name: "作品" })).toHaveAttribute("title", "作品 · 写作台");
+
+    // 点击「创意」进入模块页：作品上下文保留，模块页可一键返回写作台。
+    await user.click(within(nav).getByRole("button", { name: "创意" }));
+    expect(await screen.findByTestId("creative-project")).toHaveTextContent("旧梦");
+    nav = screen.getByRole("navigation", { name: "功能模块" });
+    expect(nav).not.toHaveClass("is-compact");
+    expect(within(nav).getByRole("button", { name: "创意" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("button", { name: "作品" })).not.toHaveAttribute("aria-current");
+
+    await user.click(screen.getByRole("button", { name: "continue-creative" }));
+    expect(await screen.findByRole("button", { name: "exit-library" })).toBeInTheDocument();
+    nav = screen.getByRole("navigation", { name: "功能模块" });
+    expect(nav).toHaveClass("is-compact");
+    expect(within(nav).getByRole("button", { name: "作品" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("test_工作台内点作品导航不离开当前章节_再点仍停在写作台", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "open-work" }));
+    const nav = await screen.findByRole("navigation", { name: "功能模块" });
+    await user.click(within(nav).getByRole("button", { name: "作品" }));
+    // 不出现作品库的 open-work 按钮，仍停在当前写作台。
+    expect(screen.queryByRole("button", { name: "open-work" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "exit-library" })).toBeInTheDocument();
+  });
+
+  it("test_项目切换器拿到书架列表_切换作品经离开守卫并打开新作品", async () => {
+    const second: ProjectSummary = {
+      projectId: "p-2", name: "新书", root: "E:/library/新书", platform: "无", schemaVersion: 1,
+    };
+    vi.spyOn(WorkbenchApi.prototype, "listProjects").mockResolvedValue([summary, second]);
+    harness.leaveGuard.mockResolvedValue(true);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "open-work" }));
+    await waitFor(() => expect(harness.workbench.current?.project.projectId).toBe("p-1"));
+    expect(harness.workbench.current?.projects?.map((item) => item.projectId)).toEqual(["p-1", "p-2"]);
+
+    await user.click(screen.getByRole("button", { name: "switch-work" }));
+    await waitFor(() => expect(harness.workbench.current?.project.projectId).toBe("p-2"));
+    expect(harness.leaveGuard).toHaveBeenCalled();
+    expect(screen.getByTestId("workbench-project")).toHaveTextContent("新书");
   });
 });

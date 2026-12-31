@@ -423,14 +423,39 @@ export default function App() {
     setEditing(true);
   };
 
+  /**
+   * 切换作品：和作品库「打开」走同一条保存-轮换会话链路。
+   * 当前作品直接返回成功；找不到（列表已变化）时给出可读提示。
+   */
+  const switchWork = async (projectId: string): Promise<OpenWorkResult> => {
+    if (project && project.projectId === projectId) return { ok: true };
+    const summary = projects.find((item) => item.projectId === projectId);
+    if (!summary) return { ok: false, message: "作品列表已变化，请返回作品库重新选择。" };
+    return openWork(summary);
+  };
+
+  /** 只改当前作品的显示名（目录不动），同步书架与顶栏。 */
+  const renameCurrentProject = async (name: string): Promise<OpenWorkResult> => {
+    if (!project) return { ok: false, message: "当前没有打开的作品。" };
+    const summary = projects.find((item) => item.projectId === project.projectId);
+    if (!summary) return { ok: false, message: "作品列表尚未就绪，请稍后重试。" };
+    return renameWork(summary, name);
+  };
+
   const selectModule = (next: StudioModule) => {
-    // 已在作品模块的写作台里再点「作品」：回到作品库；其余切换一律离开写作台。
-    if (next === "works" && module === "works" && editing) {
-      setEditing(false);
+    // 已在写作台再点「作品」：停在当前章节，不做任何跳转。
+    if (next === "works" && module === "works" && editing) return;
+    if (next === module) return;
+    // 写作台里点「作品」或不带编辑态时，进入作品库。
+    if (next === "works") {
+      setModule("works");
+      if (!(editing && project)) setEditing(false);
       return;
     }
+    // 离开写作台去其他模块时保留 editing：当前作品上下文不丢，
+    // 模块页顶栏的「返回写作台」或导航里的「作品」都能回到同一章节。
     setModule(next);
-    setEditing(false);
+    if (!(module === "works" && editing && project)) setEditing(false);
   };
 
   if (error && !shell) {
@@ -502,7 +527,8 @@ export default function App() {
   const inWorkbench = module === "works" && editing && !!project;
   return (
     <div className={`studio-layout ${inWorkbench ? "is-workbench" : ""}`}>
-      {!inWorkbench && <ModuleNav active={module} onChange={selectModule} />}
+      {/* 全局导航常驻：工作台内为 56px 收起态，其余页面沿用可折叠导航。 */}
+      <ModuleNav active={module} onChange={selectModule} compact={inWorkbench} />
       <div className="studio-stage">
         {project && (
           <div className="studio-view" hidden={!(module === "works" && editing)}>
@@ -510,6 +536,7 @@ export default function App() {
               readOnly={session?.readOnly ?? false} readOnlyReasons={session?.readOnlyReasons ?? []}
               onRefreshSession={refreshSession} onSelectDirectory={() => shell.selectDirectory()}
               beforeLeaveRef={leaveGuardRef} accountMenu={accountMenu}
+              projects={projects} onSwitchProject={switchWork} onRenameProject={renameCurrentProject}
               onOpenProject={async (root, name) => (await openProject(root, name)).ok}
               onExitLibrary={() => setEditing(false)} />
           </div>

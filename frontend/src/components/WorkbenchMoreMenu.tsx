@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SaveStatus } from "../editor/useChapterEditor";
-import { DIALOG_TOOLS, DIALOG_VISIBLE, RELEASE_SCOPE, toolLabel } from "../scope";
+import { RELEASE_SCOPE } from "../scope";
 import type { BackupStatus, CandidateMode, CandidateView, Snapshot } from "../types";
 import { CandidatePanel } from "./CandidatePanel";
 import { Icon } from "./Icon";
@@ -34,38 +34,34 @@ interface WorkbenchMoreMenuProps {
   onDismissCandidate: (candidateId: string) => void;
   onRollbackCandidate: (candidateId: string) => void;
   backupStatus?: BackupStatus | null;
-  onOpenTools: () => void;
   onOpenArchive: () => void;
   onOpenExport: () => void;
   onOpenBackup?: () => void;
   onOpenCloudSync?: () => void;
 }
 
-type MenuView = "menu" | "candidates" | "snapshots";
+type MenuView = "menu" | "versions";
+type VersionTab = "candidates" | "snapshots";
 
 /**
- * 编辑区顶部 AI 动作条旁的「更多功能」下拉框：收纳低频的作品工具
- * （数据与回看、候选、版本快照、恢复接管、冲突与留档、导出作品、备份与恢复）。
- * 不用时收起只占一个按钮，展开即用，避免挤占左侧章节与核心策划入口。
+ * P0-3 C 组「项目与文件」菜单：贴在 AI 动作条旁，只收作品级的低频操作——
+ * 候选与快照、恢复接管、冲突与留档、导出作品、备份与恢复、云端同步。
+ * 复盘与质检、写作统计、外观等「看」的入口在顶栏「⋯」视图与工具菜单里。
  */
 export function WorkbenchMoreMenu(props: WorkbenchMoreMenuProps) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<MenuView>("menu");
+  const [versionTab, setVersionTab] = useState<VersionTab>("candidates");
   const rootRef = useRef<HTMLDivElement>(null);
+  const close = () => { setOpen(false); setView("menu"); };
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-        setView("menu");
-      }
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        setView("menu");
-      }
+      if (event.key === "Escape") close();
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -80,40 +76,34 @@ export function WorkbenchMoreMenu(props: WorkbenchMoreMenuProps) {
     setView("menu");
   }, [props.chapterId]);
 
-  const close = () => { setOpen(false); setView("menu"); };
   const runDialog = (action: () => void) => { close(); action(); };
   const pendingCount = props.candidates.filter((item) => item.candidate.status === "pending").length;
   const recoveryEnabled = props.status === "recovery";
   const elsewhere = Math.max(0, props.recoveryChapters - (recoveryEnabled ? 1 : 0));
+  const snapshotCount = RELEASE_SCOPE.snapshots ? props.snapshots.length : 0;
+  const versionDetail = pendingCount > 0
+    ? `${pendingCount} 个待定 · ${snapshotCount} 个快照`
+    : `${props.candidates.length} 个候选 · ${snapshotCount} 个快照`;
 
   return (
     <div className="more-menu" ref={rootRef}>
-      <button type="button" className="editor-action more-menu-trigger" aria-label="更多功能"
-        aria-haspopup="true" aria-expanded={open} onClick={() => {
+      <button type="button" className="editor-action more-menu-trigger" aria-label="项目"
+        aria-haspopup="true" aria-expanded={open} title="项目与文件：候选与快照、恢复接管、留档、导出、备份、同步"
+        onClick={() => {
           setView("menu");
+          setVersionTab("candidates");
           setOpen((value) => !value);
         }}>
-        <Icon name="more" /><span>更多功能</span>
+        <Icon name="more" /><span>项目</span>
         <Icon name="chevron" className={`more-menu-chevron ${open ? "is-open" : ""}`} />
       </button>
       {open && (
-        <div className="more-menu-popover" role="region" aria-label="更多功能面板">
+        <div className="more-menu-popover" role="region" aria-label="项目菜单">
           {view === "menu" && (
             <div className="more-menu-list">
-              {DIALOG_VISIBLE && (
-                <MenuAction icon="backup" label="数据与回看"
-                  detail={DIALOG_TOOLS.map(toolLabel).join(" · ")}
-                  onClick={() => runDialog(props.onOpenTools)} />
-              )}
               {(RELEASE_SCOPE.snapshots || props.chapterId) && (
-                <MenuAction icon="edit" label="候选"
-                  detail={pendingCount > 0 ? `${pendingCount} 个待定` : `${props.candidates.length} 个`}
-                  actionText="点击管理" onClick={() => setView("candidates")} />
-              )}
-              {RELEASE_SCOPE.snapshots && (
-                <MenuAction icon="snapshot" label="版本快照"
-                  detail={`${props.snapshots.length} 个`} actionText="点击管理"
-                  onClick={() => setView("snapshots")} />
+                <MenuAction icon="snapshot" label="候选与快照" detail={versionDetail}
+                  actionText="管理" onClick={() => { setVersionTab("candidates"); setView("versions"); }} />
               )}
               <RecoveryAction enabled={recoveryEnabled}
                 detail={props.recoveryCount ? `${props.recoveryCount} 个候选` : undefined}
@@ -136,26 +126,40 @@ export function WorkbenchMoreMenu(props: WorkbenchMoreMenuProps) {
               )}
             </div>
           )}
-          {view === "candidates" && props.chapterId && (
-            <CandidatePanel key={props.chapterId} candidates={props.candidates}
-              loading={props.candidateLoading} error={props.candidateError} busy={props.candidateBusy}
-              readOnly={!!props.readOnly} adoptDisabled={props.candidateAdoptDisabled}
-              rollbackDisabled={props.rollbackDisabled} chapterBody={props.chapterBody}
-              baselineFor={props.candidateBaselineFor} onCreate={props.onCreateCandidate}
-              onAdopt={props.onAdoptCandidate} onDismiss={props.onDismissCandidate}
-              onRollback={props.onRollbackCandidate}
-              open onOpenChange={(next) => { if (!next) setView("menu"); }} />
-          )}
-          {view === "snapshots" && (
-            <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
-              error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
-              readOnly={props.readOnly} onCreate={props.onCreateSnapshot}
-              onRollback={props.onRollbackSnapshot}
-              onRename={props.onRenameSnapshot}
-              onCompare={props.onCompareSnapshot
-                ? (snapshotId) => { props.onCompareSnapshot?.(snapshotId); close(); }
-                : undefined}
-              open onOpenChange={(next) => { if (!next) setView("menu"); }} />
+          {view === "versions" && (
+            <div className="more-menu-versions">
+              <div className="more-menu-subtabs" role="tablist" aria-label="候选与快照">
+                <button type="button" role="tab" aria-selected={versionTab === "candidates"}
+                  className={versionTab === "candidates" ? "is-active" : ""}
+                  onClick={() => setVersionTab("candidates")}>候选</button>
+                {RELEASE_SCOPE.snapshots && (
+                  <button type="button" role="tab" aria-selected={versionTab === "snapshots"}
+                    className={versionTab === "snapshots" ? "is-active" : ""}
+                    onClick={() => setVersionTab("snapshots")}>版本快照</button>
+                )}
+              </div>
+              {versionTab === "candidates" && props.chapterId && (
+                <CandidatePanel key={props.chapterId} candidates={props.candidates}
+                  loading={props.candidateLoading} error={props.candidateError} busy={props.candidateBusy}
+                  readOnly={!!props.readOnly} adoptDisabled={props.candidateAdoptDisabled}
+                  rollbackDisabled={props.rollbackDisabled} chapterBody={props.chapterBody}
+                  baselineFor={props.candidateBaselineFor} onCreate={props.onCreateCandidate}
+                  onAdopt={props.onAdoptCandidate} onDismiss={props.onDismissCandidate}
+                  onRollback={props.onRollbackCandidate}
+                  open onOpenChange={(next) => { if (!next) setView("menu"); }} />
+              )}
+              {versionTab === "snapshots" && (
+                <SnapshotPanel snapshots={props.snapshots} loading={props.snapshotLoading}
+                  error={props.snapshotError} rollbackDisabled={props.rollbackDisabled}
+                  readOnly={props.readOnly} onCreate={props.onCreateSnapshot}
+                  onRollback={props.onRollbackSnapshot}
+                  onRename={props.onRenameSnapshot}
+                  onCompare={props.onCompareSnapshot
+                    ? (snapshotId) => { props.onCompareSnapshot?.(snapshotId); close(); }
+                    : undefined}
+                  open onOpenChange={(next) => { if (!next) setView("menu"); }} />
+              )}
+            </div>
           )}
         </div>
       )}

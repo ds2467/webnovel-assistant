@@ -10,10 +10,10 @@ it("test_顶部动作条_五枚药丸按固定顺序渲染且只有当前工作�
   render(<AssistantActionBar tabs={tabs} active="review" open onSelect={() => {}} />);
   const bar = screen.getByRole("tablist", { name: "AI 动作" });
   expect(within(bar).getAllByRole("tab").map((el) => el.textContent))
-    .toEqual(["查", "续写", "审查", "去味", "AI 助手"]);
+    .toEqual(["检索", "续写", "审查", "去味", "AI 草稿"]);
   expect(within(bar).getByRole("tab", { name: "审查" })).toHaveAttribute("aria-selected", "true");
   expect(within(bar).getByRole("tab", { name: "审查" })).toHaveAttribute("aria-controls", "assistant-rail-panel");
-  for (const label of ["查", "续写", "去味", "AI 助手"]) {
+  for (const label of ["检索", "续写", "去味", "AI 草稿"]) {
     expect(within(bar).getByRole("tab", { name: label })).toHaveAttribute("aria-selected", "false");
   }
   expect(within(bar).queryByRole("tab", { name: "细纲" })).not.toBeInTheDocument();
@@ -23,7 +23,7 @@ it("test_顶部动作条_点击药丸请求切换对应工作面", async () => {
   const onSelect = vi.fn();
   render(<AssistantActionBar tabs={tabs} active="materials" open onSelect={onSelect} />);
   for (const [label, tab] of [["续写", "continue"], ["审查", "review"],
-    ["去味", "deflavor"], ["AI 助手", "draft"], ["查", "materials"]] as const) {
+    ["去味", "deflavor"], ["AI 草稿", "draft"], ["检索", "materials"]] as const) {
     await userEvent.click(screen.getByRole("tab", { name: label }));
     expect(onSelect).toHaveBeenLastCalledWith(tab);
   }
@@ -47,14 +47,14 @@ it("test_方向键_在当前工作面左右切换并移动焦点", () => {
   const onSelect = vi.fn();
   render(<AssistantActionBar tabs={tabs} active="materials" open onSelect={onSelect} />);
   const bar = screen.getByRole("tablist", { name: "AI 动作" });
-  const first = screen.getByRole("tab", { name: "查" });
+  const first = screen.getByRole("tab", { name: "检索" });
   first.focus();
   fireEvent.keyDown(bar, { key: "ArrowRight" });
   expect(onSelect).toHaveBeenLastCalledWith("continue");
   expect(screen.getByRole("tab", { name: "续写" })).toHaveFocus();
   fireEvent.keyDown(bar, { key: "ArrowLeft" });
   expect(onSelect).toHaveBeenLastCalledWith("draft");
-  expect(screen.getByRole("tab", { name: "AI 助手" })).toHaveFocus();
+  expect(screen.getByRole("tab", { name: "AI 草稿" })).toHaveFocus();
 });
 
 it("test_无可用动作_不渲染顶栏", () => {

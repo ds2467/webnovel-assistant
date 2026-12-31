@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { RELEASE_SCOPE } from "../scope";
 import type { BibleView } from "./BiblePanel";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
 
-const BIBLE_MENU: { view: BibleView; label: string; detail: string; icon: IconName }[] = [
-  { view: "all", label: "作品设定总览", detail: "圣经单源", icon: "book" },
-  { view: "characters", label: "角色库", detail: "人物档案", icon: "book" },
-  { view: "glossary", label: "词条库", detail: "世界观与专有名词", icon: "panel" },
+const BIBLE_MENU: { view: BibleView; label: string; detail: string }[] = [
+  { view: "all", label: "作品设定总览", detail: "圣经单源" },
+  { view: "characters", label: "角色库", detail: "人物档案" },
+  { view: "glossary", label: "词条库", detail: "世界观与专有名词" },
 ];
 
 const SETTING_MENU: { view: BibleView; label: string }[] = [
@@ -24,14 +24,20 @@ interface WorkbenchToolsPanelProps {
   onOpenOutline: () => void;
   onOpenEmergence: () => void;
   memoPreview?: string;
+  /** P1-4：当前停靠在资料槽的策划对象（null 表示章节模式）。 */
+  activeTool?: "memo" | "bible" | "outline" | "emergence" | null;
 }
 
+const MEMO_PREVIEW_LIMIT = 14;
+
 /**
- * 作品页左侧栏顶部的核心策划入口：备忘录、作品设定（下拉收纳角色库/词条库/世界设定）
- * 与大纲与章卡，章节列表紧跟在它们下方；其余低频工具收进编辑区顶部的「更多功能」下拉框。
+ * P0-4 D 组「策划」入口：左栏顶部 2×2 紧凑图标条（总高约 80–96px）。
+ * 只显示图标 + 名称，说明与「角色库 / 词条库 / 世界设定」收进悬停提示与下拉；
+ * 备忘录保留一行预览（最多 14 字）。章节列表紧跟其下，首屏能多看几章。
  */
 export function WorkbenchToolsPanel({
   onOpenMemo, onOpenBible, onOpenOutline, onOpenEmergence, memoPreview = "",
+  activeTool = null,
 }: WorkbenchToolsPanelProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -56,23 +62,27 @@ export function WorkbenchToolsPanel({
     setMenuOpen(false);
     onOpenBible(view);
   };
+  const preview = memoPreview.length > MEMO_PREVIEW_LIMIT
+    ? `${memoPreview.slice(0, MEMO_PREVIEW_LIMIT)}…`
+    : memoPreview;
 
   return (
     <section className="workbench-tools" aria-label="作品功能模块">
-      <button type="button" className="future-action is-active workbench-tool-button memo-tool"
-        onClick={onOpenMemo}>
-        <Icon name="edit" />
-        <span>备忘录<small>{memoPreview ? memoPreview.slice(0, 18) : "写作提醒与伏笔"}</small></span>
-        <em>点击查看</em>
+      <button type="button" className="workbench-tool-tile memo-tool" onClick={onOpenMemo}
+        aria-pressed={activeTool === "memo"}
+        title={memoPreview ? `备忘录 · ${memoPreview}` : "备忘录 · 写作提醒与伏笔"}>
+        <span className="workbench-tool-line"><Icon name="edit" /><span className="workbench-tool-name">备忘录</span></span>
+        {preview && <small className="workbench-tool-preview">{preview}</small>}
       </button>
       {RELEASE_SCOPE.bible && (
         <div className="tool-dropdown" ref={rootRef}>
-          <button type="button" className="future-action is-active workbench-tool-button"
-            aria-haspopup="menu" aria-expanded={menuOpen}
+          <button type="button" className="workbench-tool-tile"
+            aria-haspopup="menu" aria-expanded={menuOpen} aria-pressed={activeTool === "bible"}
+            title="作品设定 · 角色库 / 词条库 / 世界设定"
             onClick={() => setMenuOpen((value) => !value)}>
-            <Icon name="book" />
-            <span>作品设定<small>角色库 · 词条库 · 世界设定</small></span>
-            <em>{menuOpen ? "收起 ▴" : "展开 ▾"}</em>
+            <span className="workbench-tool-line">
+              <Icon name="book" /><span className="workbench-tool-name">作品设定</span>
+            </span>
           </button>
           {menuOpen && (
             <div className="tool-dropdown-popover" role="menu" aria-label="作品设定下拉菜单">
@@ -97,10 +107,17 @@ export function WorkbenchToolsPanel({
         </div>
       )}
       {RELEASE_SCOPE.outline && (
-        <ActiveAction icon="panel" label="大纲与章卡" detail="结构规划" onClick={onOpenOutline} />
+        <button type="button" className="workbench-tool-tile" onClick={onOpenOutline}
+          aria-pressed={activeTool === "outline"}
+          title="大纲与章卡 · 分卷、章节与细纲">
+          <span className="workbench-tool-line"><Icon name="panel" /><span className="workbench-tool-name">大纲与章卡</span></span>
+        </button>
       )}
-      <ActiveAction icon="spark" label="世界涌现" detail="角色出手 · 碰撞 · 账本"
-        onClick={onOpenEmergence} />
+      <button type="button" className="workbench-tool-tile" onClick={onOpenEmergence}
+        aria-pressed={activeTool === "emergence"}
+        title="世界涌现 · 角色出手 · 碰撞 · 账本">
+        <span className="workbench-tool-line"><Icon name="spark" /><span className="workbench-tool-name">世界涌现</span></span>
+      </button>
     </section>
   );
 }
@@ -115,8 +132,8 @@ interface WorkbenchLeftRailProps {
 }
 
 /**
- * 作品页左侧栏收起态：与一级导航同宽的图标窄条，保留章节列表与核心入口。
- * 低频工具在编辑区顶部的「更多功能」下拉框中，不占用左侧栏。
+ * 作品页左侧栏收起态：与一级导航同宽的图标窄条，保留章节列表与策划入口。
+ * 低频工具在编辑区顶部「项目」与顶栏「⋯」菜单里，不占用左侧栏。
  */
 export function WorkbenchLeftRail(props: WorkbenchLeftRailProps) {
   return (
@@ -152,12 +169,4 @@ export function WorkbenchLeftRail(props: WorkbenchLeftRailProps) {
       </button>
     </nav>
   );
-}
-
-/** An enabled future-style action that opens a workflow dialog. */
-function ActiveAction({ icon, label, detail, onClick }: {
-  icon: IconName; label: string; detail?: string; onClick: () => void;
-}) {
-  return <button type="button" className="future-action is-active" onClick={onClick}>
-    <Icon name={icon} /><span>{label}{detail && <small>{detail}</small>}</span><em>点击操作</em></button>;
 }

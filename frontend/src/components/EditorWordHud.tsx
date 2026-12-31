@@ -12,15 +12,18 @@ interface EditorWordHudProps {
   /** Changes whenever a save/load lands so daily totals refresh. */
   savedToken: number;
   onOpenStats?: () => void;
+  /** 关闭浮层（收回到状态栏）；传入时右上角显示关闭按钮。 */
+  onClose?: () => void;
 }
 
 /**
  * Floating word-target HUD: live chapter count, today's words against the daily
  * goal, and whole-book progress when a target exists. Stats are optional: older
  * API fakes without getWritingStats still show the live chapter count.
+ * P0-2 起默认关闭：同样的信息已并入底部状态栏，此浮层是可关闭的可选增强。
  */
 export function EditorWordHud({
-  api, projectId, body, savedWordCount, savedToken, onOpenStats,
+  api, projectId, body, savedWordCount, savedToken, onOpenStats, onClose,
 }: EditorWordHudProps) {
   const [stats, setStats] = useState<WritingStats | null>(null);
   const [statsError, setStatsError] = useState(false);
@@ -56,6 +59,11 @@ export function EditorWordHud({
 
   return (
     <aside className="editor-word-hud" aria-label="字数目标 HUD">
+      {onClose && (
+        <button type="button" className="word-hud-close" aria-label="关闭字数 HUD" title="关闭浮层，字数与进度仍在底部状态栏" onClick={onClose}>
+          ×
+        </button>
+      )}
       <div className="word-hud-row word-hud-chapter">
         <span className="word-hud-label">本章</span>
         <strong>{liveWords.toLocaleString("zh-CN")}</strong>

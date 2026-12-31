@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
 import type { Project } from "../types";
@@ -51,6 +52,16 @@ interface Harness {
   onRailResizeStart?: (event: React.PointerEvent<HTMLDivElement>) => void;
   railDragging?: boolean;
   withDraft?: boolean;
+  status?: "clean" | "offline" | "readonly";
+  readOnly?: boolean;
+  readOnlyReasons?: string[];
+  pendingTasks?: {
+    candidates: number;
+    recovery: number;
+    conflicts: number;
+    memoryPending: number;
+    onOpenMemory?: () => void;
+  };
 }
 
 function renderRail(h: Harness = {}) {
@@ -59,13 +70,15 @@ function renderRail(h: Harness = {}) {
     : ["materials", "continue", "review", "deflavor", "draft"];
   const railTab = h.railTab ?? "materials";
   return render(<StatusSidebar
-    status="clean" message=""
+    status={h.status ?? "clean"} message={h.status === "offline" ? "本地连接中断" : ""}
+    readOnly={h.readOnly} readOnlyReasons={h.readOnlyReasons}
     project={project} api={fakeApi()} chapter={{
       id: "c-1", title: "雨夜", volume: "卷一", order: 1, wordCount: 2,
       status: "草稿", lastAppliedSeq: 0, updatedAt: "2026-01-01T00:00:00Z",
     }}
     railTabs={tabs} railTab={railTab}
     railDragging={h.railDragging} onRailResizeStart={h.onRailResizeStart}
+    pendingTasks={h.pendingTasks}
     onClose={noop} onRetry={noop} />);
 }
 
@@ -80,12 +93,12 @@ it("test_右栏不再渲染页签条_入口在编辑区顶部动作条且标题�
 it("test_单页签_标题仍标出当前工作面且不出现页签条", () => {
   renderRail({ withDraft: false });
   expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-  expect(screen.getByText("助手 · 查")).toBeInTheDocument();
+  expect(screen.getByText("助手 · 检索")).toBeInTheDocument();
 });
 
 it("test_未知工作面_回落到首个可用项", () => {
   renderRail({ railTab: "deflavor", withDraft: false });
-  expect(screen.getByText("助手 · 查")).toBeInTheDocument();
+  expect(screen.getByText("助手 · 检索")).toBeInTheDocument();
   expect(screen.getByLabelText("检索关键词")).toBeInTheDocument();
 });
 
@@ -130,4 +143,41 @@ it("test_去味页签_挂载去味工作面且不弹窗", async () => {
   expect(screen.getByRole("heading", { name: /去味 · 雨夜/ })).toBeInTheDocument();
   expect(await screen.findByLabelText("确认发送去味上下文")).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("test_右栏整高只做助手_不再渲染保存状态与只读原因", () => {
+  renderRail({ railTab: "materials", status: "readonly", readOnly: true,
+    readOnlyReasons: ["RECOVERY_INVALID"] });
+  const rail = screen.getByRole("complementary", { name: "助手" });
+  expect(within(rail).queryByText("正文已落盘")).not.toBeInTheDocument();
+  expect(within(rail).queryByText("只读保护已启用")).not.toBeInTheDocument();
+  expect(within(rail).queryByText("RECOVERY_INVALID")).not.toBeInTheDocument();
+  expect(within(rail).queryByRole("button", { name: /重试/ })).not.toBeInTheDocument();
+  // 只保留助手标题栏（含收起按钮）与当前工作面。
+  expect(within(rail).getByText("助手 · 检索")).toBeInTheDocument();
+  expect(within(rail).getByRole("button", { name: "收起状态栏" })).toBeInTheDocument();
+});
+
+it("test_右栏待确认任务条_显示计数且记忆项可跳转", async () => {
+  const onOpenMemory = vi.fn();
+  renderRail({ pendingTasks: {
+    candidates: 2, recovery: 1, conflicts: 0, memoryPending: 3, onOpenMemory,
+  } });
+  const bar = screen.getByRole("status", { name: "待确认任务" });
+  expect(within(bar).getByRole("button", { name: /候选/ })).toHaveTextContent("2");
+  expect(within(bar).getByRole("button", { name: /待恢复/ })).toHaveTextContent("1");
+  expect(within(bar).getByRole("button", { name: /记忆/ })).toHaveTextContent("3");
+  // 计数为 0 的项不渲染。
+  expect(within(bar).queryByRole("button", { name: /冲突/ })).not.toBeInTheDocument();
+  // 候选/恢复仅在各自入口处置（disabled），记忆 chip 可点击跳转。
+  expect(within(bar).getByRole("button", { name: /候选/ })).toBeDisabled();
+  await userEvent.click(within(bar).getByRole("button", { name: /记忆/ }));
+  expect(onOpenMemory).toHaveBeenCalledTimes(1);
+});
+
+it("test_待确认任务条_全部为零时不渲染", () => {
+  renderRail({ pendingTasks: {
+    candidates: 0, recovery: 0, conflicts: 0, memoryPending: 0,
+  } });
+  expect(screen.queryByRole("status", { name: "待确认任务" })).not.toBeInTheDocument();
 });

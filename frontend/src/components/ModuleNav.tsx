@@ -8,7 +8,7 @@ export type StudioModule = "works" | "ideas" | "analysis" | "prompts" | "cards";
 export const STUDIO_MODULES: readonly {
   key: StudioModule; label: string; icon: IconName; hint: string;
 }[] = [
-  { key: "works", label: "作品", icon: "book", hint: "管理作品与草稿 · 导入 TXT / Markdown / DOCX" },
+  { key: "works", label: "作品", icon: "book", hint: "写作台与管理作品 · 导入 TXT / Markdown / DOCX" },
   { key: "ideas", label: "创意", icon: "bulb", hint: "大纲 · 细纲 · 开篇 · 脑洞 · 起名" },
   { key: "analysis", label: "拆书", icon: "analysis", hint: "导入参考 TXT · AI 拆解报告" },
   { key: "prompts", label: "技能", icon: "spark", hint: "我的技能 · 模板与插件包" },
@@ -28,11 +28,17 @@ function readInitialCollapsed(): boolean {
 interface ModuleNavProps {
   active: StudioModule;
   onChange: (module: StudioModule) => void;
+  /**
+   * 工作台（写作台）内常驻的收起态导航：始终为 56px 图标窄条、不显示展开开关，
+   * 也不再随用户的展开偏好变化，保证写作时空间位置恒定、不与正文抢宽度。
+   */
+  compact?: boolean;
 }
 
 /** 全站左侧模块导航：把入口按功能分层，不再把所有按钮堆进写作页；可折叠成图标窄条。 */
-export function ModuleNav({ active, onChange }: ModuleNavProps) {
+export function ModuleNav({ active, onChange, compact = false }: ModuleNavProps) {
   const [collapsed, setCollapsed] = useState(readInitialCollapsed);
+  const isCollapsed = compact || collapsed;
 
   const toggle = () => {
     const next = !collapsed;
@@ -43,20 +49,27 @@ export function ModuleNav({ active, onChange }: ModuleNavProps) {
   const toggleLabel = collapsed ? "展开侧边栏" : "收起侧边栏";
 
   return (
-    <nav className={`module-nav ${collapsed ? "is-collapsed" : ""}`} aria-label="功能模块">
-      <button type="button" className="module-nav-toggle" onClick={toggle}
-        aria-label={toggleLabel} aria-expanded={!collapsed} title={toggleLabel}>
-        <Icon name="chevron" className={`module-nav-chevron ${collapsed ? "" : "is-expanded"}`} />
-      </button>
-      {STUDIO_MODULES.map((item) => (
-        <button key={item.key} type="button" aria-label={item.label}
-          title={collapsed ? `${item.label} · ${item.hint}` : item.hint}
-          className={`module-nav-item ${active === item.key ? "is-active" : ""}`}
-          aria-current={active === item.key ? "page" : undefined}
-          onClick={() => onChange(item.key)}>
-          <Icon name={item.icon} /><span>{item.label}</span>
+    <nav className={`module-nav ${isCollapsed ? "is-collapsed" : ""} ${compact ? "is-compact" : ""}`}
+      aria-label="功能模块" data-compact={compact ? "true" : undefined}>
+      {!compact && (
+        <button type="button" className="module-nav-toggle" onClick={toggle}
+          aria-label={toggleLabel} aria-expanded={!collapsed} title={toggleLabel}>
+          <Icon name="chevron" className={`module-nav-chevron ${collapsed ? "" : "is-expanded"}`} />
         </button>
-      ))}
+      )}
+      {STUDIO_MODULES.map((item) => {
+        const current = active === item.key;
+        const compactHint = item.key === "works" && compact ? "作品 · 写作台" : `${item.label} · ${item.hint}`;
+        return (
+          <button key={item.key} type="button" aria-label={item.label}
+            title={isCollapsed ? compactHint : item.hint}
+            className={`module-nav-item ${current ? "is-active" : ""}`}
+            aria-current={current ? "page" : undefined}
+            onClick={() => onChange(item.key)}>
+            <Icon name={item.icon} /><span>{item.label}</span>
+          </button>
+        );
+      })}
       <span className="module-nav-note">本地 · 离线</span>
     </nav>
   );

@@ -19,6 +19,14 @@ const seeds: Array<[string, number, ChapterMetadata["status"], boolean]> = [
   ["钟断三声", 0, "草稿", false],
   ["山门旧账", 0, "草稿", false],
   ["回收", 0, "草稿", false],
+  ["旧约", 0, "草稿", false],
+  ["雪线", 0, "草稿", false],
+  ["青冥钟", 0, "草稿", false],
+  ["断刃", 0, "草稿", false],
+  ["北行", 0, "草稿", false],
+  ["白塔", 0, "草稿", false],
+  ["旧年雪", 0, "草稿", false],
+  ["归鞘", 0, "草稿", false],
 ];
 
 const chapters: ChapterMetadata[] = seeds.map(([title, wordCount, status, recovery], index) => ({
@@ -399,6 +407,37 @@ const api = {
     },
     note: "去味改写已存入「候选」面板；采纳时选「替换正文」应用到正文，采纳前正文不变，采纳后可回滚。",
     originalChars: 20, rewrittenChars: 20,
+  }),
+  // P1-4：备忘录多份接口（左栏资料槽打开时加载）。
+  getMemos: async () => ({
+    items: [{ id: "memo-default", title: "默认备忘录", content: "角色出手要过账本；第三章埋玉佩伏笔。", updatedAt: "" }],
+    sourceHash: "memo-preview-hash",
+  }),
+  getMemo: async () => ({ content: "角色出手要过账本；第三章埋玉佩伏笔。", sourceHash: "memo-preview-hash" }),
+  updateMemo: async (_projectId: string, content: string) => ({ content, sourceHash: "memo-preview-hash-2" }),
+  updateMemoItem: async (_projectId: string, _id: string,
+    item: { title: string; content: string; sourceHash: string | null }) =>
+    ({ id: _id, title: item.title, content: item.content, updatedAt: "" }),
+  createMemo: async (_projectId: string, item: { title: string; content: string }) =>
+    ({ id: `memo-${Date.now()}`, ...item, updatedAt: "" }),
+  deleteMemo: async () => ({
+    items: [{ id: "memo-default", title: "默认备忘录", content: "", updatedAt: "" }],
+    sourceHash: "memo-preview-hash",
+  }),
+  getOutline: async () => ({
+    volumes: [
+      { title: "卷一 · 出鞘", summary: "少年携剑出山，霜落城初遇。",
+        chapters: [
+          { title: "雪落青冥", summary: "雪夜出鞘，师门旧事初露。" },
+          { title: "弃徒", summary: "被逐出山门的第一夜。" },
+          { title: "玉佩里的温度", summary: "玉佩异动，女二身份存疑。" },
+        ] },
+      { title: "卷二 · 归鞘", summary: "旧账揭开，钟断三声。",
+        chapters: [
+          { title: "钟断三声", summary: "山门钟楼三声断响。" },
+          { title: "山门旧账", summary: "掌门与弃徒的对峙。" },
+        ] },
+    ],
   }),
   getMemory: async () => memoryView,
   updateMemorySettings: async (_projectId: string, autoExtract: boolean) => ({ ...memoryView, autoExtract }),

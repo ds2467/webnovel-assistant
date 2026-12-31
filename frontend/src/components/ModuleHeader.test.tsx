@@ -20,10 +20,15 @@ it("test_模块顶栏_账号菜单放在模块标题右侧而不是左侧导航"
   expect(title.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
-it("test_模块顶栏_单机模式没有账号菜单时保持原有标题与继续写作入口", () => {
+it("test_模块顶栏_单机模式没有账号菜单时保留作品面包屑与返回写作台入口", () => {
   render(<ModuleHeader title="知识卡" project={{ projectId: "p-1", name: "旧梦" }} onContinue={() => {}} />);
 
-  expect(screen.getByRole("banner")).toHaveTextContent("知识卡");
-  expect(screen.getByRole("button", { name: "继续写作 · 旧梦" })).toBeInTheDocument();
+  const header = screen.getByRole("banner");
+  expect(header).toHaveTextContent("知识卡");
+  // 左侧面包屑「作品 / 模块」，右侧「返回写作台 · 作品名」。
+  expect(header.querySelector(".header-crumb-root")).toHaveTextContent("旧梦");
+  expect(header.querySelector(".header-crumb-current")).toHaveTextContent("知识卡");
+  const back = screen.getByRole("button", { name: "返回写作台 · 旧梦" });
+  expect(back.closest(".header-right")).not.toBeNull();
   expect(document.querySelector(".header-account")).toBeNull();
 });

@@ -12,7 +12,8 @@ export const DEFAULT_EDITOR_ENHANCEMENTS: EditorEnhancements = {
   highlight: true,
   markdown: false,
   paragraphFocus: false,
-  wordHud: true,
+  // P0-2：字数/目标/全书进度并入底部状态栏，浮层默认关闭，可在「视图与工具」或工具栏手动打开。
+  wordHud: false,
 };
 
 export function loadEditorEnhancements(): EditorEnhancements {
