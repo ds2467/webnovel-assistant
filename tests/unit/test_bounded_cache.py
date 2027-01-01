@@ -1,5 +1,7 @@
 """Bounded idempotency cache preserves retry semantics under an LRU cap."""
 
+import threading
+
 import pytest
 
 from app.models import ConflictError
@@ -45,3 +47,44 @@ def test_clear_removes_all_entries():
     cache.remember("a", "fp", 1)
     cache.clear()
     assert len(cache) == 0
+
+
+def test_concurrent_unrelated_keys_do_not_corrupt_the_lru_map():
+    """The executor only locks per idempotency key, so the cache must lock itself."""
+
+    cache = BoundedIdempotencyCache(capacity=4)
+    errors: list[BaseException] = []
+    barrier = threading.Barrier(8)
+
+    def writer(worker: int) -> None:
+        barrier.wait()
+        for index in range(3000):
+            try:
+                cache.remember((worker, index), "fp", index)
+            except Exception as exc:  # noqa: BLE001 - recorded and asserted below
+                errors.append(exc)
+                return
+
+    def reader(worker: int) -> None:
+        barrier.wait()
+        for index in range(3000):
+            try:
+                # Keys that are present most of the time; eviction by writers
+                # must read as a miss, never as a KeyError.
+                cache.get((worker % 4, index % 6), "fp")
+            except Exception as exc:  # noqa: BLE001 - recorded and asserted below
+                errors.append(exc)
+                return
+
+    threads = [
+        *[threading.Thread(target=writer, args=(worker,)) for worker in range(4)],
+        *[threading.Thread(target=reader, args=(worker,)) for worker in range(4)],
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+
+    assert not errors
+    assert all(not thread.is_alive() for thread in threads)
+    assert len(cache) <= 4

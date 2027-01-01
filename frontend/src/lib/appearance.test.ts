@@ -2,6 +2,7 @@ import { beforeEach, expect, it } from "vitest";
 import {
   DEFAULT_APPEARANCE, applyAppearance, loadAppearance, resetAppearance, resetAppearanceCache, setAppearance,
 } from "./appearance";
+import { resetLocalPreferencesCache } from "./preferences";
 
 beforeEach(() => {
   localStorage.clear();
@@ -41,4 +42,19 @@ it("test_外观恢复默认_清掉非默认主题与密度", () => {
   expect(document.documentElement.dataset.theme).toBe("paper");
   expect(document.documentElement.dataset.density).toBe("comfortable");
   expect(document.documentElement.dataset.uiScale).toBe("md");
+});
+
+it("test_外观_账号切换清理偏好后同一会话即恢复默认外观", () => {
+  setAppearance({ theme: "night", density: "compact", uiScale: "lg" });
+  expect(document.documentElement.dataset.theme).toBe("night");
+
+  // 登出 / 换账号只调用 resetLocalPreferencesCache：被清掉的外观键必须立刻生效，
+  // 不能因为外观模块的内存缓存把上一个账号的主题留在界面上。
+  resetLocalPreferencesCache();
+
+  expect(localStorage.getItem("shimo.theme")).toBeNull();
+  expect(document.documentElement.dataset.theme).toBe("paper");
+  expect(document.documentElement.dataset.density).toBe("comfortable");
+  expect(document.documentElement.dataset.uiScale).toBe("md");
+  expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
 });

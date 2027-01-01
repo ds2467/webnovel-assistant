@@ -20,6 +20,11 @@ REVALIDATE_TIMEOUT = 1.5
 # Hard cap for a non-streaming reply so a hostile or broken central node cannot
 # exhaust local memory by answering with an unbounded body.
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+# Wall-clock budget for one streamed generation. The socket timeout passed to
+# ``ai_generate_stream`` only bounds silence between bytes (a slow model that
+# keeps streaming deltas is healthy); this separate, larger cap stops a stream
+# that stays alive forever without ever delivering a terminal frame.
+STREAM_TOTAL_BUDGET_SECONDS = 900.0
 _OPENER = urllib.request.build_opener(NoRedirectHandler())
 
 
@@ -257,12 +262,18 @@ class CentralClient:
         on_delta,
         timeout: float = 180.0,
         idempotency_key: str | None = None,
+        total_timeout: float | None = None,
     ) -> dict:
         """POST the SSE gateway endpoint, forwarding deltas; returns the result.
 
         If the central service answers with a plain JSON envelope (older
         server or a non-streaming fallback) the whole text is forwarded once
         and the envelope's ``data`` is returned in the same shape.
+
+        ``timeout`` is the socket inactivity timeout (silence between bytes);
+        ``total_timeout`` is the separate wall-clock budget for the whole
+        stream, defaulting to ``STREAM_TOTAL_BUDGET_SECONDS`` so a slow but
+        steadily streaming generation is not cut off at the inactivity limit.
         """
 
         if not self.base_url:
@@ -280,7 +291,8 @@ class CentralClient:
             "Idempotency-Key": key,
         }
         request = urllib.request.Request(url, data=data, headers=headers, method="POST")
-        deadline = time.monotonic() + timeout
+        budget = STREAM_TOTAL_BUDGET_SECONDS if total_timeout is None else total_timeout
+        deadline = time.monotonic() + max(budget, timeout)
         try:
             response = _OPENER.open(request, timeout=timeout)
         except urllib.error.HTTPError as error:

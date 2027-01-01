@@ -101,6 +101,18 @@ export function resetAppearanceCache(): void {
   current = null;
 }
 
+/**
+ * 偏好缓存被整体清空（登出 / 换账号）之后调用：丢弃内存里的外观，
+ * 按清理后的偏好（即默认外观）重刷 <html data-*> 并通知订阅者。
+ * 只清 localStorage 是不够的——内存缓存和根元素属性还原样留着上一账号的值。
+ */
+export function reapplyAppearance(): AppearanceSettings {
+  current = loadAppearance();
+  applyAppearance(current);
+  for (const listener of listeners) listener();
+  return current;
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

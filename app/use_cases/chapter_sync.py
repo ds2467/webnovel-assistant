@@ -571,7 +571,12 @@ class ChapterSyncService:
         self, context: ProjectContext, state: SyncDocument, index: int,
         resolved: SyncConflict, now: datetime,
     ) -> None:
-        state.conflicts[index] = resolved
+        # Append the freshly resolved conflict at the tail so pruning drops the
+        # oldest resolutions first. Writing it back in place kept it at the head
+        # of the resolved block, where a full history pruned (and deleted the
+        # archive copies of) the conflict the user had just resolved.
+        remaining = [conflict for position, conflict in enumerate(state.conflicts) if position != index]
+        state.conflicts = [*remaining, resolved]
         self._prune_conflicts(context, state)
         state.updated_at = now
         self._state.save(context.root, state)

@@ -9,6 +9,7 @@
  */
 import type { WorkbenchApi } from "../api/client";
 import type { UiPreferences } from "../types";
+import { reapplyAppearance } from "./appearance";
 
 export const NAV_COLLAPSED_KEY = "shimo.nav.collapsed";
 export const GUIDE_DISMISSED_KEY = "shimo.guide.dismissed";
@@ -48,6 +49,9 @@ export function resetLocalPreferencesCache(): void {
   } catch {
     // 缓存不可用时无需清理。
   }
+  // 清掉缓存还不够：外观模块有内存缓存并负责写 <html data-*>，不重刷的话
+  // 同一会话里界面仍是上一个账号的主题 / 密度 / 字号。
+  reapplyAppearance();
 }
 
 // Single registry shared by every preference writer: keeping it in one place is
