@@ -6,7 +6,6 @@ import type {
   DeflavorGenerateResult,
   ModelConfigView,
 } from "../types";
-import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
@@ -38,8 +37,6 @@ interface DeflavorWorkspaceProps {
 export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = true, quote = null, onClearQuote }: DeflavorWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
-  const [showConfig, setShowConfig] = useState(false);
-  const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
   const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [consent, setConsent] = useState(false);
@@ -77,7 +74,6 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
       }, { onDelta, signal }),
       { fallback: "去味生成失败，请检查模型配置后重试。" },
     );
-    setLedgerNonce((n) => n + 1);
   };
 
   if (!chapter) {
@@ -91,12 +87,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
     <section className="s1-section" aria-label="AI 去味">
       <div className="s1-section-heading">
         <h4>去味 · {chapter.title}</h4>
-        <button type="button" className="secondary-button" onClick={() => setShowConfig((v) => !v)}>
-          {showConfig ? "收起模型设置" : "模型设置"}
-        </button>
       </div>
-
-      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
         <p className="s1-hint"><HintTip>去味会携带本章整章正文与风格参数（可逐块核对）；改写只进候选，采纳前正文不变。单次上限 6000 字。</HintTip></p>
@@ -138,7 +129,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
         {!busy && error && consent && !readOnly && !emptyChapter && (
           <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
         )}
-        {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
+        {!config?.keyConfigured && <span className="s1-hint">请先到左侧「模型设置」中配置 API Key。</span>}
         {emptyChapter && <span className="s1-hint">本章尚无正文，请先写内容再来去味。</span>}
       </div>
 

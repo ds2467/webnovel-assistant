@@ -6,6 +6,7 @@ import { AnalysisModule } from "./components/AnalysisModule";
 import { AuthScreen } from "./components/AuthScreen";
 import { CreativeModule } from "./components/CreativeModule";
 import { KnowledgeModule } from "./components/KnowledgeModule";
+import { ModelSettingsModule } from "./components/ModelSettingsModule";
 import { ModuleNav, type StudioModule } from "./components/ModuleNav";
 import type { OpenWorkResult } from "./components/NewWorkDialog";
 import { PromptModule } from "./components/PromptModule";
@@ -571,6 +572,10 @@ export default function App() {
         {module === "cards" && (
           <KnowledgeModule api={api} project={project} onContinue={project ? continueEditing : undefined}
             accountMenu={accountMenu} />
+        )}
+        {module === "settings" && (
+          <ModelSettingsModule api={api} project={project} readOnly={session?.readOnly ?? false}
+            onContinue={project ? continueEditing : undefined} accountMenu={accountMenu} />
         )}
       </div>
       {updateGate}

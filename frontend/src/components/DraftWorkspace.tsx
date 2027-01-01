@@ -6,7 +6,6 @@ import type {
   DraftGenerateResult,
   ModelConfigView,
 } from "../types";
-import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
@@ -44,8 +43,6 @@ const READINESS_LABEL: Record<string, string> = {
 export function DraftWorkspace({ projectId, chapter, api, readOnly, active = true, quote = null, onClearQuote }: DraftWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
-  const [showConfig, setShowConfig] = useState(false);
-  const [ledgerNonce, setLedgerNonce] = useState(0);
   const [instruction, setInstruction] = useState("");
   const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [maxChars, setMaxChars] = useState(1200);
@@ -85,7 +82,6 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
       }, { onDelta, signal }),
       { fallback: "草稿生成失败，请检查模型配置后重试。" },
     );
-    setLedgerNonce((n) => n + 1);
   };
 
   if (!chapter) {
@@ -96,12 +92,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
     <section className="s1-section" aria-label="候选草稿">
       <div className="s1-section-heading">
         <h4>候选草稿 · {chapter.title}</h4>
-        <button type="button" className="secondary-button" onClick={() => setShowConfig((v) => !v)}>
-          {showConfig ? "收起模型设置" : "模型设置"}
-        </button>
       </div>
-
-      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
         <p className="s1-hint"><HintTip>以下内容会发送给模型；正文原稿不会外发。你也可以在「风格」页签补充风格样本与禁用词。</HintTip></p>
@@ -142,7 +133,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
         {!busy && error && consent && !readOnly && (
           <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
         )}
-        {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
+        {!config?.keyConfigured && <span className="s1-hint">请先到左侧「模型设置」中配置 API Key。</span>}
       </div>
 
       <AiStreamStatus busy={busy} liveText={liveText} label="正在生成草稿" />

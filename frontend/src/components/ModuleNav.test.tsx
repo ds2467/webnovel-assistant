@@ -11,11 +11,11 @@ function moduleItems(nav: HTMLElement) {
   return within(nav).getAllByRole("button").filter((button) => button.classList.contains("module-nav-item"));
 }
 
-it("test_模块导航_保留作品创意拆书技能知识卡五项且顺序固定", () => {
+it("test_模块导航_保留作品创意拆书技能知识卡模型设置六项且模型设置在知识卡下方", () => {
   render(<ModuleNav active="works" onChange={() => {}} />);
   const nav = screen.getByRole("navigation", { name: "功能模块" });
   const items = moduleItems(nav).map((button) => button.textContent);
-  expect(items).toEqual(["作品", "创意", "拆书", "技能", "知识卡"]);
+  expect(items).toEqual(["作品", "创意", "拆书", "技能", "知识卡", "模型设置"]);
   expect(within(nav).getByRole("button", { name: "作品" })).toHaveAttribute("aria-current", "page");
   expect(within(nav).getByRole("button", { name: "创意" })).not.toHaveAttribute("aria-current");
 });
@@ -23,11 +23,11 @@ it("test_模块导航_保留作品创意拆书技能知识卡五项且顺序固�
 it("test_模块导航_点击切换到对应模块", async () => {
   const onChange = vi.fn();
   render(<ModuleNav active="works" onChange={onChange} />);
-  for (const [label, key] of [["创意", "ideas"], ["拆书", "analysis"], ["技能", "prompts"], ["知识卡", "cards"], ["作品", "works"]] as const) {
+  for (const [label, key] of [["创意", "ideas"], ["拆书", "analysis"], ["技能", "prompts"], ["知识卡", "cards"], ["模型设置", "settings"], ["作品", "works"]] as const) {
     await userEvent.click(screen.getByRole("button", { name: label }));
     expect(onChange).toHaveBeenLastCalledWith(key);
   }
-  expect(onChange).toHaveBeenCalledTimes(5);
+  expect(onChange).toHaveBeenCalledTimes(6);
 });
 
 it("test_侧边栏折叠_默认展开可收起为图标窄条并记住选择", async () => {

@@ -6,7 +6,6 @@ import type {
   ModelConfigView,
   ReviewResult,
 } from "../types";
-import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { HintTip } from "./HintTip";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
@@ -41,8 +40,6 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
   const [result, setResult] = useState<ReviewResult | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [showConfig, setShowConfig] = useState(false);
-  const [ledgerNonce, setLedgerNonce] = useState(0);
   const [focus, setFocus] = useState("");
   const [template, setTemplate] = useState({ templateTitle: "", templateContent: "" });
   const [consent, setConsent] = useState(false);
@@ -90,7 +87,6 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
     } finally {
       setBusy(false);
       setLiveChars(0);
-      setLedgerNonce((n) => n + 1);
     }
   };
 
@@ -102,12 +98,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
     <section className="s1-section" aria-label="AI 审查">
       <div className="s1-section-heading">
         <h4>AI 审查 · {chapter.title}</h4>
-        <button type="button" className="secondary-button" onClick={() => setShowConfig((v) => !v)}>
-          {showConfig ? "收起模型设置" : "模型设置"}
-        </button>
       </div>
-
-      {showConfig && <ModelSettingsPanel api={api} readOnly={readOnly} config={config} onConfigChange={setConfig} projectId={projectId} ledgerRefresh={ledgerNonce} />}
 
       <div>
         <p className="s1-hint"><HintTip>审查会携带本章正文与设定、章卡、前文摘要；只列出可疑点，不判错误，不改写正文。</HintTip></p>
@@ -149,7 +140,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
         {!busy && error && consent && !readOnly && (
           <button type="button" className="secondary-button" onClick={() => void generate()}>重试</button>
         )}
-        {!config?.keyConfigured && <span className="s1-hint">请先在「模型设置」中配置 API Key。</span>}
+        {!config?.keyConfigured && <span className="s1-hint">请先到左侧「模型设置」中配置 API Key。</span>}
       </div>
 
       <AiStreamStatus busy={busy} mode="progress" chars={liveChars} label="正在审查" />

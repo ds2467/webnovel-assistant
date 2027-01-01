@@ -776,6 +776,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .module-actions .primary-button svg, .module-actions .secondary-button svg { @apply h-4 w-4; }
   .module-footnote { @apply mt-6 text-[13px] leading-5 text-muted/80; }
   .module-back { @apply text-xs text-muted transition hover:text-accent; }
+  .model-settings-page { @apply mt-5 max-w-[600px]; }
 
   /* 作品：作品卡片网格、新建作品卡与空态 */
   .works-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3; }

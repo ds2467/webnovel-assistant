@@ -86,15 +86,14 @@ it("test_生成结果_截断时显示不完整警告", async () => {
   expect(await screen.findByText(/模型输出达到长度上限/)).toBeInTheDocument();
 });
 
-it("test_模型设置_密钥输入不清空已在框且可保存", async () => {
+it("test_右栏工作面不再内嵌模型设置入口", async () => {
   const api = fakeApi();
   render(<DraftWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false} />);
   await screen.findByText(/本章任务/);
-  await userEvent.click(screen.getByRole("button", { name: "模型设置" }));
-  expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "留空则保留原密钥");
-  await userEvent.click(screen.getByRole("button", { name: "连通性检查" }));
-  await waitFor(() => expect(api.checkModelConnection).toHaveBeenCalled());
-  expect(await screen.findByText(/连接正常/)).toBeInTheDocument();
+  // 模型设置统一收进左侧全局导航「模型设置」，右侧助手栏工作面不再重复提供入口。
+  expect(screen.queryByRole("button", { name: "模型设置" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "收起模型设置" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
 });
 
 it("test_只读模式_生成与保存按钮禁用", async () => {
