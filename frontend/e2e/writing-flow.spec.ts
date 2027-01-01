@@ -32,14 +32,31 @@ async function openProject(page: Page, name: string) {
   await dialog.getByRole("button", { name: /进入工作台/ }).click();
   const opened = await opening;
   expect(opened.status(), await opened.text()).toBe(201);
-  await expect(page.getByRole("button", { name: "新建章节" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "新建章节", exact: true })).toBeVisible();
   return (await opened.json()).data;
 }
 
-/** Open a low-frequency workbench action through its current menu entry. */
+/** Open the editor-top "项目" menu that hosts the low-frequency actions. */
+async function openProjectMenu(page: Page) {
+  await page.getByRole("button", { name: "项目", exact: true }).click();
+  return page.getByRole("region", { name: "项目菜单" });
+}
+
+/** Trigger one entry of the project menu (导出作品 / 备份与恢复 / 冲突与留档…). */
 async function openMoreAction(page: Page, name: string) {
-  await page.getByRole("button", { name: "更多功能" }).click();
-  await page.getByRole("button", { name: new RegExp(name) }).click();
+  const menu = await openProjectMenu(page);
+  await menu.getByRole("button", { name: new RegExp(name) }).click();
+}
+
+/** Open the 版本快照 tab inside the same project menu. */
+async function openSnapshotTab(page: Page) {
+  const menu = await openProjectMenu(page);
+  const tab = menu.getByRole("tab", { name: "版本快照" });
+  if (await tab.count() === 0) {
+    // The sub-view is collapsed by default; expanding it reveals the tabs.
+    await menu.getByRole("button", { name: /候选与快照/ }).click();
+  }
+  await tab.click();
 }
 
 /** Save the current editor value through the real edit queue and save API. */
@@ -55,7 +72,7 @@ async function saveEditor(page: Page, body: string) {
 
 /** Create the first chapter and save its initial body. */
 async function createChapter(page: Page, title: string, body: string) {
-  await page.getByRole("button", { name: "新建章节" }).click();
+  await page.getByRole("button", { name: "新建章节", exact: true }).click();
   await page.getByLabel("章节标题").fill(title);
   await page.getByRole("button", { name: "创建", exact: true }).click();
   await saveEditor(page, body);
@@ -175,14 +192,14 @@ test("快照创建、修改保存与回滚恢复已保存正文", async ({ page 
     await openProject(page, "快照回滚测试");
     await createChapter(page, "首章", "第一版");
 
-    await openMoreAction(page, "版本快照");
+    await openSnapshotTab(page);
     await page.getByPlaceholder(/快照说明/).fill("初稿节点");
     await page.getByRole("button", { name: "创建", exact: true }).click();
     await expect(page.getByText("初稿节点")).toBeVisible();
     await saveEditor(page, "第二版");
     await expect(page.getByLabel("章节正文")).toHaveValue("第二版");
 
-    await openMoreAction(page, "版本快照");
+    await openSnapshotTab(page);
     await page.getByRole("button", { name: "回滚", exact: true }).click();
     const rollingBack = page.waitForResponse((response) =>
       response.url().endsWith("/snapshot-rollbacks") && response.request().method() === "POST");
@@ -218,7 +235,7 @@ test("快照创建前保存失败时保留草稿并禁用创建", async ({ page 
       }
     });
     await page.getByLabel("章节正文").fill("未保存草稿");
-    await openMoreAction(page, "版本快照");
+    await openSnapshotTab(page);
     await page.getByPlaceholder(/快照说明/).fill("不应创建");
 
     await expect(page.getByText("检测到其他版本修改了正文", { exact: false }).first()).toBeVisible();

@@ -34,15 +34,19 @@ export function AppearanceDialog({ open, onClose }: AppearanceDialogProps) {
   useEffect(() => {
     if (!editing) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      event.preventDefault();
-      event.stopImmediatePropagation();
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
         setEditing(null);
         setConflict("");
         return;
       }
       const next = bindingFromEvent(event);
-      if (!next) return; // 只按了修饰键，继续等待主键
+      // Modifier-only presses and Tab must stay usable: the dialog keeps a focus
+      // trap and a keyboard user needs Tab to leave the recording state.
+      if (!next) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
       const clash = findShortcutConflict(editing, next);
       if (clash) {
         setConflict(`与「${clash.label}」（${formatBinding(resolveShortcut(clash.id))}）冲突，未保存，请换一组按键。`);

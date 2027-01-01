@@ -42,7 +42,10 @@ it("test_拆离窗口_向主窗口请求快照并渲染只读内容", async () =
 
   act(() => {
     window.dispatchEvent(new MessageEvent("message", {
-      origin: window.location.origin, data: hostSnapshotMessage("review", snapshot),
+      origin: window.location.origin,
+      // A real host pushes from the opener; the window now verifies the source.
+      source: opener as unknown as Window,
+      data: hostSnapshotMessage("review", snapshot),
     }));
   });
   expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("复盘与质检 · 第 3 章 玉佩里的温度");

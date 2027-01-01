@@ -26,8 +26,13 @@ from uuid import uuid4
 
 from app.llm_credentials import CredentialStore, ModelConfig
 from app.model_compat import is_kimi_k3_model
-from app.streaming import DeltaSink, StreamCancelled, current_delta_sink
-from app.upstream_guard import validate_upstream_url
+from app.streaming import (
+    DeltaSink,
+    StreamCancelled,
+    check_stream_abort,
+    current_delta_sink,
+)
+from app.upstream_guard import NoRedirectHandler, validate_upstream_url
 from app.models import (
     AIBudgetExceededError,
     BusinessRuleError,
@@ -174,13 +179,6 @@ def parse_token_usage(usage: object) -> tuple[int, int, bool]:
     return prompt, completion, True
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Never forward Authorization headers to a redirect target."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def default_stream_transport(
     url: str, headers: dict, body: bytes, timeout: int, on_data: Callable[[str], None]
 ) -> int:
@@ -188,7 +186,7 @@ def default_stream_transport(
 
     validate_upstream_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    opener = urllib.request.build_opener(_NoRedirectHandler())
+    opener = urllib.request.build_opener(NoRedirectHandler())
     try:
         response = opener.open(request, timeout=timeout)
     except urllib.error.HTTPError as exc:
@@ -203,6 +201,9 @@ def default_stream_transport(
             on_data(response.read().decode("utf-8", "replace"))
             return 200
         for raw_line in response:
+            # Poll cancellation on every line so a silent model cannot keep a
+            # cancelled generation (and its billing) alive until the timeout.
+            check_stream_abort()
             line = raw_line.decode("utf-8", "replace").strip()
             if not line or line.startswith(":"):
                 continue
@@ -250,7 +251,7 @@ def stream_chunk_piece(data: str, state: dict) -> str:
 def _default_transport(url: str, headers: dict, body: bytes, timeout: int) -> tuple[int, str]:
     validate_upstream_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    opener = urllib.request.build_opener(_NoRedirectHandler())
+    opener = urllib.request.build_opener(NoRedirectHandler())
     try:
         with opener.open(request, timeout=timeout) as response:
             return response.status, response.read().decode("utf-8", "replace")

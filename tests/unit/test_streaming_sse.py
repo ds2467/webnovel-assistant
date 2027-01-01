@@ -7,13 +7,17 @@ import json
 import threading
 import time
 
+import pytest
+
 from app.models import BusinessRuleError
 from app.streaming import (
     StreamCancelled,
+    check_stream_abort,
     current_delta_sink,
     error_payload,
     generation_events,
     sse_frame,
+    stream_cancellation,
 )
 
 
@@ -125,3 +129,18 @@ def test_closing_the_stream_cancels_the_worker_at_next_delta():
 def test_error_payload_keeps_typed_workbench_errors():
     payload = error_payload(BusinessRuleError("温度参数超出范围"))
     assert payload["status"] == 422 and payload["message"] == "温度参数超出范围"
+
+
+def test_check_stream_abort_raises_only_when_bound_event_is_set():
+    """A silent model must still stop once the consumer disconnected."""
+
+    check_stream_abort()
+
+    abort = threading.Event()
+    with stream_cancellation(abort):
+        check_stream_abort()
+        abort.set()
+        with pytest.raises(StreamCancelled):
+            check_stream_abort()
+
+    check_stream_abort()

@@ -172,24 +172,42 @@ export function windowFeatures(
   const fallback = DETACHED_DEFAULT_SIZE[kind];
   const width = Math.max(DETACHED_MIN_WIDTH, saved?.width ?? fallback.width);
   const height = Math.max(DETACHED_MIN_HEIGHT, saved?.height ?? fallback.height);
+  const area = screen && screen.availWidth > 0 && screen.availHeight > 0 ? screen : undefined;
   let left: number;
   let top: number;
-  if (saved) {
+  if (saved && (!area || isVisibleOnScreen(area, { left: saved.left, top: saved.top, width, height }))) {
     left = saved.left;
     top = saved.top;
-  } else if (screen && screen.availWidth > 0 && screen.availHeight > 0) {
-    const originLeft = screen.availLeft ?? 0;
-    const originTop = screen.availTop ?? 0;
-    const fitWidth = Math.min(width, screen.availWidth);
-    const fitHeight = Math.min(height, screen.availHeight);
+  } else if (area) {
+    const originLeft = area.availLeft ?? 0;
+    const originTop = area.availTop ?? 0;
+    const fitWidth = Math.min(width, area.availWidth);
+    const fitHeight = Math.min(height, area.availHeight);
     return `popup=yes,resizable=yes,scrollbars=yes,width=${fitWidth},height=${fitHeight},`
-      + `left=${Math.round(originLeft + (screen.availWidth - fitWidth) / 2)},`
-      + `top=${Math.round(originTop + (screen.availHeight - fitHeight) / 2)}`;
+      + `left=${Math.round(originLeft + (area.availWidth - fitWidth) / 2)},`
+      + `top=${Math.round(originTop + (area.availHeight - fitHeight) / 2)}`;
   } else {
     left = 80;
     top = 60;
   }
   return `popup=yes,resizable=yes,scrollbars=yes,width=${Math.round(width)},height=${Math.round(height)},left=${Math.round(left)},top=${Math.round(top)}`;
+}
+
+/**
+ * A remembered position is only reusable while a usable slice of it is still on
+ * screen; after a monitor change `window.open` would silently open off-screen.
+ */
+function isVisibleOnScreen(
+  screen: { availWidth: number; availHeight: number; availLeft?: number; availTop?: number },
+  bounds: WindowBounds,
+): boolean {
+  const left = screen.availLeft ?? 0;
+  const top = screen.availTop ?? 0;
+  const visibleWidth = Math.min(bounds.left + bounds.width, left + screen.availWidth)
+    - Math.max(bounds.left, left);
+  const visibleHeight = Math.min(bounds.top + bounds.height, top + screen.availHeight)
+    - Math.max(bounds.top, top);
+  return visibleWidth >= DETACHED_MIN_WIDTH / 2 && visibleHeight >= DETACHED_MIN_HEIGHT / 2;
 }
 
 /* ------------------------------ 消息协议 ------------------------------ */
@@ -228,6 +246,15 @@ export function parseDetachedMessage(data: unknown): DetachedMessage | null {
     const snapshot = source.snapshot as DetachedSnapshot | undefined;
     if (!snapshot || typeof snapshot !== "object" || snapshot.kind !== source.kind) return null;
     if (typeof snapshot.title !== "string" || !Array.isArray(snapshot.sections)) return null;
+    // Validate the nested shape too: a section without `items` used to crash the
+    // detached window while rendering.
+    const sectionsValid = snapshot.sections.every((section) =>
+      Boolean(section)
+      && typeof section === "object"
+      && Array.isArray((section as { items?: unknown }).items)
+      && (section as { items: unknown[] }).items.every((item) => Boolean(item) && typeof item === "object"),
+    );
+    if (!sectionsValid) return null;
     return source as unknown as HostSnapshotMessage;
   }
   if (source.from === "view" && (source.type === "hello" || source.type === "refresh")) {

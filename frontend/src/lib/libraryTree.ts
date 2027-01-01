@@ -217,7 +217,7 @@ export function buildLibraryTree(data: LibraryTreeData): LibraryGroup[] {
       desc: "分卷 · 章节 · 细纲",
       count: volumes.length,
       items: volumes.map((volume, index) => ({
-        id: `volume:${index}`,
+        id: `volume:${volume.title || index}`,
         label: volume.title || `第 ${index + 1} 卷`,
         detail: `${volume.chapters?.length ?? 0} 章`,
         target: { kind: "outline" },
@@ -378,13 +378,17 @@ export function searchLocalHits(data: LibraryTreeData, keyword: string): Library
       push({
         kind: "outline", title: volumeTitle, detail: `${volume.chapters?.length ?? 0} 章`,
         snippet: clip(volume.summary ?? ""), target: { kind: "outline" },
+        // Without a resource id, two volumes sharing a title collapse into one
+        // hit during the server/local merge.
+        resourceId: `volume:${volumeTitle}`,
       });
     }
-    (volume.chapters ?? []).forEach((chapter) => {
+    (volume.chapters ?? []).forEach((chapter, chapterIndex) => {
       if (!matches(chapter.title, chapter.summary)) return;
       push({
         kind: "outline", title: `${volumeTitle} · ${chapter.title}`, detail: "大纲章节",
         snippet: clip(chapter.summary ?? ""), target: { kind: "outline" },
+        resourceId: `chapter:${volumeTitle}:${chapterIndex}:${chapter.title}`,
       });
     });
   });
@@ -393,6 +397,7 @@ export function searchLocalHits(data: LibraryTreeData, keyword: string): Library
     push({
       kind: "memo", title: memo.title || "未命名备忘录", detail: "备忘录",
       snippet: clip(memo.content ?? ""), target: { kind: "memo" },
+      resourceId: memo.id,
     });
   });
   data.foreshadows.forEach((view) => {
@@ -402,6 +407,7 @@ export function searchLocalHits(data: LibraryTreeData, keyword: string): Library
       kind: "foreshadow", title: clip(entry.plantedExcerpt || entry.type, 30) || "伏笔",
       detail: `${entry.status}${view.due ? " · 该回收了" : ""}`,
       snippet: clip(entry.notes || entry.expectedVolume || ""), target: { kind: "tool", tool: "foreshadows" },
+      resourceId: entry.id,
     });
   });
   data.analyses.forEach((analysis) => {
@@ -409,6 +415,7 @@ export function searchLocalHits(data: LibraryTreeData, keyword: string): Library
     push({
       kind: "analysis", title: analysis.title, detail: `拆书 · ${analysis.chapterCount} 章`,
       snippet: clip(analysis.excerpt ?? ""), target: { kind: "module", module: "analysis" },
+      resourceId: analysis.id,
     });
   });
   // 素材/设定由服务端全文检索覆盖；服务端不可用时用标题与标签做兜底匹配（合并时会去重）。

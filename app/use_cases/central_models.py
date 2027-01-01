@@ -47,7 +47,7 @@ from app.model_compat import is_kimi_k3_model
 from app.models import BusinessRuleError, NotFoundError, WorkbenchError
 from app.storage.central_db import CentralDB
 from app.streaming import DeltaSink, StreamCancelled
-from app.upstream_guard import validate_upstream_url
+from app.upstream_guard import NoRedirectHandler, validate_upstream_url
 from app.timeutil import (
     QUOTA_TIMEZONE_NAME,
     month_start_utc,
@@ -93,17 +93,10 @@ def _elapsed_ms(started: float) -> int:
     return max(0, int((time.monotonic() - started) * 1000))
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Never forward Authorization headers to a redirect target."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def _default_transport(url: str, headers: dict, body: bytes, timeout: int) -> tuple[int, str]:
     validate_upstream_url(url)
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    opener = urllib.request.build_opener(_NoRedirectHandler())
+    opener = urllib.request.build_opener(NoRedirectHandler())
     try:
         with opener.open(request, timeout=timeout) as response:
             return response.status, response.read().decode("utf-8", "replace")

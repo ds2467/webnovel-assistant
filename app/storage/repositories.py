@@ -423,6 +423,14 @@ class ChapterRepository:
                 return chapter
         raise NotFoundError("Chapter not found")
 
+    def count(self, root: Path) -> int:
+        """Count chapter files without parsing them (status panels only)."""
+
+        chapter_root = root / "05-正文"
+        if not chapter_root.exists():
+            return 0
+        return sum(1 for _ in chapter_root.rglob("*.md"))
+
     def list(self, root: Path) -> list[ChapterRecord]:
         """Read all chapter files and reject duplicate stable IDs."""
 

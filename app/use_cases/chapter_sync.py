@@ -104,7 +104,7 @@ class ChapterSyncService:
     def status(self, context: ProjectContext) -> SyncStatus:
         settings = self._projects.config_for(context.project_id).cloud_sync
         state = self._state.load(context.root)
-        local_chapters = len(self._records.list(context.root))
+        local_chapters = self._records.count(context.root)
         directory = settings.directory
         if not directory:
             return SyncStatus(
@@ -158,7 +158,14 @@ class ChapterSyncService:
             remote_root = chapters_dir(project_root)
             state = self._state.load(context.root).model_copy(deep=True)
             now = datetime.now(timezone.utc)
-            self._ensure_device(state, payload.device_name)
+            if payload.dry_run:
+                # A preview must not mint an identity that never gets persisted;
+                # report the stored device (empty when this machine never synced).
+                requested_name = (payload.device_name or "").strip()
+                if requested_name:
+                    state.device_name = requested_name[:120]
+            else:
+                self._ensure_device(state, payload.device_name)
             if not payload.dry_run:
                 try:
                     remote_root.mkdir(parents=True, exist_ok=True)
@@ -227,7 +234,7 @@ class ChapterSyncService:
 
             summary = _summarize(results)
             if not payload.dry_run:
-                self._prune_conflicts(state)
+                self._prune_conflicts(context, state)
                 state.last_sync_at = now
                 state.last_result = summary
                 state.updated_at = now
@@ -565,7 +572,7 @@ class ChapterSyncService:
         resolved: SyncConflict, now: datetime,
     ) -> None:
         state.conflicts[index] = resolved
-        self._prune_conflicts(state)
+        self._prune_conflicts(context, state)
         state.updated_at = now
         self._state.save(context.root, state)
 
@@ -593,7 +600,9 @@ class ChapterSyncService:
     ) -> None:
         if dry_run:
             return
-        self._state.write_base(context.root, chapter_id, markdown)
+        previous = state.chapters.get(chapter_id)
+        if previous is None or previous.base_hash != base_hash:
+            self._state.write_base(context.root, chapter_id, markdown)
         state.chapters[chapter_id] = SyncChapterState(
             chapter_id=chapter_id,
             base_hash=base_hash,
@@ -794,10 +803,35 @@ class ChapterSyncService:
             conflict for conflict in state.conflicts if conflict.status == "open"
         ]
 
-    def _prune_conflicts(self, state: SyncDocument) -> None:
+    def _prune_conflicts(self, context: ProjectContext, state: SyncDocument) -> None:
         open_items = [c for c in state.conflicts if c.status == "open"]
         resolved = [c for c in state.conflicts if c.status != "open"]
-        state.conflicts = open_items + resolved[-MAX_RESOLVED_CONFLICTS:]
+        dropped = resolved[: max(0, len(resolved) - MAX_RESOLVED_CONFLICTS)]
+        state.conflicts = open_items + resolved[len(dropped):]
+        for conflict in dropped:
+            self._remove_conflict_copies(context, conflict)
+
+    def _remove_conflict_copies(
+        self, context: ProjectContext, conflict: SyncConflict
+    ) -> None:
+        """Delete archived copies of a conflict that is no longer tracked.
+
+        Pruning only the state used to leave orphaned copies on disk forever:
+        unreachable from the UI yet still consuming space on every new conflict.
+        """
+
+        for relative in (conflict.local_copy, conflict.remote_copy):
+            if not relative:
+                continue
+            try:
+                path = PathGuard.resolve_relative(context.root, relative)
+                path.unlink(missing_ok=True)
+            except (ConflictError, NotFoundError):
+                continue
+            except OSError as exc:
+                logger.warning(
+                    "conflict copy cleanup failed error=%s", type(exc).__name__
+                )
 
 
 def _canonical_markdown(record: ChapterRecord) -> str:

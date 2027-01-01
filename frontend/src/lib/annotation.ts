@@ -71,12 +71,21 @@ export function appendQuoteToInstruction(
   return base ? `${base}\n\n${block}` : block;
 }
 
-/** 在正文里找摘录的首次出现位置；找不到（原文已改）返回 -1。 */
-export function locateQuote(body: string, quote: string): number {
+/** 在正文里找摘录的第 `occurrence` 次出现；找不到返回 -1。 */
+export function locateQuote(body: string, quote: string, occurrence = 0): number {
   const needle = quote.trim();
   if (!needle) return -1;
-  return body.indexOf(needle);
+  let offset = body.indexOf(needle);
+  let index = 0;
+  while (offset >= 0 && index < occurrence) {
+    offset = body.indexOf(needle, offset + needle.length);
+    index += 1;
+  }
+  return offset;
 }
+
+/** 同一个位置的多个批注点需要错开，否则会完全重叠而无法点选。 */
+const DOT_STACK_PX = 16;
 
 export interface AnnotationDot {
   noteId: string;
@@ -92,13 +101,22 @@ export function computeAnnotationDots(
   measure: (offset: number) => number | null,
 ): AnnotationDot[] {
   const dots: AnnotationDot[] = [];
+  // 同一摘录可能出现多次：按出现次序分派，避免所有点都锚到第一段。
+  const occurrences = new Map<string, number>();
+  const usedOffsets = new Map<number, number>();
   for (const note of notes) {
     if (note.status !== "open") continue;
-    const offset = locateQuote(body, note.quote);
+    const needle = note.quote.trim();
+    const nth = occurrences.get(needle) ?? 0;
+    occurrences.set(needle, nth + 1);
+    let offset = locateQuote(body, note.quote, nth);
+    if (offset < 0) offset = locateQuote(body, note.quote, 0);
     if (offset < 0) continue;
-    const top = measure(offset);
-    if (top === null || !Number.isFinite(top)) continue;
-    dots.push({ noteId: note.id, offset, top });
+    const base = measure(offset);
+    if (base === null || !Number.isFinite(base)) continue;
+    const stacked = usedOffsets.get(offset) ?? 0;
+    usedOffsets.set(offset, stacked + 1);
+    dots.push({ noteId: note.id, offset, top: base + stacked * DOT_STACK_PX });
   }
   return dots;
 }

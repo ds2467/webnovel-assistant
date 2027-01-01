@@ -35,8 +35,11 @@ export interface SseFrame {
  * Returns the parsed frames plus the unconsumed remainder of the buffer.
  * Comment lines (`:` heartbeats) are skipped; multiple `data:` lines join with `\n`.
  */
-export function parseSseChunk(buffer: string): { frames: SseFrame[]; rest: string } {
+export function parseSseChunk(
+  buffer: string,
+): { frames: SseFrame[]; rest: string; malformed: number } {
   const frames: SseFrame[] = [];
+  let malformed = 0;
   let rest = buffer.replace(/\r\n/g, "\n");
   let separator = rest.indexOf("\n\n");
   while (separator !== -1) {
@@ -57,10 +60,12 @@ export function parseSseChunk(buffer: string): { frames: SseFrame[]; rest: strin
     try {
       frames.push({ event, data: JSON.parse(dataLines.join("\n")) });
     } catch {
-      // A malformed frame is ignored; the terminal frame still decides the outcome.
+      // Counted so a truncated stream can explain itself instead of reporting a
+      // generic "ended early" error with no diagnostic.
+      malformed += 1;
     }
   }
-  return { frames, rest };
+  return { frames, rest, malformed };
 }
 
 /** Structural surface shared by every domain method group. */
@@ -162,6 +167,7 @@ export class ApiClientCore implements ApiRuntime {
     let buffer = "";
     let result: T | undefined;
     let failure: ApiError | null = null;
+    let malformedFrames = 0;
     try {
       while (failure === null && result === undefined) {
         const { value, done } = await reader.read();
@@ -169,13 +175,17 @@ export class ApiClientCore implements ApiRuntime {
         buffer += decoder.decode(value, { stream: true });
         const parsed = parseSseChunk(buffer);
         buffer = parsed.rest;
+        malformedFrames += parsed.malformed;
         for (const frame of parsed.frames) {
           if (frame.event === "delta") {
             const text = (frame.data as { text?: unknown }).text;
             if (typeof text === "string" && text) handlers.onDelta?.(text);
           } else if (frame.event === "done") {
             result = (frame.data as { result: T }).result;
+            // A terminal frame wins: later frames in the same chunk are noise.
+            break;
           } else if (frame.event === "error") {
+            if (result !== undefined) break;
             const detail = frame.data as { code?: string; message?: string; status?: number };
             failure = new ApiError(
               detail.message ?? "生成失败，请稍后重试",
@@ -192,7 +202,13 @@ export class ApiClientCore implements ApiRuntime {
     }
     if (failure) throw failure;
     if (result === undefined) {
-      throw new ApiError("流式响应提前结束，请重试", "STREAM_INCOMPLETE", 502);
+      throw new ApiError(
+        malformedFrames > 0
+          ? `流式响应中断（${malformedFrames} 个损坏帧），请重试`
+          : "流式响应提前结束，请重试",
+        "STREAM_INCOMPLETE",
+        502,
+      );
     }
     return result;
   }

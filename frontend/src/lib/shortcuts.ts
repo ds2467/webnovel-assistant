@@ -70,25 +70,35 @@ function sanitize(value: unknown): ShortcutBinding | null {
   return { ctrl, shift, alt, key };
 }
 
+// Parsed overrides cached against the raw stored string: `matchShortcut` runs
+// for every keystroke, and re-parsing JSON there was pure overhead.
+let cachedRaw: string | null = null;
+let cachedOverrides: Record<string, ShortcutBinding> = {};
+
 /** 仅返回与默认值不同、且结构合法的覆盖项。 */
 export function loadShortcutOverrides(): Record<string, ShortcutBinding> {
-  const raw = readPreference(STORAGE_KEY);
-  if (!raw) return {};
+  const raw = readPreference(STORAGE_KEY) ?? "";
+  if (raw === cachedRaw) return cachedOverrides;
+  cachedRaw = raw;
+  cachedOverrides = {};
+  if (!raw) return cachedOverrides;
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== "object") return {};
+    if (!parsed || typeof parsed !== "object") return cachedOverrides;
     const result: Record<string, ShortcutBinding> = {};
     for (const def of SHORTCUT_DEFS) {
       const next = sanitize(parsed[def.id]);
       if (next && !sameBinding(next, def.defaults)) result[def.id] = next;
     }
-    return result;
+    cachedOverrides = result;
   } catch {
-    return {};
+    cachedOverrides = {};
   }
+  return cachedOverrides;
 }
 
 function saveShortcutOverrides(overrides: Record<string, ShortcutBinding>): void {
+  cachedRaw = null;
   if (Object.keys(overrides).length === 0) {
     writePreference(STORAGE_KEY, "");
     return;

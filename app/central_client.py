@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -10,10 +11,26 @@ from typing import Any
 from urllib.parse import quote, urlencode
 
 from app.models import WorkbenchError
+from app.streaming import check_stream_abort
+from app.upstream_guard import NoRedirectHandler
 
 DEFAULT_TIMEOUT = 3.0
 STATUS_TIMEOUT = 1.5
 REVALIDATE_TIMEOUT = 1.5
+# Hard cap for a non-streaming reply so a hostile or broken central node cannot
+# exhaust local memory by answering with an unbounded body.
+MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+_OPENER = urllib.request.build_opener(NoRedirectHandler())
+
+
+def _frame_status(value: Any) -> int:
+    """Coerce an SSE error-frame status, falling back to 502 on bad input."""
+
+    try:
+        status = int(value)
+    except (TypeError, ValueError):
+        return 502
+    return status if 100 <= status <= 599 else 502
 
 
 class CentralClient:
@@ -52,8 +69,13 @@ class CentralClient:
         try:
             request = urllib.request.Request(url, data=data, headers=headers, method=method)
             effective_timeout = self.timeout if timeout is None else timeout
-            with urllib.request.urlopen(request, timeout=effective_timeout) as response:
-                raw = response.read().decode("utf-8")
+            with _OPENER.open(request, timeout=effective_timeout) as response:
+                raw_bytes = response.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw_bytes) > MAX_RESPONSE_BYTES:
+                raise WorkbenchError(
+                    "CENTRAL_INVALID_RESPONSE", "中心服务返回的响应过大", 502
+                )
+            raw = raw_bytes.decode("utf-8")
         except urllib.error.HTTPError as error:
             raw = error.read().decode("utf-8", errors="replace")
             message = "中心服务请求失败"
@@ -258,8 +280,9 @@ class CentralClient:
             "Idempotency-Key": key,
         }
         request = urllib.request.Request(url, data=data, headers=headers, method="POST")
+        deadline = time.monotonic() + timeout
         try:
-            response = urllib.request.urlopen(request, timeout=timeout)
+            response = _OPENER.open(request, timeout=timeout)
         except urllib.error.HTTPError as error:
             raise self._http_error(error) from error
         except (ValueError, urllib.error.URLError, TimeoutError, OSError) as error:
@@ -271,7 +294,12 @@ class CentralClient:
         try:
             content_type = (response.headers.get("Content-Type") or "").lower()
             if "text/event-stream" not in content_type:
-                raw = response.read().decode("utf-8")
+                raw_bytes = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(raw_bytes) > MAX_RESPONSE_BYTES:
+                    raise WorkbenchError(
+                        "CENTRAL_INVALID_RESPONSE", "中心服务返回的响应过大", 502
+                    )
+                raw = raw_bytes.decode("utf-8", errors="replace")
                 try:
                     body = json.loads(raw)
                 except ValueError as error:
@@ -286,7 +314,7 @@ class CentralClient:
                 if isinstance(result, dict) and isinstance(result.get("text"), str):
                     on_delta(result["text"])
                 return result or {}
-            return self._read_stream(response, on_delta)
+            return self._read_stream(response, on_delta, deadline)
         finally:
             response.close()
 
@@ -303,10 +331,16 @@ class CentralClient:
         return WorkbenchError(code, message, error.code)
 
     @staticmethod
-    def _read_stream(response, on_delta) -> dict:
+    def _read_stream(response, on_delta, deadline: float) -> dict:
         event = ""
         result: dict | None = None
         for raw_line in response:
+            # A heartbeat must not extend a cancelled or over-deadline stream.
+            check_stream_abort()
+            if time.monotonic() > deadline:
+                raise WorkbenchError(
+                    "CENTRAL_TIMEOUT", "中心服务响应超时，请稍后重试", 504
+                )
             line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
             if not line:
                 event = ""
@@ -341,7 +375,7 @@ class CentralClient:
                 raise WorkbenchError(
                     str(frame.get("code") or "CENTRAL_REQUEST_FAILED"),
                     str(frame.get("message") or "中心服务请求失败"),
-                    int(frame.get("status") or 502),
+                    _frame_status(frame.get("status")),
                 )
         if result is None:
             raise WorkbenchError(

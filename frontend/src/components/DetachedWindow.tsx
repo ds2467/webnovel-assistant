@@ -7,6 +7,9 @@ import { writePreference } from "../lib/preferences";
 
 const HELLO_INTERVAL_MS = 700;
 const CONNECT_TIMEOUT_MS = 8000;
+// Once live, a silent host must degrade the "已同步" badge instead of lying.
+const LIVE_PING_MS = 15000;
+const LIVE_TIMEOUT_MS = 5000;
 
 function updatedLabel(iso: string): string {
   const date = new Date(iso);
@@ -48,15 +51,34 @@ export function DetachedWindow({ spec }: { spec: DetachedSpec }) {
       }
     };
     const onMessage = (event: MessageEvent) => {
+      // Only the window that opened this detached view may inject a snapshot;
+      // origin alone would accept any same-origin tab.
+      if (window.opener && event.source !== window.opener) return;
       if (typeof event.origin === "string" && event.origin && event.origin !== window.location.origin) return;
       const message = parseDetachedMessage(event.data);
       if (!message || message.from !== "host" || message.kind !== kind) return;
       liveRef.current = true;
+      clearLostTimer();
       setSnapshot(message.snapshot);
       setStatus("live");
       document.title = `${message.snapshot.title} · 拆离视图`;
     };
     window.addEventListener("message", onMessage);
+
+    let lostTimer: number | null = null;
+    const clearLostTimer = () => {
+      if (lostTimer !== null) {
+        window.clearTimeout(lostTimer);
+        lostTimer = null;
+      }
+    };
+    const armLostTimer = () => {
+      clearLostTimer();
+      lostTimer = window.setTimeout(() => {
+        lostTimer = null;
+        if (liveRef.current) setStatus("lost");
+      }, LIVE_TIMEOUT_MS);
+    };
 
     const hello = window.setInterval(() => {
       if (liveRef.current) {
@@ -65,12 +87,18 @@ export function DetachedWindow({ spec }: { spec: DetachedSpec }) {
       }
       send("hello");
     }, HELLO_INTERVAL_MS);
+    const ping = window.setInterval(() => {
+      if (!liveRef.current) return;
+      send("refresh");
+      armLostTimer();
+    }, LIVE_PING_MS);
     const timeout = window.setTimeout(() => {
       if (!liveRef.current) setStatus("lost");
     }, CONNECT_TIMEOUT_MS);
     const onWake = () => {
       if (document.visibilityState === "hidden") return;
       send(liveRef.current ? "refresh" : "hello");
+      if (liveRef.current) armLostTimer();
     };
     window.addEventListener("focus", onWake);
     document.addEventListener("visibilitychange", onWake);
@@ -79,7 +107,9 @@ export function DetachedWindow({ spec }: { spec: DetachedSpec }) {
     return () => {
       window.removeEventListener("message", onMessage);
       window.clearInterval(hello);
+      window.clearInterval(ping);
       window.clearTimeout(timeout);
+      clearLostTimer();
       window.removeEventListener("focus", onWake);
       document.removeEventListener("visibilitychange", onWake);
     };

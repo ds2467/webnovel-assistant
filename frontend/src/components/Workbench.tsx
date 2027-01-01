@@ -39,7 +39,7 @@ import { AssistantActionBar } from "./AssistantActionBar";
 import { BackupDialog } from "./BackupDialog";
 import { CloudSyncDialog } from "./CloudSyncDialog";
 import { BiblePanel, type BibleView } from "./BiblePanel";
-import { readPreference, writePreference } from "../lib/preferences";
+import { readPreference, readStringArrayPreference, writePreference } from "../lib/preferences";
 import { EmergencePanel } from "./EmergencePanel";
 import { MarkdownPreviewPane } from "./EditorMarkdownPreview";
 import { EditorWordHud } from "./EditorWordHud";
@@ -72,6 +72,18 @@ import { WorkbenchViewMenu } from "./WorkbenchViewMenu";
 import { WrapUpDialog } from "./WrapUpDialog";
 
 const EMPTY_READ_ONLY_REASONS: string[] = [];
+const EMPTY_COMMANDS: CommandItem[] = [];
+
+// Layout constants that used to be bare numbers sprinkled through the render
+// tree; grouping them keeps the annotation/term-card offsets adjustable.
+const ANNOTATION_DOT_INSET_PX = 28;
+/** 批注点等输入停顿后再测量，避免每次按键都做全文回流。 */
+const ANNOTATION_MEASURE_DEBOUNCE_MS = 160;
+const TERM_CARD_WIDTH_PX = 300;
+const TERM_CARD_HEIGHT_PX = 228;
+const TERM_CARD_MARGIN_PX = 12;
+const TERM_HIDE_DELAY_MS = 180;
+const TERM_BODY_CLIP_CHARS = 110;
 
 const SELECTION_ACTIONS: readonly { key: RewriteAction; label: string }[] = [
   { key: "expand", label: "扩写" },
@@ -158,8 +170,7 @@ export function Workbench({
   const [openTabs, setOpenTabs] = useState<string[]>([]);
   const [splitOpen, setSplitOpen] = useState(false);
   useEffect(() => {
-    const raw = readPreference(`shimo.tabs.${project.projectId}`);
-    setOpenTabs(raw ? (JSON.parse(raw) as string[]) : []);
+    setOpenTabs(readStringArrayPreference(`shimo.tabs.${project.projectId}`));
     setSplitOpen(false);
   }, [project.projectId]);
   useEffect(() => {
@@ -341,9 +352,12 @@ export function Workbench({
       setAnnotationDots((prev) => (prev.length === 0 ? prev : []));
       return;
     }
-    const left = textarea.offsetLeft + textarea.clientWidth - 28;
-    const dots = computeAnnotationDots(editor.body, openChapterNotes, (offset) => measureCaretTop(textarea, offset));
-    setAnnotationDots(dots.map((dot) => ({ noteId: dot.noteId, top: dot.top, left })));
+    const timer = window.setTimeout(() => {
+      const left = textarea.offsetLeft + textarea.clientWidth - ANNOTATION_DOT_INSET_PX;
+      const dots = computeAnnotationDots(editor.body, openChapterNotes, (offset) => measureCaretTop(textarea, offset));
+      setAnnotationDots(dots.map((dot) => ({ noteId: dot.noteId, top: dot.top, left })));
+    }, ANNOTATION_MEASURE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
   }, [selected, openChapterNotes, editor.body, focusMode, focusSettings.fontSize, focusSettings.lineHeight,
     enhance.markdown, rightOpen, leftCollapsed, selectedId]);
 
@@ -357,7 +371,7 @@ export function Workbench({
     || !["clean", "saved"].includes(editor.status)
     || !editor.fileHash;
   // 字数与保存态统一由底部状态栏呈现：liveWords 随输入变化，savedWordCount 为已落盘基线。
-  const liveWords = countWords(editor.body);
+  const liveWords = useMemo(() => countWords(editor.body), [editor.body]);
   const savedWordCount = editor.wordCount;
   const headerWarning = editor.readOnly
     || ["offline", "conflict", "readonly", "recovery", "recovery-invalid", "error"].includes(editor.status);
@@ -585,7 +599,7 @@ export function Workbench({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
-  }, [railDragging, rail]);
+  }, [railDragging, rail.resize]);
 
 
   const refreshBackupStatus = useCallback(async () => {
@@ -768,13 +782,15 @@ export function Workbench({
     hud: enhanceControls.onToggleWordHud,
   };
 
-  commandShortcutRef.current = {
-    chapters: orderedChapters,
-    selectedId,
-    select: selectChapter,
-    snapshot: () => { void createSnapshot("快捷键快照"); },
-    enhance: enhanceToggles,
-  };
+  useEffect(() => {
+    commandShortcutRef.current = {
+      chapters: orderedChapters,
+      selectedId,
+      select: selectChapter,
+      snapshot: () => { void createSnapshot("快捷键快照"); },
+      enhance: enhanceToggles,
+    };
+  });
 
   const clearTermHideTimer = () => {
     if (termHideTimer.current !== null) {
@@ -788,7 +804,7 @@ export function Workbench({
     termHideTimer.current = window.setTimeout(() => {
       termHideTimer.current = null;
       setTermCard(null);
-    }, 180);
+    }, TERM_HIDE_DELAY_MS);
   };
 
   const findTermMark = (target: EventTarget | null): HTMLElement | null => {
@@ -804,11 +820,11 @@ export function Workbench({
     if (!term) return;
     clearTermHideTimer();
     const rect = mark.getBoundingClientRect();
-    const width = 300;
+    const width = TERM_CARD_WIDTH_PX;
     const viewport = typeof window !== "undefined" ? window.innerWidth : 1024;
     const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 768;
-    const left = Math.max(12, Math.min(rect.left, Math.max(12, viewport - width - 16)));
-    const top = Math.max(12, Math.min(rect.bottom + 6, viewportHeight - 228));
+    const left = Math.max(TERM_CARD_MARGIN_PX, Math.min(rect.left, Math.max(TERM_CARD_MARGIN_PX, viewport - width - 16)));
+    const top = Math.max(TERM_CARD_MARGIN_PX, Math.min(rect.bottom + 6, viewportHeight - TERM_CARD_HEIGHT_PX));
     setTermCard({ term, left, top });
   };
 
@@ -1175,7 +1191,10 @@ export function Workbench({
     editor.redo();
   };
 
-  const paletteCommands: CommandItem[] = (() => {
+  // Building ~50 command objects on every keystroke was pure waste: only the
+  // open palette consumes them, so the list is built on demand.
+  const paletteCommands: CommandItem[] = paletteOpen
+    ? (() => {
     const currentIndex = orderedChapters.findIndex((item) => item.id === selectedId);
     const previous = currentIndex > 0 ? orderedChapters[currentIndex - 1] : null;
     const next = currentIndex >= 0 ? orderedChapters[currentIndex + 1] ?? null : null;
@@ -1313,8 +1332,19 @@ export function Workbench({
         disabled: !onExitLibrary, run: () => onExitLibrary?.(),
       },
     ];
-  })();
+  })()
+    : EMPTY_COMMANDS;
 
+
+  // Stable identity keeps the memoised right rail from re-rendering on every
+  // unrelated keystroke.
+  const pendingTasks = useMemo(() => ({
+    candidates: candidates.filter((item) => item.candidate.status === "pending").length,
+    recovery: editor.recoveryCount,
+    conflicts: editor.status === "conflict" ? 1 : 0,
+    memoryPending,
+    onOpenMemory: () => openToolsAt("memory"),
+  }), [candidates, editor.recoveryCount, editor.status, memoryPending, openToolsAt]);
 
   const focusPalette = focusThemeColors(focusSettings.theme);
 
@@ -1384,7 +1414,17 @@ export function Workbench({
           <ChapterSidebar projectName={project.name} chapters={chapters} volumes={volumes} selectedId={selectedId}
             busy={navigationBusy} readOnly={readOnly} error={actionError}
             mode={leftMode} onModeChange={changeLeftMode}
-            onSelect={selectChapter} onCreate={createChapter}
+            onSelect={selectChapter}
+            onCreate={async (title, volume) => {
+              const created = await createChapter(title, volume);
+              // Creating the first chapter from the empty-library Today page must
+              // land in the editor instead of leaving the user on the digest.
+              if (created) {
+                setTodayOpen(false);
+                setTodayJustWrappedUp(false);
+              }
+              return created;
+            }}
             onRename={renameChapter} onDelete={deleteChapter}
             onToggleStatus={toggleChapterStatus}
             onCreateVolume={createVolume} onRenameVolume={renameVolume}
@@ -1786,7 +1826,7 @@ export function Workbench({
               {termCard.term.entry.body && (
                 <p className="editor-term-body">
                   {termCard.term.entry.body.length > 110
-                    ? `${termCard.term.entry.body.slice(0, 110)}…`
+                    ? `${termCard.term.entry.body.slice(0, TERM_BODY_CLIP_CHARS)}…`
                     : termCard.term.entry.body}
                 </p>
               )}
@@ -1826,13 +1866,7 @@ export function Workbench({
         railDragging={railDragging} onRailResizeStart={onRailResizeStart}
         volumes={volumes}
         onLocateSearch={handleLocateSearch}
-        pendingTasks={{
-          candidates: candidates.filter((item) => item.candidate.status === "pending").length,
-          recovery: editor.recoveryCount,
-          conflicts: editor.status === "conflict" ? 1 : 0,
-          memoryPending,
-          onOpenMemory: () => openToolsAt("memory"),
-        }}
+        pendingTasks={pendingTasks}
         onClose={closeStatusSidebar} /></div>
     </div>
     <WorkbenchStatusBar api={api} project={project} chapter={selected ?? null}

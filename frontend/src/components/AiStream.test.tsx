@@ -71,7 +71,8 @@ it("test_草稿流式生成_边收边渲染并在完成后展示结果", async (
 
   const status = await screen.findByLabelText("流式生成中");
   expect(status).toHaveTextContent("正在生成草稿");
-  expect(status).toHaveTextContent("已收到 12 字");
+  // Deltas are flushed in batches, so the live text arrives a frame later.
+  await waitFor(() => expect(status).toHaveTextContent("已收到 12 字"));
   expect(status).toHaveTextContent("雨还在下，林岚踏进客栈。");
   expect(screen.getByRole("button", { name: "取消生成" })).toBeEnabled();
   expect(generateDraft.mock.calls[0][2]).toEqual(expect.objectContaining({
@@ -102,7 +103,9 @@ it("test_草稿流式生成_取消不留结果并可重试", async () => {
   await screen.findByText(/本章任务/);
   await userEvent.click(screen.getByLabelText("确认发送上下文"));
   await userEvent.click(screen.getByRole("button", { name: "生成候选草稿" }));
-  expect(await screen.findByLabelText("流式生成中")).toHaveTextContent("半句");
+  expect(await screen.findByLabelText("流式生成中")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByLabelText("流式生成中")).toHaveTextContent("半句"));
 
   await userEvent.click(screen.getByRole("button", { name: "取消生成" }));
 

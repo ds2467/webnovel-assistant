@@ -111,11 +111,13 @@ def test_client_middleware_skips_remote_check_for_static_and_status(tmp_path: Pa
 def test_central_client_probe_timeouts_are_short(monkeypatch) -> None:
     seen: list[float] = []
 
-    def fake_urlopen(request, timeout=None):
-        seen.append(float(timeout or 0))
-        raise urllib.error.URLError("unreachable")
+    class _FakeOpener:
+        def open(self, request, timeout=None):
+            seen.append(float(timeout or 0))
+            raise urllib.error.URLError("unreachable")
 
-    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    # Probes go through the shared no-redirect opener, so that is the seam to stub.
+    monkeypatch.setattr("app.central_client._OPENER", _FakeOpener())
     from app.central_client import CentralClient
 
     central = CentralClient("http://127.0.0.1:9")

@@ -5,6 +5,26 @@ import {
 } from "./annotation";
 import type { ReviewNote } from "../types";
 
+it("test_批注点_同一摘录按出现次序定位且重叠时错开", () => {
+  const repeated = "她笑了。\n她走了。\n她笑了。";
+  const notes = [
+    note({ id: "n-1", quote: "她笑了。" }),
+    note({ id: "n-2", quote: "她笑了。" }),
+  ];
+  const offsets: number[] = [];
+  const dots = computeAnnotationDots(repeated, notes, (offset) => {
+    offsets.push(offset);
+    return 100;
+  });
+  // 第二条批注落在第二次出现处，而不是与第一条完全重叠。
+  expect(offsets).toEqual([0, repeated.indexOf("她笑了。", 1)]);
+  expect(dots.map((dot) => dot.noteId)).toEqual(["n-1", "n-2"]);
+
+  const single = computeAnnotationDots("她笑了。", notes, () => 100);
+  expect(single).toHaveLength(2);
+  expect(single[1].top).toBeGreaterThan(single[0].top);
+});
+
 const body = "第一段。\n第二段文字。\n第三段。\n第四段文字。";
 
 const note = (over: Partial<ReviewNote>): ReviewNote => ({

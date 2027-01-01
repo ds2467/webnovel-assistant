@@ -60,10 +60,43 @@ DEFAULT_HEARTBEAT_SECONDS = 10.0
 _ACTIVE_SINK: contextvars.ContextVar[DeltaSink | None] = contextvars.ContextVar(
     "shimo_active_delta_sink", default=None
 )
+_ACTIVE_ABORT: contextvars.ContextVar[threading.Event | None] = contextvars.ContextVar(
+    "shimo_stream_abort", default=None
+)
 
 
 class StreamCancelled(Exception):
     """The SSE consumer went away; the worker must stop and keep nothing."""
+
+
+def current_stream_abort() -> threading.Event | None:
+    """Return the cancellation event bound to the current worker, if any."""
+
+    return _ACTIVE_ABORT.get()
+
+
+def check_stream_abort() -> None:
+    """Raise ``StreamCancelled`` as soon as the SSE consumer has gone away.
+
+    Streaming transports call this per received line (heartbeats included) so a
+    model that stays silent for a long time cannot keep running — and billing —
+    after the browser closed the stream.
+    """
+
+    abort = _ACTIVE_ABORT.get()
+    if abort is not None and abort.is_set():
+        raise StreamCancelled()
+
+
+@contextmanager
+def stream_cancellation(abort: threading.Event | None):
+    """Bind the cancellation event that streaming transports poll per line."""
+
+    token = _ACTIVE_ABORT.set(abort)
+    try:
+        yield abort
+    finally:
+        _ACTIVE_ABORT.reset(token)
 
 
 def current_delta_sink() -> DeltaSink | None:
@@ -147,7 +180,9 @@ async def generation_events(
             put("delta", text)
 
     def worker() -> None:
-        with delta_sink(sink):
+        with delta_sink(sink), stream_cancellation(cancelled):
+            if cancelled.is_set():
+                return
             try:
                 result = run()
             except BaseException as exc:  # noqa: BLE001 - forwarded as an error frame
@@ -182,10 +217,13 @@ __all__ = [
     "SSE_HEADERS",
     "SSE_MEDIA_TYPE",
     "StreamCancelled",
+    "check_stream_abort",
     "current_delta_sink",
+    "current_stream_abort",
     "delta_sink",
     "error_payload",
     "generation_events",
     "sse_frame",
     "sse_generation",
+    "stream_cancellation",
 ]

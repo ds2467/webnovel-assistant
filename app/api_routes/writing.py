@@ -16,6 +16,59 @@ from app.api_common import (
 from app.models import *  # noqa: F401,F403
 from app.streaming import sse_generation
 
+logger = logging.getLogger("writing_workbench")
+
+
+def _audit_generation(
+    operation: str,
+    context,
+    fields: dict[str, object],
+    model: str,
+    tokens: int,
+) -> None:
+    """Write one audit line for a completed generation.
+
+    Both the blocking and streaming variants funnel through this helper so a
+    new audit field only has to be added in one place.
+    """
+
+    extras = " ".join(f"{name}={value}" for name, value in fields.items())
+    project = f"project_id={context.project_id} " if context is not None else ""
+    logger.info(
+        "audit operation=%s %s%smodel=%s tokens=%d",
+        operation,
+        project,
+        f"{extras} " if extras else "",
+        model,
+        tokens,
+    )
+
+
+def _stream_generation(
+    request: Request,
+    project_id: str,
+    payload,
+    service,
+    operation: str,
+    audit_fields,
+):
+    """Serve one generation over SSE with the shared auth, key and audit path."""
+
+    require_write(request)
+    context = project_context(request, project_id, write=True)
+    key = required_header(request, "Idempotency-Key")
+
+    def run():
+        result = service.generate(context, payload, key)
+        model = getattr(result, "model", "")
+        tokens = getattr(result, "totalTokens", None)
+        if tokens is None:
+            tokens = getattr(result, "total_tokens", 0)
+        _audit_generation(operation, context, audit_fields(result), model, tokens)
+        return result
+
+    return sse_generation(run)
+
 
 def register_writing_routes(app: FastAPI) -> None:
     @app.get("/api/v1/projects/{project_id}/style-profile")
@@ -249,20 +302,14 @@ def register_writing_routes(app: FastAPI) -> None:
         the blocking endpoint; only the transport differs.
         """
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.draft_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=draft_generate project_id=%s chapter_id=%s model=%s tokens=%d",
-                context.project_id, payload.chapterId, result.model, result.totalTokens,
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.draft_service,
+            "draft_generate",
+            lambda result: {"chapter_id": payload.chapterId},
+        )
 
     # --- 2.0 A11 extension: AI continuation & AI review (right-rail assistant) ---
 
@@ -297,20 +344,14 @@ def register_writing_routes(app: FastAPI) -> None:
     def continue_generate_stream(project_id: str, payload: ContinueGenerateRequest, request: Request):
         """SSE variant of continuation generation."""
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.continue_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=continue_generate project_id=%s chapter_id=%s model=%s tokens=%d",
-                context.project_id, payload.chapterId, result.model, result.totalTokens,
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.continue_service,
+            "continue_generate",
+            lambda result: {"chapter_id": payload.chapterId},
+        )
 
     @app.get("/api/v1/projects/{project_id}/review/context-preview")
     def review_context_preview(
@@ -342,20 +383,17 @@ def register_writing_routes(app: FastAPI) -> None:
     def review_generate_stream(project_id: str, payload: ReviewGenerateRequest, request: Request):
         """SSE variant of AI review generation (raw model progress, final findings)."""
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.review_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=review_generate project_id=%s chapter_id=%s model=%s tokens=%d findings=%d",
-                context.project_id, payload.chapterId, result.model, result.totalTokens, len(result.findings),
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.review_service,
+            "review_generate",
+            lambda result: {
+                "chapter_id": payload.chapterId,
+                "findings": len(result.findings),
+            },
+        )
 
     # --- 2.0 right-rail extension: AI detailed outline & AI de-flavor (去味) ---
 
@@ -422,20 +460,17 @@ def register_writing_routes(app: FastAPI) -> None:
     def outline_ai_generate_stream(project_id: str, payload: OutlineGenerateRequest, request: Request):
         """SSE variant of the AI detailed-outline generator."""
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.outline_ai_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=outline_ai_generate project_id=%s chapter_id=%s model=%s tokens=%d scenes=%d",
-                context.project_id, payload.chapterId, result.model, result.totalTokens, len(result.scenes),
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.outline_ai_service,
+            "outline_ai_generate",
+            lambda result: {
+                "chapter_id": payload.chapterId,
+                "scenes": len(result.scenes),
+            },
+        )
 
     @app.get("/api/v1/projects/{project_id}/deflavor/context-preview")
     def deflavor_context_preview(
@@ -467,20 +502,14 @@ def register_writing_routes(app: FastAPI) -> None:
     def deflavor_generate_stream(project_id: str, payload: DeflavorGenerateRequest, request: Request):
         """SSE variant of de-flavoring (AI candidate rewrite)."""
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.deflavor_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=deflavor_generate project_id=%s chapter_id=%s model=%s tokens=%d",
-                context.project_id, payload.chapterId, result.model, result.totalTokens,
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.deflavor_service,
+            "deflavor_generate",
+            lambda result: {"chapter_id": payload.chapterId},
+        )
 
     # ---- P0-1: selection-scoped AI rewrite (advisory, nothing persisted) ----
 
@@ -516,20 +545,17 @@ def register_writing_routes(app: FastAPI) -> None:
     def rewrite_generate_stream(project_id: str, payload: RewriteGenerateRequest, request: Request):
         """SSE variant of selection-scoped rewrite (still never auto-applied)."""
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.rewrite_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=rewrite_generate project_id=%s chapter_id=%s action=%s model=%s tokens=%d",
-                context.project_id, payload.chapterId, payload.action, result.model, result.totalTokens,
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.rewrite_service,
+            "rewrite_generate",
+            lambda result: {
+                "chapter_id": payload.chapterId,
+                "action": payload.action,
+            },
+        )
 
     # ---- P0-2: local compliance check + one-click formatting (no model) ----
 
@@ -591,20 +617,14 @@ def register_writing_routes(app: FastAPI) -> None:
     ):
         """SSE variant of the title / synopsis generator."""
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.book_meta_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=book_meta_generate project_id=%s kind=%s model=%s tokens=%d items=%d",
-                context.project_id, payload.kind, result.model, result.totalTokens, len(result.items),
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.book_meta_service,
+            "book_meta_generate",
+            lambda result: {"kind": payload.kind, "items": len(result.items)},
+        )
 
     # ---- P1-5: creative toolbox (golden opening / golden finger / names) ----
 
@@ -644,20 +664,14 @@ def register_writing_routes(app: FastAPI) -> None:
     ):
         """SSE variant of the creative toolbox generator."""
 
-        require_write(request)
-        context = project_context(request, project_id, write=True)
-        key = required_header(request, "Idempotency-Key")
-        service = request.app.state.creative_service
-
-        def run():
-            result = service.generate(context, payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=creative_generate project_id=%s kind=%s model=%s tokens=%d items=%d",
-                context.project_id, payload.kind, result.model, result.total_tokens, len(result.items),
-            )
-            return result
-
-        return sse_generation(run)
+        return _stream_generation(
+            request,
+            project_id,
+            payload,
+            request.app.state.creative_service,
+            "creative_generate",
+            lambda result: {"kind": payload.kind, "items": len(result.items)},
+        )
 
     # ---- Standalone creative studio (app-level idea scratchpad, outside any project) ----
 
@@ -723,9 +737,12 @@ def register_writing_routes(app: FastAPI) -> None:
 
         def run():
             result = service.generate(payload, key)
-            logging.getLogger("writing_workbench").info(
-                "audit operation=creative_studio_generate kind=%s model=%s tokens=%d items=%d",
-                payload.kind, result.model, result.total_tokens, len(result.items),
+            _audit_generation(
+                "creative_studio_generate",
+                None,
+                {"kind": payload.kind, "items": len(result.items)},
+                result.model,
+                result.total_tokens,
             )
             return result
 

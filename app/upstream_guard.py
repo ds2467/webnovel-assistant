@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import urllib.request
 from urllib.parse import urlsplit
 
 from app.models import BusinessRuleError
@@ -25,6 +26,13 @@ BLOCKED_HOSTNAMES = frozenset({
     "instance-data",
     "instance-data.ec2.internal",
 })
+
+
+class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect so bearer tokens never reach another host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def is_forbidden_ip(ip_text: str, *, allow_loopback: bool = True) -> bool:

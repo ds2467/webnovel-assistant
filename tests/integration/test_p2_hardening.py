@@ -183,11 +183,18 @@ def test_central_channel_create_rejects_metadata_url(tmp_path: Path) -> None:
 
 
 def test_default_transports_disable_redirects() -> None:
-    from app.llm_gateway import _NoRedirectHandler as LocalNoRedirect
-    from app.use_cases.central_models import _NoRedirectHandler as CentralNoRedirect
+    import app.central_client as central_client
+    from app.upstream_guard import NoRedirectHandler
 
-    for handler in (LocalNoRedirect, CentralNoRedirect):
-        assert handler().redirect_request(None, None, 302, "Found", {}, "https://evil.test") is None
+    assert NoRedirectHandler().redirect_request(
+        None, None, 302, "Found", {}, "https://evil.test"
+    ) is None
+    # Both transports share the handler; the central client must not fall back to
+    # the default redirecting urlopen.
+    assert any(
+        isinstance(handler, NoRedirectHandler)
+        for handler in central_client._OPENER.handlers
+    )
 
 
 # --- P2-3: admin console SSO ticket -------------------------------------

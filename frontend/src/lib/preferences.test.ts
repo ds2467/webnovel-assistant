@@ -34,6 +34,20 @@ it("test_界面偏好_账号切换清理本账号缓存但保留无关键", () =
   expect(readPreference("shimo.unrelated")).toBe("keep");
 });
 
+it("test_界面偏好_账号切换清理新增的外观与标签缓存", () => {
+  window.localStorage.setItem("shimo.left.mode", "library");
+  window.localStorage.setItem("shimo.theme", "ink");
+  window.localStorage.setItem("shimo.tabs.p-1", JSON.stringify(["c-1"]));
+  window.localStorage.setItem("shimo.window.bounds.review", JSON.stringify({ left: 1, top: 2, width: 700, height: 800 }));
+  window.localStorage.setItem("shimo.unrelated", "keep");
+  resetLocalPreferencesCache();
+  expect(readPreference("shimo.left.mode")).toBeNull();
+  expect(readPreference("shimo.theme")).toBeNull();
+  expect(readPreference("shimo.tabs.p-1")).toBeNull();
+  expect(readPreference("shimo.window.bounds.review")).toBeNull();
+  expect(readPreference("shimo.unrelated")).toBe("keep");
+});
+
 it("test_界面偏好_改动同时写缓存并回写后端", () => {
   const savePreferences = vi.fn().mockResolvedValue({ navCollapsed: false, railWidths: {} });
   setPreferenceSink({ savePreferences } as unknown as WorkbenchApi);

@@ -38,6 +38,28 @@ const analysis: BookAnalysisRecord = {
   },
 };
 
+it("test_窗口特性_记忆位置离开可视区时改为居中", () => {
+  const onScreen = windowFeatures("review", { left: 40, top: 50, width: 700, height: 800 }, {
+    availWidth: 1920, availHeight: 1080, availLeft: 0, availTop: 0,
+  });
+  expect(onScreen).toContain("left=40");
+  expect(onScreen).toContain("top=50");
+
+  // 拔掉副屏后记住的坐标落在工作区外：必须回到主屏中央而不是开到看不见的地方。
+  const offScreen = windowFeatures("review", { left: 4000, top: 2600, width: 700, height: 800 }, {
+    availWidth: 1920, availHeight: 1080, availLeft: 0, availTop: 0,
+  });
+  expect(offScreen).toContain("left=610");
+  expect(offScreen).toContain("top=140");
+});
+
+it("test_拆离快照_分节条目形状非法时拒绝接收", () => {
+  const invalid = hostSnapshotMessage("review", {
+    kind: "review", title: "复盘", sections: [{ label: "可疑点", items: null }],
+  } as unknown as Parameters<typeof hostSnapshotMessage>[1]);
+  expect(parseDetachedMessage(invalid)).toBeNull();
+});
+
 it("test_拆离规格_URL往返与非法参数拒绝", () => {
   expect(parseDetachedSpec("")).toBeNull();
   expect(parseDetachedSpec("?detached=bogus&projectId=p-1")).toBeNull();

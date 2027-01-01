@@ -13,6 +13,9 @@ import { readPreference } from "./preferences";
 export interface DetachedWindowHandle {
   closed: boolean;
   focus?: () => void;
+  close?: () => void;
+  /** Readable for same-origin windows: used to confirm a reused handle still shows the detached page. */
+  location?: { href: string };
   postMessage: (message: unknown, targetOrigin: string) => void;
 }
 
@@ -81,13 +84,30 @@ export function createDetachedHost(env: DetachedHostEnv = {}): DetachedHost {
       snapshots.set(spec.kind, snapshot);
       const existing = handles.get(spec.kind);
       if (existing && !existing.closed) {
+        // A reused handle may have navigated away from the detached page (reload
+        // to the main app); messaging it would look successful but show nothing.
+        let stillDetached = true;
         try {
-          existing.focus?.();
+          const href = existing.location?.href;
+          if (typeof href === "string" && href) stillDetached = href.includes(`detached=${spec.kind}`);
         } catch {
-          // 聚焦失败不影响快照推送。
+          stillDetached = true;
         }
-        deliver(spec.kind);
-        return { ok: true, reused: true };
+        if (stillDetached) {
+          try {
+            existing.focus?.();
+          } catch {
+            // 聚焦失败不影响快照推送。
+          }
+          deliver(spec.kind);
+          return { ok: true, reused: true };
+        }
+        try {
+          existing.close?.();
+        } catch {
+          // 关闭失败时下面会重新开窗覆盖句柄。
+        }
+        handles.delete(spec.kind);
       }
       const url = buildDetachedUrl(baseHref(), spec);
       const features = windowFeatures(spec.kind, readBounds(spec.kind), screenOf());
@@ -109,12 +129,12 @@ export function createDetachedHost(env: DetachedHostEnv = {}): DetachedHost {
       const message = parseDetachedMessage(event.data);
       if (!message || message.from !== "view") return null;
       const currentOrigin = origin();
-      if (typeof event.origin === "string" && event.origin && currentOrigin && event.origin !== currentOrigin) {
-        return null;
-      }
+      // Strict allow-list: a message without a matching origin or source is not
+      // from one of our own detached windows.
+      if (!currentOrigin || event.origin !== currentOrigin) return null;
       const handle = handles.get(message.kind);
       if (!handle || handle.closed) return null;
-      if (event.source && event.source !== (handle as unknown)) return null;
+      if (event.source !== (handle as unknown)) return null;
       if (message.type === "hello" || message.type === "refresh") deliver(message.kind);
       return { kind: message.kind, type: message.type };
     },

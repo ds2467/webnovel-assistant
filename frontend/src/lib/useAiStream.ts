@@ -1,5 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { messageOf } from "./errors";
+
+/** Deltas are coalesced into one render per window instead of per token. */
+const DELTA_FLUSH_MS = 50;
 
 /** Handlers handed to an API generation call so it streams over SSE. */
 export interface AiStreamHandlers {
@@ -63,6 +66,44 @@ export function useAiStream<T>() {
   const [liveText, setLiveText] = useState("");
   const [cancelled, setCancelled] = useState(false);
   const controllerRef = useRef<AbortController | null>(null);
+  // Monotonic generation id: only the newest run may touch the shared state, so
+  // a superseded run's catch/finally can never clear the live run's UI.
+  const runIdRef = useRef(0);
+  const bufferRef = useRef("");
+  const flushRef = useRef<number | null>(null);
+
+  const stopFlush = useCallback(() => {
+    if (flushRef.current !== null) {
+      window.clearTimeout(flushRef.current);
+      flushRef.current = null;
+    }
+    bufferRef.current = "";
+  }, []);
+
+  const flushLiveText = useCallback(() => {
+    flushRef.current = null;
+    const pending = bufferRef.current;
+    if (!pending) return;
+    bufferRef.current = "";
+    setLiveText((previous) => previous + pending);
+  }, []);
+
+  const scheduleFlush = useCallback(() => {
+    if (flushRef.current !== null) return;
+    flushRef.current = window.setTimeout(flushLiveText, DELTA_FLUSH_MS);
+  }, [flushLiveText]);
+
+  // Leaving the page must abort the SSE request: the server keeps billing until
+  // the connection closes, and a later setState would hit an unmounted hook.
+  useEffect(
+    () => () => {
+      runIdRef.current += 1;
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+      stopFlush();
+    },
+    [stopFlush],
+  );
 
   const run = useCallback(
     async (
@@ -70,8 +111,11 @@ export function useAiStream<T>() {
       messages: AiStreamMessages,
     ): Promise<T | null> => {
       controllerRef.current?.abort();
+      const runId = ++runIdRef.current;
       const controller = new AbortController();
       controllerRef.current = controller;
+      const isCurrent = () => runIdRef.current === runId;
+      stopFlush();
       setBusy(true);
       setError("");
       setResult(null);
@@ -80,14 +124,17 @@ export function useAiStream<T>() {
       try {
         const next = await task({
           onDelta: (text) => {
-            if (controller.signal.aborted) return;
-            setLiveText((previous) => previous + text);
+            if (controller.signal.aborted || !isCurrent()) return;
+            bufferRef.current += text;
+            scheduleFlush();
           },
           signal: controller.signal,
         });
-        if (!controller.signal.aborted) setResult(next);
+        if (controller.signal.aborted || !isCurrent()) return null;
+        setResult(next);
         return next;
       } catch (err) {
+        if (!isCurrent()) return null;
         if (isAbortError(err) || controller.signal.aborted) {
           setCancelled(true);
           setError(messages.cancel ?? STREAM_CANCELLED_MESSAGE);
@@ -97,27 +144,32 @@ export function useAiStream<T>() {
         return null;
       } finally {
         if (controllerRef.current === controller) controllerRef.current = null;
-        setBusy(false);
-        setLiveText("");
+        if (isCurrent()) {
+          stopFlush();
+          setBusy(false);
+          setLiveText("");
+        }
       }
     },
-    [],
+    [scheduleFlush, stopFlush],
   );
 
   const cancel = useCallback(() => {
     controllerRef.current?.abort();
   }, []);
 
-  /** Abort any in-flight call (unmount) and clear the slot. */
+  /** Abort any in-flight call (unmount, chapter switch) and clear the slot. */
   const reset = useCallback(() => {
+    runIdRef.current += 1;
     controllerRef.current?.abort();
     controllerRef.current = null;
+    stopFlush();
     setResult(null);
     setError("");
     setLiveText("");
     setCancelled(false);
     setBusy(false);
-  }, []);
+  }, [stopFlush]);
 
   return { result, error, busy, liveText, cancelled, run, cancel, reset, setError, setResult };
 }

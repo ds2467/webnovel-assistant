@@ -19,6 +19,8 @@ from app.models import ConflictError
 from app.storage.idempotency import IdempotencyStore
 from app.use_cases.bounded_cache import BoundedIdempotencyCache
 
+IDEMPOTENCY_LOCK_STRIPES = 64
+
 logger = logging.getLogger("writing_workbench")
 
 ResultT = TypeVar("ResultT")
@@ -56,8 +58,16 @@ class IdempotentExecutor:
 
     def __init__(self, store: IdempotencyStore | None = None):
         self._results = BoundedIdempotencyCache()
-        self._lock = threading.RLock()
+        # Stripe the lock instead of one global mutex: an in-flight generation
+        # must not serialise unrelated projects (or unrelated operations on the
+        # same project) while it waits on the model provider.
+        self._locks = [threading.RLock() for _ in range(IDEMPOTENCY_LOCK_STRIPES)]
         self._store = store if store is not None else default_idempotency_store()
+
+    def _lock_for(self, cache_key: tuple[str, str, str]) -> threading.RLock:
+        """Pick the bounded stripe guarding one idempotency key."""
+
+        return self._locks[hash(cache_key) % IDEMPOTENCY_LOCK_STRIPES]
 
     def execute(
         self,
@@ -71,7 +81,7 @@ class IdempotentExecutor:
 
         cache_key = (str(project_id), operation, key)
         persist_key = json.dumps(list(cache_key), ensure_ascii=False, separators=(",", ":"))
-        with self._lock:
+        with self._lock_for(cache_key):
             cached = self._results.get(cache_key, fingerprint)
             if cached is not None:
                 return cached  # type: ignore[return-value]

@@ -23,7 +23,8 @@ describe("useAiStream", () => {
       captured?.onDelta("雨");
       captured?.onDelta("夜");
     });
-    expect(result.current.liveText).toBe("雨夜");
+    // Deltas are coalesced into one render window instead of one per token.
+    await waitFor(() => expect(result.current.liveText).toBe("雨夜"));
 
     await act(async () => {
       finish?.("雨夜成稿");
@@ -33,6 +34,37 @@ describe("useAiStream", () => {
     expect(result.current.result).toBe("雨夜成稿");
     expect(result.current.liveText).toBe("");
     expect(result.current.error).toBe("");
+  });
+
+  it("test_流式Hook_旧调用被新调用取代后不再改动忙碌态与结果", async () => {
+    const { result } = renderHook(() => useAiStream<string>());
+    type Task = { handlers: AiStreamHandlers; resolve: (value: string) => void };
+    const tasks: Task[] = [];
+    const task = (handlers: AiStreamHandlers) => new Promise<string>((resolve, reject) => {
+      handlers.signal.addEventListener("abort", () => {
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      });
+      tasks.push({ handlers, resolve });
+    });
+
+    let first: Promise<string | null> = Promise.resolve(null);
+    let second: Promise<string | null> = Promise.resolve(null);
+    act(() => { first = result.current.run(task, { fallback: "生成失败" }); });
+    await act(async () => { second = result.current.run(task, { fallback: "生成失败" }); });
+
+    await act(async () => { await first; });
+    // The superseded run must not report "cancelled" or flip busy off.
+    expect(result.current.busy).toBe(true);
+    expect(result.current.error).toBe("");
+    expect(result.current.cancelled).toBe(false);
+
+    await act(async () => {
+      tasks[1].handlers.onDelta("新文本");
+      tasks[1].resolve("新结果");
+      await second;
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.result).toBe("新结果");
   });
 
   it("test_流式Hook_取消后不落结果并给出取消说明", async () => {

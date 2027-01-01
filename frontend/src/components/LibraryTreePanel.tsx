@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkbenchApi } from "../api/client";
 import { messageOf } from "../lib/errors";
 import {
@@ -16,6 +16,8 @@ export type LibraryModule = "analysis" | "prompts" | "cards";
 
 /** 分组顺序偏好：仅走浏览器缓存（后端 UiPreferences 无此字段，不改后端契约）。 */
 export const LIBRARY_ORDER_KEY = "shimo.library.groupOrder";
+/** 顺序提示是操作回执而不是状态：显示几秒后自动消失，避免读屏器重复播报。 */
+const ORDER_NOTICE_MS = 4000;
 const GROUP_ORDER_LABELS: Record<LibraryGroupKey, string> = {
   settings: "设定", characters: "角色", glossary: "词条", outline: "大纲",
   memos: "备忘录", records: "记录", materials: "资料", assets: "资产",
@@ -92,6 +94,8 @@ export function LibraryTreePanel({
       bible, outline, memos, materials, summaries, foreshadows, memory, analyses, style, prompts, cards,
     ]) => {
       if (cancelled) return;
+      // Reset the busy flag before the early return above would ever leave it on.
+      setLoading(false);
       const styleDoc = style.value?.document;
       setData({
         bible: bible.value?.entries ?? [],
@@ -117,9 +121,12 @@ export function LibraryTreePanel({
       setPartialError([
         bible, outline, memos, materials, summaries, foreshadows, memory, analyses, style, prompts, cards,
       ].some((result) => result.failed));
-      setLoading(false);
     });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // The panel is hidden, not unmounted: a stuck spinner would flash on return.
+      setLoading(false);
+    };
   }, [active, api, projectId, refreshNonce]);
 
   const groups = useMemo(() => applyGroupOrder(buildLibraryTree(data), groupOrder), [data, groupOrder]);
@@ -159,7 +166,12 @@ export function LibraryTreePanel({
         setSearchNote(`全文检索失败（${messageOf(err, "可能是索引尚未建立")}）。`);
       })
       .finally(() => { if (!cancelled) setSearching(false); });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // Hidden rather than unmounted: leaving `searching` on would show a stale
+      // spinner the next time this tab becomes visible.
+      setSearching(false);
+    };
   }, [active, keyword, api, projectId, refreshNonce]);
 
   const merged = useMemo(() => mergeSearchHits(serverHits, localHits), [serverHits, localHits]);
@@ -194,10 +206,25 @@ export function LibraryTreePanel({
     return hit.target ? targetEnabled(hit.target) : false;
   };
 
+  const orderNoticeTimer = useRef<number | null>(null);
+
+  const showOrderNotice = (notice: string) => {
+    if (orderNoticeTimer.current !== null) window.clearTimeout(orderNoticeTimer.current);
+    setOrderNotice(notice);
+    orderNoticeTimer.current = window.setTimeout(() => {
+      orderNoticeTimer.current = null;
+      setOrderNotice("");
+    }, ORDER_NOTICE_MS);
+  };
+
+  useEffect(() => () => {
+    if (orderNoticeTimer.current !== null) window.clearTimeout(orderNoticeTimer.current);
+  }, []);
+
   const commitOrder = (next: LibraryGroupKey[], notice: string) => {
     setGroupOrder(next);
     writePreference(LIBRARY_ORDER_KEY, JSON.stringify(next));
-    setOrderNotice(notice);
+    showOrderNotice(notice);
   };
 
   const moveGroup = (
@@ -212,15 +239,16 @@ export function LibraryTreePanel({
   const moveGroupByStep = (key: LibraryGroupKey, step: -1 | 1) => {
     const all = groups.map((group) => group.key);
     const index = all.indexOf(key);
+    if (index === -1) return;
     const neighbor = all[index + step];
-    if (index === -1 || !neighbor) return;
+    if (!neighbor) return;
     moveGroup(key, neighbor, all, `已固定分组顺序：「${labelOf(key)}」移到第 ${index + step + 1} 位。`);
   };
 
   const resetOrder = () => {
     setGroupOrder([]);
     writePreference(LIBRARY_ORDER_KEY, "");
-    setOrderNotice("已恢复默认分组顺序。");
+    showOrderNotice("已恢复默认分组顺序。");
   };
 
   const toggleGroup = (key: LibraryGroupKey) => {

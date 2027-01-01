@@ -20,15 +20,10 @@ class CheckupService:
         self._styles = StyleProfileRepository()
 
     def run(self, context: ProjectContext, chapter_id: str) -> CheckupReport:
-        record = next(
-            (
-                item for item in self._chapters.list(context.root)
-                if item.metadata.id == chapter_id
-            ),
-            None,
-        )
-        if record is None:
-            raise NotFoundError("章节不存在")
+        try:
+            record = self._chapters.get(context.root, chapter_id)
+        except NotFoundError:
+            raise NotFoundError("章节不存在") from None
         document = self._styles.get(context.root)
         banned = [item.term for item in document.banned.values()]
         outcome = build_checkup(

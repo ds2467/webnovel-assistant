@@ -107,7 +107,7 @@ class MemoryService:
         for record in ordered:
             if not (record.body or "").strip():
                 continue
-            current_hash = body_hash(record.body)
+            current_hash = record.metadata.content_hash or body_hash(record.body)
             extracted = document.extractions.get(record.metadata.id)
             if extracted is not None and extracted.body_hash == current_hash:
                 continue
@@ -487,12 +487,26 @@ class MemoryService:
         excerpt = fit_planted_excerpt(record.body, item.evidence, item.subject)
         if not excerpt:
             raise BusinessRuleError("本章正文为空或无法定位埋点摘录，无法入典为伏笔")
+        planted = excerpt[:2000]
+        existing = next(
+            (
+                entry for entry in entries
+                if entry.status == "未回收"
+                and entry.planted_chapter_id == item.chapter_id
+                and entry.planted_excerpt == planted
+            ),
+            None,
+        )
+        if existing is not None:
+            # Canon was already written by a previous attempt that failed before
+            # the ledger commit; reuse it so a retry never duplicates the beat.
+            return existing.id, f"已复用伏笔 {existing.id}。"
         view = self._foreshadow_service.create(
             context,
             ForeshadowCreateRequest(
                 type=(item.foreshadow_type or item.subject or "伏笔")[:50],
                 planted_chapter_id=item.chapter_id,
-                planted_excerpt=excerpt[:2000],
+                planted_excerpt=planted,
                 importance="中",
                 notes=item.summary[:4000],
             ),

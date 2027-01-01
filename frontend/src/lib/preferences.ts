@@ -42,15 +42,7 @@ export function resetLocalPreferencesCache(): void {
     const keys: string[] = [];
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (
-        key === NAV_COLLAPSED_KEY
-        || key === GUIDE_DISMISSED_KEY
-        || key === "shimo:focus-settings"
-        || key === "shimo:editor-enhance"
-        || (key !== null && key.startsWith(RAIL_WIDTH_PREFIX))
-      ) {
-        keys.push(key);
-      }
+      if (key !== null && isPreferenceKey(key)) keys.push(key);
     }
     for (const key of keys) window.localStorage.removeItem(key);
   } catch {
@@ -58,11 +50,51 @@ export function resetLocalPreferencesCache(): void {
   }
 }
 
+// Single registry shared by every preference writer: keeping it in one place is
+// why account switching no longer forgets newly added keys (tabs, appearance…).
+const PREFERENCE_KEYS = new Set([
+  NAV_COLLAPSED_KEY,
+  GUIDE_DISMISSED_KEY,
+  "shimo:focus-settings",
+  "shimo:editor-enhance",
+  "shimo.shortcuts",
+  "shimo.left.mode",
+  "shimo.theme",
+  "shimo.density",
+  "shimo.ui.scale",
+  "shimo.works.sort",
+  "shimo.works.layout",
+  "shimo.library.groupOrder",
+]);
+const PREFERENCE_PREFIXES = [
+  RAIL_WIDTH_PREFIX,
+  "shimo.tabs.",
+  "shimo.window.bounds.", // 拆离窗口记忆位置，见 lib/detached.ts
+];
+
+function isPreferenceKey(key: string): boolean {
+  if (PREFERENCE_KEYS.has(key)) return true;
+  return PREFERENCE_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
 export function readPreference(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
   } catch {
     return null;
+  }
+}
+
+/** Read a cached string list, tolerating corrupted or foreign values. */
+export function readStringArrayPreference(key: string): string[] {
+  const raw = readPreference(key);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    return [];
   }
 }
 

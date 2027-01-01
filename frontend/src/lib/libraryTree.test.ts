@@ -9,6 +9,22 @@ import {
   type LibraryTreeData,
 } from "./libraryTree";
 
+it("test_本地检索_同名无标题备忘录不会被合并去重", () => {
+  const data: LibraryTreeData = {
+    ...EMPTY_LIBRARY_TREE_DATA,
+    memos: [
+      { id: "m1", title: "", content: "雪夜的节奏要再压一压。", updatedAt: "" },
+      { id: "m2", title: "", content: "雪夜的切口从玉佩开始。", updatedAt: "" },
+    ],
+  };
+  const local = searchLocalHits(data, "雪夜");
+  const { hits, localCount } = mergeSearchHits([], local);
+  expect(local.map((hit) => hit.resourceId)).toEqual(["m1", "m2"]);
+  expect(localCount).toBe(2);
+  expect(hits.filter((hit) => hit.kind === "memo")).toHaveLength(2);
+});
+
+
 const entry = (id: string, type: SettingEntry["type"], name: string, aliases: string[] = [], body = ""): SettingEntry => ({
   id, type, name, aliases, fields: {}, refs: [], body,
 });

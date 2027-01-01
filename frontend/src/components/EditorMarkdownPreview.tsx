@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { parseInline, parseMarkdown, type MarkdownBlock } from "../editor/markdown";
 
 function renderInline(text: string): ReactNode[] {
@@ -37,13 +37,15 @@ function renderBlock(block: MarkdownBlock, index: number): ReactNode {
 }
 
 /** Rendered Markdown view of the plain-text manuscript (never writes back). */
-export function MarkdownPreview({ source }: { source: string }) {
-  const blocks = parseMarkdown(source);
+export const MarkdownPreview = memo(function MarkdownPreview({ source }: { source: string }) {
+  // Parsing the whole chapter on every unrelated render made typing lag; the
+  // memo keeps it tied to the source text only.
+  const blocks = useMemo(() => parseMarkdown(source), [source]);
   if (blocks.length === 0) {
     return <p className="markdown-empty">正文为空，输入内容后这里会即时显示 Markdown 预览。</p>;
   }
   return <div className="markdown-body">{blocks.map(renderBlock)}</div>;
-}
+});
 
 interface MarkdownPreviewPaneProps {
   source: string;

@@ -188,6 +188,7 @@ export function useChapterEditor({
       clearFlushTimer(runtime.current);
       runtime.current.queue?.dispose();
       runtime.current.queue = null;
+      runtime.current.composing = false;
       resetHistory(runtime.current);
       setState({ ...initialState, status: "clean" });
       return () => { active = false; };
@@ -216,6 +217,10 @@ export function useChapterEditor({
 
         const current = runtime.current;
         clearFlushTimer(current);
+        // An IME composition cannot survive a chapter switch: without this reset
+        // a chapter left mid-composition keeps `composing=true` forever and every
+        // later save returns false.
+        current.composing = false;
         current.body = current.queuedBody = record.body;
         current.pendingBody = null;
         current.fileHash = record.fileHash;
@@ -526,6 +531,8 @@ export function useChapterEditor({
     current.pendingBody = null;
     current.failureOrigin = null;
     current.retryAfterSave = false;
+    // A composition interrupted by a raise/reload would otherwise block saving.
+    current.composing = false;
   }, []);
 
   return {
