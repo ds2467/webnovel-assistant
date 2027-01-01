@@ -84,9 +84,10 @@ it("test_章卡tab_选择章节后编辑并保存", async () => {
 it("test_大纲与章卡_只保留已生成的大纲与章卡编辑", async () => {
   mount(fakeApi());
   await waitFor(() => expect(screen.getByDisplayValue("卷一 | 雾都初起")).toBeInTheDocument());
-  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["大纲编辑", "章卡"]);
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["大纲", "章卡"]);
   expect(screen.queryByRole("tab", { name: "细纲" })).not.toBeInTheDocument();
   expect(screen.queryByRole("tab", { name: "AI 生成大纲" })).not.toBeInTheDocument();
+  expect(screen.getByText(/展示已成稿的大纲与章卡/)).toBeInTheDocument();
 });
 
 it("test_parseRefs_解析逗号与空白分隔引用", () => {

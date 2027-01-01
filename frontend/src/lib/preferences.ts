@@ -67,7 +67,6 @@ const PREFERENCE_KEYS = new Set([
   "shimo.density",
   "shimo.ui.scale",
   "shimo.works.sort",
-  "shimo.works.layout",
   "shimo.library.groupOrder",
 ]);
 const PREFERENCE_PREFIXES = [

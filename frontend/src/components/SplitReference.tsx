@@ -82,7 +82,7 @@ export function SplitReference({ api, projectId, chapters, excludeChapterId, onC
                 </ul>
               </section>
             ))
-            : !error && <p className="split-pane-empty">还没有大纲。去左栏「大纲与章卡」规划这一卷。</p>
+            : !error && <p className="split-pane-empty">还没有大纲。到「创意」生成大纲，或在顶部「大纲与章卡」查看已定稿内容。</p>
         )}
         {source === "chapter" && (
           referenceId

@@ -488,16 +488,20 @@ it("test_系列与共享世界观_可创建系列、加入作品、维护共享�
   expect(props.onUpdateMeta).not.toHaveBeenCalled();
 });
 
-it("test_项目中心_卡片显示字数章节数进度且支持搜索排序与视图切换", async () => {
-    setup();
+it("test_作品库_卡片保持简洁只展示书名与路径并支持搜索排序", async () => {
+    const props = setup();
     const card = cardOf("旧梦");
-    // P1-5：卡片从作品概览取数——字数、章节数、目标进度条；路径收进悬浮说明。
-    expect(await within(card).findByText("12,345")).toBeInTheDocument();
-    expect(within(card).getByText("3 章")).toBeInTheDocument();
-    expect(within(card).getByText("进度 2%")).toBeInTheDocument();
-    expect(card.querySelector(".work-card-progress")).not.toBeNull();
-    expect(card.querySelector(".work-card-path")).toBeNull();
-    expect(card.querySelector(".work-card-cover")?.textContent).toBe("旧");
+    // 卡片恢复简洁样式：只展示书名、平台与书库路径，不再展示封面色块、字数、章节数、进度等细节。
+    expect(within(card).getByText("C:/Books/旧梦")).toBeInTheDocument();
+    expect(card.querySelector(".work-card-path")).not.toBeNull();
+    expect(card.querySelector(".work-card-cover")).toBeNull();
+    expect(card.querySelector(".work-card-progress")).toBeNull();
+    await waitFor(() => expect(props.onFetchOverview).toHaveBeenCalled());
+    expect(within(card).queryByText("12,345")).toBeNull();
+    expect(within(card).queryByText("3 章")).toBeNull();
+    expect(within(card).queryByText(/进度/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "列表视图" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "网格视图" })).toBeNull();
 
     // 搜索：按书名过滤。
     await userEvent.type(screen.getByRole("searchbox", { name: "搜索作品" }), "旧梦");
@@ -505,14 +509,12 @@ it("test_项目中心_卡片显示字数章节数进度且支持搜索排序与�
     expect(screen.queryByText("长夜")).not.toBeInTheDocument();
     await userEvent.clear(screen.getByRole("searchbox", { name: "搜索作品" }));
 
-    // 排序与视图切换。
+    // 排序：按字数最多，长夜（45600 字）排在旧梦（12345 字）前面。
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "作品排序" }), "words");
-    await userEvent.click(screen.getByRole("button", { name: "列表视图" }));
-    expect(screen.getByRole("button", { name: "列表视图" })).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".works-grid")).toHaveClass("is-list");
-    await userEvent.click(screen.getByRole("button", { name: "网格视图" }));
-    expect(screen.getByRole("button", { name: "网格视图" })).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".works-grid")).not.toHaveClass("is-list");
+    await waitFor(() => {
+      const articles = document.querySelectorAll(".works-grid article");
+      expect(articles[0]).toHaveTextContent("长夜");
+    });
   });
 
   it("test_新建作品_选择导入已有书稿切换到导入流程", async () => {

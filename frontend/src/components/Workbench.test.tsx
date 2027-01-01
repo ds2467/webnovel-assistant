@@ -39,6 +39,7 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
       volumes: [{ title: "卷一 · 出鞘", summary: "少年携剑出山。",
         chapters: [{ title: "第一章 雪落青冥", summary: "初遇与埋伏。" }] }],
     }),
+    listCards: vi.fn().mockResolvedValue([]),
     getChapter: vi.fn().mockResolvedValue(record),
     recoveryCandidates: vi.fn().mockResolvedValue([]),
     createChapter: vi.fn(),
@@ -380,6 +381,15 @@ describe("Workbench", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /作品设定/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /大纲与章卡/ })).toBeInTheDocument();
+    // 编辑页的「大纲与章卡」查阅入口放在中间顶部动作条，「检索」与「续写」之间。
+    const topActionBar = document.querySelector(".editor-actionbar") as HTMLElement;
+    expect(Array.from(topActionBar.querySelectorAll(".editor-actionbar-tabs > button"))
+      .map((button) => button.textContent).slice(0, 3)).toEqual(["检索", "大纲与章卡", "续写"]);
+    await userEvent.click(within(topActionBar).getByRole("button", { name: "大纲与章卡" }));
+    const outlineDialog = await screen.findByRole("dialog", { name: "大纲与章卡" });
+    expect(outlineDialog).toBeInTheDocument();
+    await userEvent.click(within(outlineDialog).getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "大纲与章卡" })).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /查设定/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "章卡" })).not.toBeInTheDocument();
     await waitFor(() => expect(api.listSnapshots).toHaveBeenCalledWith("project-1", "c-1"));
@@ -419,14 +429,15 @@ describe("Workbench", () => {
     const left = document.querySelector(".workbench-left") as HTMLElement;
     const grid = document.querySelector(".workbench-grid") as HTMLElement;
     expect(left).not.toBeNull();
-    // 左栏顶部只保留 2×2 紧凑策划条：图标 + 名称，说明收进 title，不再有「点击操作 / 展开 ▾」。
+    // 左栏顶部只保留紧凑策划条（备忘录 / 作品设定 / 世界涌现）：图标 + 名称，说明收进 title。
     const tools = within(left).getByRole("region", { name: "作品功能模块" });
     expect(within(tools).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "备忘录",
       "作品设定",
-      "大纲与章卡",
       "世界涌现",
     ]);
+    // 大纲与章卡不再占左栏磁贴，改在中间顶部动作条里。
+    expect(within(tools).queryByRole("button", { name: /大纲与章卡/ })).not.toBeInTheDocument();
     expect(within(tools).getByRole("button", { name: "作品设定" }))
       .toHaveAttribute("title", expect.stringContaining("角色库"));
     expect(within(tools).getByRole("button", { name: "备忘录" }))
@@ -435,7 +446,7 @@ describe("Workbench", () => {
       expect(within(left).queryByRole("button", { name })).not.toBeInTheDocument();
     }
     const chapterNav = within(left).getByRole("navigation", { name: "章节列表" });
-    // 章节列表排在「作品设定」「大纲与章卡」下方。
+    // 章节列表排在策划条下方。
     expect(tools.compareDocumentPosition(chapterNav) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // C 组低频工具集中在编辑区顶部 AI 动作条旁的「项目」菜单里。
@@ -468,9 +479,10 @@ describe("Workbench", () => {
     expect(left).toHaveClass("is-collapsed");
     expect(grid).toHaveClass("left-collapsed");
     const rail = within(left).getByRole("navigation", { name: "作品页侧边栏" });
-    for (const name of ["章节列表", "备忘录", "作品设定", "大纲与章卡", "世界涌现"]) {
+    for (const name of ["章节列表", "备忘录", "作品设定", "世界涌现"]) {
       expect(within(rail).getByRole("button", { name })).toBeInTheDocument();
     }
+    expect(within(rail).queryByRole("button", { name: "大纲与章卡" })).not.toBeInTheDocument();
     for (const name of ["数据与回看", "候选", "版本快照", "恢复接管", "冲突与留档", "导出作品", "备份与恢复"]) {
       expect(within(rail).queryByRole("button", { name })).not.toBeInTheDocument();
     }
@@ -1462,8 +1474,10 @@ describe("Workbench P2-1 资料对象树与统一检索", () => {
     render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
     await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
     const modes = screen.getByRole("group", { name: "左栏模式" });
-    expect(within(modes).getByRole("button", { name: "章节" })).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(within(modes).getByRole("button", { name: "资料" }));
+    // 左栏模式偏好按账号记忆，前面的用例可能停留在「资料」模式。
+    if (within(modes).getByRole("button", { name: "章节" }).getAttribute("aria-pressed") === "true") {
+      await userEvent.click(within(modes).getByRole("button", { name: "资料" }));
+    }
     return await screen.findByRole("region", { name: "资料对象树" });
   }
 
@@ -1516,12 +1530,13 @@ describe("Workbench P2-1 资料对象树与统一检索", () => {
     const backToTree = await screen.findByRole("region", { name: "资料对象树" });
     await userEvent.click(within(within(backToTree).getByRole("region", { name: "大纲" }))
       .getByRole("button", { name: /卷一 · 出鞘/ }));
-    const outlineDock = await screen.findByRole("region", { name: "大纲与章卡" });
-    expect(outlineDock).toBeInTheDocument();
+    const outlineDialog = await screen.findByRole("dialog", { name: "大纲与章卡" });
+    expect(await within(outlineDialog).findByDisplayValue("卷一 · 出鞘")).toBeInTheDocument();
 
-    // 关闭停靠面板仍然回到章节模式（保留 P1-4 行为）
-    await userEvent.click(within(outlineDock).getByRole("button", { name: "关闭大纲与章卡" }));
-    expect(screen.getByRole("navigation", { name: "章节列表" })).toBeInTheDocument();
+    // 关闭查阅弹窗后留在资料对象树，不改动左栏停靠面板。
+    await userEvent.click(within(outlineDialog).getByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "大纲与章卡" })).not.toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "资料对象树" })).toBeInTheDocument();
   });
 
   it("test_资料树_快捷新建打开对应面板", async () => {

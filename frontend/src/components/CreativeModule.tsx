@@ -11,13 +11,13 @@ import { CreativeIdeasWorkspace } from "./CreativeIdeasWorkspace";
 import { CreativeStudioDraftPanel } from "./CreativeStudioDraftPanel";
 import {
   CreativeStudioMetaWorkspace,
+  ProjectOutlineWorkspace,
   StandaloneBibleWorkspace,
   StandaloneDetailedOutlineWorkspace,
   StandaloneOutlineWorkspace,
 } from "./CreativeStudioPanels";
 import { Icon, type IconName } from "./Icon";
 import { ModuleHeader } from "./ModuleHeader";
-import { OutlinePanel } from "./OutlinePanel";
 import { OutlineWorkspace } from "./OutlineWorkspace";
 
 interface CreativeModuleProps {
@@ -40,7 +40,7 @@ type CreativeToolKey =
 const CREATIVE_TOOLS: readonly {
   key: CreativeToolKey; title: string; desc: string; icon: IconName; ready: boolean;
 }[] = [
-  { key: "outline", title: "大纲", desc: "大纲与章卡：规划分卷、章节顺序与每章任务", icon: "panel", ready: true },
+  { key: "outline", title: "大纲", desc: "用 AI 生成整书大纲，确认后写入作品，也可手动微调", icon: "panel", ready: true },
   { key: "outline-ai", title: "细纲", desc: "按章卡、设定与前文摘要生成分场细纲", icon: "edit", ready: true },
   { key: "book-title", title: "书名", desc: "按灵感或作品现状生成书名候选，可一键采用", icon: "book", ready: true },
   { key: "book-synopsis", title: "简介", desc: "按灵感或作品现状生成作品简介候选，可一键采用", icon: "edit", ready: true },
@@ -274,6 +274,31 @@ export function CreativeModule({
     );
   }
 
+  if (project && !standalone && activeTool === "outline") {
+    return (
+      <div className="module-page">
+        <ModuleHeader title="创意 · 大纲" project={project} onContinue={onContinue} accountMenu={accountMenu} />
+        <div className="module-scroll">
+          <div className="module-body">
+            <button type="button" className="module-back" onClick={() => setActiveTool(null)}>
+              ← 返回创意
+            </button>
+            <div className="module-lead mt-4">
+              <div>
+                <p className="eyebrow">OUTLINE</p>
+                <h1>大纲</h1>
+                <p>用 AI 生成整书大纲候选，确认后写入当前作品的大纲；定稿后可在编辑页顶部的「大纲与章卡」随时查阅、做小幅修改。</p>
+              </div>
+            </div>
+            <div className="creative-tool-panel">
+              <ProjectOutlineWorkspace projectId={project.projectId} api={api} readOnly={readOnly} />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (activeTool === "bible" && standalone) {
     return (
       <div className="module-page">
@@ -478,10 +503,6 @@ export function CreativeModule({
           </p>
         </div>
       </div>
-      {project && !standalone && activeTool === "outline" && (
-        <OutlinePanel open onClose={() => setActiveTool(null)}
-          project={project} api={api} chapters={chapters} readOnly={readOnly} />
-      )}
       {project && !standalone && activeTool === "bible" && (
         <BiblePanel open onClose={() => setActiveTool(null)} project={project} api={api} readOnly={readOnly} />
       )}

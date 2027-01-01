@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { Fragment, useRef, type ReactNode } from "react";
 import { toolLabel } from "../scope";
 import type { RailTab } from "../useAssistantRail";
 
@@ -11,6 +11,8 @@ interface AssistantActionBarProps {
   onSelect: (tab: RailTab) => void;
   /** 右侧附加入口（如「更多功能」下拉框），与 AI 助手按钮排在同一条上。 */
   menu?: ReactNode;
+  /** 在某个 AI 页签后插入一个独立按钮（如编辑页的「大纲与章卡」查阅入口）。 */
+  insertAfter?: { tab: RailTab; node: ReactNode };
 }
 
 /**
@@ -18,7 +20,7 @@ interface AssistantActionBarProps {
  * 按写作软件的习惯排在正文标题上方。药丸只做入口——点击即在右栏助手槽
  * 展开对应工作面，打字时不弹窗、不遮正文。
  */
-export function AssistantActionBar({ tabs, active, open, onSelect, menu }: AssistantActionBarProps) {
+export function AssistantActionBar({ tabs, active, open, onSelect, menu, insertAfter }: AssistantActionBarProps) {
   const listRef = useRef<HTMLDivElement>(null);
   if (tabs.length === 0) return null;
 
@@ -40,12 +42,19 @@ export function AssistantActionBar({ tabs, active, open, onSelect, menu }: Assis
         }}>
         {tabs.map((tab) => {
           const selected = open && active === tab;
-          return (
+          const button = (
             <button key={tab} type="button" role="tab" id={`rail-tab-${tab}`}
               aria-selected={selected} aria-controls="assistant-rail-panel"
               tabIndex={active === tab ? 0 : -1}
               className={`editor-action ${selected ? "is-active" : ""}`}
               onClick={() => onSelect(tab)}>{toolLabel(tab)}</button>
+          );
+          if (!insertAfter || insertAfter.tab !== tab || !insertAfter.node) return button;
+          return (
+            <Fragment key={tab}>
+              {button}
+              {insertAfter.node}
+            </Fragment>
           );
         })}
       </div>

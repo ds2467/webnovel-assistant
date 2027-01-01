@@ -21,11 +21,10 @@ const SETTING_MENU: { view: BibleView; label: string }[] = [
 interface WorkbenchToolsPanelProps {
   onOpenMemo: () => void;
   onOpenBible: (view?: BibleView) => void;
-  onOpenOutline: () => void;
   onOpenEmergence: () => void;
   memoPreview?: string;
   /** P1-4：当前停靠在资料槽的策划对象（null 表示章节模式）。 */
-  activeTool?: "memo" | "bible" | "outline" | "emergence" | null;
+  activeTool?: "memo" | "bible" | "emergence" | null;
 }
 
 const MEMO_PREVIEW_LIMIT = 14;
@@ -36,7 +35,7 @@ const MEMO_PREVIEW_LIMIT = 14;
  * 备忘录保留一行预览（最多 14 字）。章节列表紧跟其下，首屏能多看几章。
  */
 export function WorkbenchToolsPanel({
-  onOpenMemo, onOpenBible, onOpenOutline, onOpenEmergence, memoPreview = "",
+  onOpenMemo, onOpenBible, onOpenEmergence, memoPreview = "",
   activeTool = null,
 }: WorkbenchToolsPanelProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -106,13 +105,6 @@ export function WorkbenchToolsPanel({
           )}
         </div>
       )}
-      {RELEASE_SCOPE.outline && (
-        <button type="button" className="workbench-tool-tile" onClick={onOpenOutline}
-          aria-pressed={activeTool === "outline"}
-          title="大纲与章卡 · 分卷、章节与细纲">
-          <span className="workbench-tool-line"><Icon name="panel" /><span className="workbench-tool-name">大纲与章卡</span></span>
-        </button>
-      )}
       <button type="button" className="workbench-tool-tile" onClick={onOpenEmergence}
         aria-pressed={activeTool === "emergence"}
         title="世界涌现 · 角色出手 · 碰撞 · 账本">
@@ -127,7 +119,6 @@ interface WorkbenchLeftRailProps {
   onOpenChapters: () => void;
   onOpenMemo: () => void;
   onOpenBible: () => void;
-  onOpenOutline: () => void;
   onOpenEmergence: () => void;
 }
 
@@ -155,12 +146,6 @@ export function WorkbenchLeftRail(props: WorkbenchLeftRailProps) {
         <button type="button" className="workbench-rail-item" onClick={props.onOpenBible}
           aria-label="作品设定" title="作品设定 · 角色库 / 词条库">
           <Icon name="book" /><span>作品设定</span>
-        </button>
-      )}
-      {RELEASE_SCOPE.outline && (
-        <button type="button" className="workbench-rail-item" onClick={props.onOpenOutline}
-          aria-label="大纲与章卡" title="大纲与章卡 · 结构规划">
-          <Icon name="panel" /><span>大纲与章卡</span>
         </button>
       )}
       <button type="button" className="workbench-rail-item" onClick={props.onOpenEmergence}

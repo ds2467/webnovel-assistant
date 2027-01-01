@@ -505,17 +505,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .link-button { @apply text-[12px] text-muted underline hover:text-ink; }
   .danger-button { @apply rounded border border-accent/50 bg-accent/10 px-2 py-1 text-[12px] text-accent hover:bg-accent/20; }
 
-  .outline-panel { @apply max-w-xl; }
+  .outline-panel { @apply max-w-2xl; }
   .outline-tabs { @apply mt-3 flex gap-1 border-b border-line; }
   .outline-tabs button { @apply px-3 py-1.5 text-xs text-muted; }
   .outline-tabs button.is-active { @apply border-b-2 border-accent text-ink; }
-  .outline-editor { @apply mt-3 max-h-96 space-y-3 overflow-y-auto pr-1; }
+  .outline-editor { @apply mt-3 max-h-[60vh] space-y-3 overflow-y-auto pr-1; }
   .outline-volume { @apply space-y-2 rounded border border-line/70 bg-white/40 p-2; }
   .outline-volume-head { @apply flex items-center gap-2; }
   .outline-volume-head input { @apply h-8 flex-1 rounded border border-line bg-white/60 px-2 text-xs font-semibold text-ink outline-none focus:border-accent; }
   .outline-chapter { @apply ml-3 space-y-1 rounded border border-line/50 bg-white/30 p-2; }
   .outline-chapter input { @apply h-8 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
-  .outline-summary { @apply h-12 w-full resize-none rounded border border-line bg-white/60 px-2 py-1 text-[13px] text-ink outline-none focus:border-accent; }
+  .outline-summary { @apply min-h-[76px] w-full resize-y rounded border border-line bg-white/60 px-2 py-1 text-[13px] leading-6 text-ink outline-none focus:border-accent; }
   .outline-actions { @apply mt-3 flex items-center gap-2; }
   .card-editor { @apply mt-3 max-h-96 overflow-y-auto pr-1; }
   .card-editor > select { @apply h-9 w-full rounded border border-line bg-white/60 px-2 text-xs text-ink outline-none focus:border-accent; }
@@ -1201,28 +1201,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
     .split-pane { display: none; }
   }
 
-  /* P1-5：作品库项目中心——搜索排序工具条、封面色块、进度条与列表视图 */
+  /* 作品库书架：搜索与排序工具条（卡片保持简洁样式，不展示封面/字数/进度等细节） */
   .works-toolbar { @apply mt-4 flex flex-wrap items-center gap-3; }
   .works-search { @apply h-9 min-w-[220px] flex-1 rounded-md border border-line bg-paper px-3 text-[13px] text-ink placeholder:text-muted/70 focus:border-accent/50 focus:outline-none; }
   .works-sort { @apply flex items-center gap-1.5 text-[13px] text-muted; }
   .works-sort select { @apply h-9 rounded-md border border-line bg-paper px-2 text-[13px] text-ink; }
-  .works-layout { @apply flex items-center gap-1 rounded-md border border-line p-0.5; }
-  .works-layout button { @apply inline-flex h-8 w-8 items-center justify-center rounded text-muted transition hover:text-ink; }
-  .works-layout button svg { @apply h-4 w-4; }
-  .works-layout button[aria-pressed="true"] { @apply bg-accent/10 text-accent; }
-  .work-card { @apply relative flex flex-row items-start gap-3.5 p-4; }
-  .work-card-new { @apply flex-col items-center justify-center gap-2 border-dashed bg-paper/50 text-muted transition hover:border-accent/50 hover:text-accent; }
-  .work-card-cover { @apply flex h-12 w-12 shrink-0 select-none items-center justify-center rounded-md font-manuscript text-[22px] font-medium text-paper; background: hsl(var(--cover-hue, 18) 42% 46%); }
-  .work-card-main { @apply min-w-0 flex-1; }
-  .work-card-words strong { @apply font-mono text-ink/85; }
-  .work-card-created { @apply text-muted/80; }
-  .work-card-progress { @apply mt-2 h-1 overflow-hidden rounded-full bg-black/[0.06]; }
-  .work-card-progress span { @apply block h-full rounded-full bg-accent/70; }
-  .works-grid.is-list { @apply grid-cols-1 gap-2.5; }
-  .works-grid.is-list .work-card { @apply items-center py-3; }
-  .works-grid.is-list .work-card-cover { @apply h-10 w-10 text-[18px]; }
-  .works-grid.is-list .work-card-progress { @apply hidden; }
-  .works-grid.is-list .work-card-actions { @apply ml-auto shrink-0 flex-col items-end; }
 
   /* 新建作品：类型选择 */
   .work-kind-picker { @apply mt-1.5 grid grid-cols-2 gap-2.5; }

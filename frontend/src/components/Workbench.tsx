@@ -159,7 +159,7 @@ export function Workbench({
   const [leftMode, setLeftMode] = useState<"chapters" | "planning">(() =>
     readPreference("shimo.left.mode") === "planning" ? "planning" : "chapters");
   // P2-1：资料模式默认落在对象树（「tree」）；点具体对象或快捷入口再切换到对应面板。
-  const [planningTool, setPlanningTool] = useState<"tree" | "memo" | "bible" | "outline">("tree");
+  const [planningTool, setPlanningTool] = useState<"tree" | "memo" | "bible">("tree");
   useEffect(() => { writePreference("shimo.left.mode", leftMode); }, [leftMode]);
 
   // P1-1：今日页。空项目/空书库默认打开；「收工」完成后也落到这里。
@@ -230,7 +230,7 @@ export function Workbench({
     wrapupOpen, setWrapupOpen, wrapupBusy, setWrapupBusy, wrapupNote, setWrapupNote,
   } = dialogs;
 
-  const enterPlanning = useCallback((tool: "memo" | "bible" | "outline", view?: BibleView) => {
+  const enterPlanning = useCallback((tool: "memo" | "bible", view?: BibleView) => {
     setLeftMode("planning");
     setPlanningTool(tool);
     if (tool === "bible" && view) setBibleView(view);
@@ -1263,7 +1263,7 @@ export function Workbench({
         run: () => enterPlanning("bible", "glossary"),
       },
       { id: "memo", label: "打开备忘录", detail: "记录灵感与伏笔提醒", run: () => enterPlanning("memo") },
-      { id: "outline", label: "打开大纲与章卡", detail: "规划分卷、章节与细纲", run: () => enterPlanning("outline") },
+      { id: "outline", label: "打开大纲与章卡", detail: "查阅已成稿的大纲与章卡，可小幅修改", run: () => setOutlineOpen(true) },
       {
         id: "check", label: "合规检查", detail: "检查风险词、标点与段落", disabled: !selected,
         run: () => openCompliance("check"),
@@ -1408,7 +1408,6 @@ export function Workbench({
             onOpenChapters={() => setLeftCollapsed(false)}
             onOpenMemo={() => setMemoOpen(true)}
             onOpenBible={() => openBible("all")}
-            onOpenOutline={() => setOutlineOpen(true)}
             onOpenEmergence={() => setEmergenceOpen(true)} />
         ) : (
           <ChapterSidebar projectName={project.name} chapters={chapters} volumes={volumes} selectedId={selectedId}
@@ -1434,7 +1433,6 @@ export function Workbench({
             topActions={<WorkbenchToolsPanel
               onOpenMemo={() => enterPlanning("memo")}
               onOpenBible={(view) => enterPlanning("bible", view ?? "all")}
-              onOpenOutline={() => enterPlanning("outline")}
               onOpenEmergence={() => setEmergenceOpen(true)}
               activeTool={leftMode === "planning" && planningTool !== "tree" ? planningTool : null}
               memoPreview={memoPreview} />}
@@ -1444,7 +1442,7 @@ export function Workbench({
                 active={leftMode === "planning" && planningTool === "tree"}
                 projectId={project.projectId} api={api}
                 onOpenBible={(view) => enterPlanning("bible", view)}
-                onOpenOutline={() => enterPlanning("outline")}
+                onOpenOutline={() => setOutlineOpen(true)}
                 onOpenMemo={() => enterPlanning("memo")}
                 onOpenTool={openToolsAt}
                 onOpenRail={() => selectRailTab("materials")}
@@ -1468,15 +1466,6 @@ export function Workbench({
                   onClose={() => { if (bibleOpen) setBibleOpen(false); else setLeftMode("chapters"); }}
                   project={project} api={api} readOnly={readOnly} initialView={bibleView} />
               )}
-              {RELEASE_SCOPE.outline && (
-                <OutlinePanel open={leftMode === "planning" || outlineOpen}
-                  docked={leftMode === "planning" && !outlineOpen}
-                  dockHidden={leftMode === "planning" && planningTool !== "outline"}
-                  onBackToTree={() => setPlanningTool("tree")}
-                  onExpand={() => setOutlineOpen(true)}
-                  onClose={() => { if (outlineOpen) setOutlineOpen(false); else setLeftMode("chapters"); }}
-                  project={project} api={api} chapters={chapters} readOnly={readOnly} />
-              )}
             </>} />
         )}
       </div>
@@ -1497,6 +1486,15 @@ export function Workbench({
           onToggleSplit={() => setSplitOpen((value) => !value)} />
         <AssistantActionBar tabs={rail.tabs} active={rail.active} open={rightOpen}
           onSelect={selectRailTab}
+          insertAfter={{
+            tab: "materials",
+            node: RELEASE_SCOPE.outline ? (
+              <button type="button" aria-haspopup="dialog" aria-expanded={outlineOpen}
+                className={`editor-action ${outlineOpen ? "is-active" : ""}`}
+                title="查阅已定稿的大纲与章卡，可做小幅修改"
+                onClick={() => setOutlineOpen(true)}>大纲与章卡</button>
+            ) : null,
+          }}
           menu={<WorkbenchMoreMenu
             status={editor.status} recoveryCount={editor.recoveryCount}
             recoveryChapters={recoveryChapterCount} recoveryBody={editor.recoveryBody}
@@ -1851,7 +1849,7 @@ export function Workbench({
             backupStatus={backupStatus} readOnly={readOnly}
             justWrappedUp={todayJustWrappedUp}
             onOpenChapter={(chapterId) => { setTodayOpen(false); setTodayJustWrappedUp(false); void selectChapter(chapterId); }}
-            onOpenPlanning={(tool) => enterPlanning(tool)}
+            onOpenPlanning={(tool) => { if (tool === "outline") setOutlineOpen(true); else enterPlanning(tool); }}
             onOpenStats={() => setStatsOpen(true)}
             onOpenBackup={RELEASE_SCOPE.backups ? () => setBackupOpen(true) : undefined}
             onStartWriting={() => { setTodayOpen(false); setTodayJustWrappedUp(false); }} />
@@ -1895,6 +1893,10 @@ export function Workbench({
       onOpenRestored={onOpenProject ? openRestoredProject : undefined} />
     <ArchivePanel open={archiveOpen} onClose={() => setArchiveOpen(false)} project={project} api={api}
       focusChapterId={selectedId} />
+    {RELEASE_SCOPE.outline && (
+      <OutlinePanel open={outlineOpen} onClose={() => setOutlineOpen(false)}
+        project={project} api={api} chapters={chapters} readOnly={readOnly} />
+    )}
     <EmergencePanel open={emergenceOpen} onClose={() => setEmergenceOpen(false)}
       project={project} api={api} chapters={chapters} initialChapterId={selectedId}
       readOnly={readOnly}

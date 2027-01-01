@@ -35,6 +35,7 @@ function fakeApi(overrides: Record<string, unknown> = {}): MockedApi {
   const api = {
     listChapters: vi.fn().mockResolvedValue(chapters),
     getOutline: vi.fn().mockResolvedValue(emptyOutline),
+    updateOutline: vi.fn().mockImplementation(async (_projectId: string, outline: OutlineDocument) => outline),
     listCards: vi.fn().mockResolvedValue([]),
     getBible: vi.fn().mockResolvedValue({ entries: [], sourceHash: "h1" }),
     getDerivatives: vi.fn().mockResolvedValue([]),
@@ -248,11 +249,16 @@ it("test_创意模块_已打开作品可进入大纲与圣经面板", async () =
   expect(screen.getByRole("button", { name: "返回写作台 · 雾都余烬" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /当前作品 · 雾都余烬/ })).toHaveAttribute("aria-pressed", "true");
 
+  // 作品模式下的大纲以 AI 生成为主：进入页面内工作区而不是只读成品弹窗。
   await userEvent.click(screen.getByRole("button", { name: /^大纲/ }));
-  const outline = await screen.findByRole("dialog", { name: "大纲与章卡" });
-  expect(outline).toBeInTheDocument();
-  await userEvent.click(screen.getAllByRole("button", { name: "关闭" })[0]);
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.queryByRole("dialog", { name: "大纲与章卡" })).not.toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "大纲" })).toBeInTheDocument();
+  const outlineTabs = screen.getByRole("tablist", { name: "大纲工具" });
+  expect(within(outlineTabs).getByRole("tab", { name: "AI 生成大纲" })).toHaveAttribute("aria-selected", "true");
+  await userEvent.click(within(outlineTabs).getByRole("tab", { name: "手动编辑" }));
+  expect(await screen.findByRole("button", { name: "保存大纲" })).toBeInTheDocument();
+  await waitFor(() => expect(api.getOutline).toHaveBeenCalledWith("p-1"));
+  await userEvent.click(screen.getByRole("button", { name: /返回创意/ }));
 
   await userEvent.click(screen.getByRole("button", { name: /^圣经/ }));
   expect(await screen.findByRole("dialog", { name: "作品设定" })).toBeInTheDocument();

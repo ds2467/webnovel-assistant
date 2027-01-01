@@ -7,6 +7,7 @@ import type {
   CreativeStudioDraft,
   CreativeStudioGenerateResult,
   ModelConfigView,
+  OutlineDocument,
   SettingEntryType,
 } from "../types";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
@@ -31,6 +32,77 @@ const ENTRY_TYPES: SettingEntryType[] = [
   "worldview", "storyline", "ending", "character", "relationship", "timeline", "rule",
 ];
 
+
+/**
+ * 当前作品的大纲工具（创意模块）：以 AI 生成整书大纲为主，确认后写入当前作品；
+ * 「手动编辑」页签用于微调已定稿的大纲。定稿后日常查阅与小幅修改走编辑页顶部的「大纲与章卡」。
+ */
+export function ProjectOutlineWorkspace({
+  projectId, api, readOnly = false,
+}: { projectId: string; api: WorkbenchApi; readOnly?: boolean }) {
+  const [outline, setOutline] = useState<OutlineDocument>({ volumes: [] });
+  const [mode, setMode] = useState<"ai" | "manual">("ai");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setOutline(await api.getOutline(projectId));
+    } catch (caught) {
+      setError(messageOf(caught, "大纲读取失败，请稍后重试。"));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, projectId]);
+
+  useEffect(() => { void reload(); }, [reload]);
+
+  const save = async () => {
+    if (busy || readOnly) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await api.updateOutline(projectId, outline);
+      await reload();
+      setNotice("大纲已保存到当前作品，可在编辑页顶部的「大纲与章卡」随时查阅。");
+    } catch (caught) {
+      setError(messageOf(caught, "大纲保存失败，请稍后重试。"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="s1-section" aria-label="大纲生成与编辑">
+      <div className="outline-tabs" role="tablist" aria-label="大纲工具">
+        <button type="button" role="tab" aria-selected={mode === "ai"}
+          className={mode === "ai" ? "is-active" : ""}
+          onClick={() => setMode("ai")}>AI 生成大纲</button>
+        <button type="button" role="tab" aria-selected={mode === "manual"}
+          className={mode === "manual" ? "is-active" : ""}
+          onClick={() => setMode("manual")}>手动编辑</button>
+      </div>
+      {error && <p className="s1-error" role="alert">{error}</p>}
+      {mode === "ai" ? (
+        <OutlineGenerator api={api} mode="project" projectId={projectId} readOnly={readOnly}
+          onApplyOutline={(next) => {
+            setOutline(next);
+            setMode("manual");
+            setNotice("已将 AI 大纲写入编辑区，确认后点「保存大纲」。");
+          }} />
+      ) : loading ? (
+        <p className="s1-hint">正在读取大纲…</p>
+      ) : (
+        <OutlineEditor outline={outline} onChange={setOutline} onSave={() => void save()}
+          busy={busy || loading} readOnly={readOnly} />
+      )}
+      {notice && <p className="library-status" role="status">{notice}</p>}
+    </section>
+  );
+}
 
 /** Standalone outline tool: edits the scratchpad outline, never touches a project. */
 export function StandaloneOutlineWorkspace({

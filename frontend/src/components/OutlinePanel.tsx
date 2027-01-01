@@ -84,10 +84,10 @@ export function OutlinePanel({
 
   const outlineBody = (
     <>
-        <p className="modal-subtitle">大纲规划全书结构；章卡绑定章节，人物/场景填写圣经条目 id（逗号分隔）。</p>
+        <p className="modal-subtitle">这里展示已成稿的大纲与章卡，方便随时查阅、顺手做小幅修改；需要 AI 生成大纲或细纲，请打开「创意」。章卡里的人物/场景填写圣经条目 id（逗号分隔）。</p>
         <div className="outline-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "outline"}
-            className={tab === "outline" ? "is-active" : ""} onClick={() => setTab("outline")}>大纲编辑</button>
+            className={tab === "outline" ? "is-active" : ""} onClick={() => setTab("outline")}>大纲</button>
           <button type="button" role="tab" aria-selected={tab === "cards"}
             className={tab === "cards" ? "is-active" : ""} onClick={() => setTab("cards")}>章卡</button>
         </div>

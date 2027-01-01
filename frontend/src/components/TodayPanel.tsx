@@ -113,7 +113,7 @@ export function TodayPanel(props: TodayPanelProps) {
     if ((stats?.draftCount ?? 0) > 0 && (stats?.finishedCount ?? 0) === 0 && (stats?.chapterCount ?? 0) > 2) {
       return {
         icon: "panel" as const,
-        text: "前几章已有草稿：去「大纲与章卡」规划这一卷的结构与细纲。",
+        text: "前几章已有草稿：去「创意」用 AI 规划这一卷的结构与细纲，已成稿的可在顶部「大纲与章卡」查阅。",
         action: "outline" as const,
       };
     }
