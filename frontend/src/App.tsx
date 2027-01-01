@@ -538,6 +538,7 @@ export default function App() {
               beforeLeaveRef={leaveGuardRef} accountMenu={accountMenu}
               projects={projects} onSwitchProject={switchWork} onRenameProject={renameCurrentProject}
               onOpenProject={async (root, name) => (await openProject(root, name)).ok}
+              onOpenModule={(next) => selectModule(next)}
               onExitLibrary={() => setEditing(false)} />
           </div>
         )}

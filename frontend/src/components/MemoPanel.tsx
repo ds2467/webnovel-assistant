@@ -17,6 +17,8 @@ interface MemoPanelProps {
   dockHidden?: boolean;
   /** 放大为弹窗。 */
   onExpand?: () => void;
+  /** P2-1：返回资料对象树。 */
+  onBackToTree?: () => void;
 }
 
 const FALLBACK_MEMO: MemoItem = {
@@ -29,7 +31,7 @@ const FALLBACK_MEMO: MemoItem = {
 /** 作者备忘录：支持多份备忘录，用下拉框切换；保存后随 AI 上下文一起发送。 */
 export function MemoPanel({
   open, onClose, project, api, readOnly = false, onSaved,
-  docked = false, dockHidden = false, onExpand,
+  docked = false, dockHidden = false, onExpand, onBackToTree,
 }: MemoPanelProps) {
   const [items, setItems] = useState<MemoItem[]>([]);
   const [selectedId, setSelectedId] = useState("");
@@ -244,7 +246,7 @@ export function MemoPanel({
   if (docked && onExpand) {
     return (
       <PlanningDockShell label="备忘录" title="备忘录" panelClassName="memo-panel"
-        hidden={dockHidden} onExpand={onExpand} onClose={onClose}>
+        hidden={dockHidden} onExpand={onExpand} onBack={onBackToTree} onClose={onClose}>
         {memoBody}
       </PlanningDockShell>
     );

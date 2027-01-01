@@ -91,3 +91,27 @@ it("test_续写无章节_提示先打开正文", () => {
   render(<ContinueWorkspace projectId="p1" chapter={null} api={fakeApi()} readOnly={false} />);
   expect(screen.getByText(/请先打开一章正文，再生成续写候选/)).toBeInTheDocument();
 });
+
+it("test_引用给助手_引用块随续写要求发送且不绕过确认", async () => {
+  const api = fakeApi();
+  const onClearQuote = vi.fn();
+  render(<ContinueWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false}
+    quote={{ token: 1, tab: "continue", text: "霜落剑出鞘时", source: "第 1 章 雨夜 · 第 1 段" }}
+    onClearQuote={onClearQuote} />);
+  await screen.findByText(/本章任务/);
+  expect(screen.getByRole("note", { name: "引用给助手的选段" })).toHaveTextContent("引用 · 第 1 章 雨夜 · 第 1 段");
+  expect(screen.getByRole("note", { name: "引用给助手的选段" })).toHaveTextContent("霜落剑出鞘时");
+  // 引用不绕过同意门禁
+  const button = screen.getByRole("button", { name: "生成续写候选" });
+  expect(button).toBeDisabled();
+  await userEvent.type(screen.getByLabelText("续写附加要求"), "接一句动作作结");
+  await userEvent.click(screen.getByLabelText("确认发送续写上下文"));
+  await userEvent.click(button);
+  await waitFor(() => expect(api.generateContinue).toHaveBeenCalledWith("p1", expect.objectContaining({
+    chapterId: "c-1",
+    instruction: "接一句动作作结\n\n【引用 第 1 章 雨夜 · 第 1 段】霜落剑出鞘时",
+    consentSendContext: true,
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
+  await userEvent.click(screen.getByRole("button", { name: "移除引用" }));
+  expect(onClearQuote).toHaveBeenCalledTimes(1);
+});

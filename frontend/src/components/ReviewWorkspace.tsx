@@ -12,6 +12,8 @@ import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
 import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
+import { appendQuoteToInstruction, type QuoteBlock } from "../lib/annotation";
+import { QuoteDraftBlock } from "./QuoteDraftBlock";
 
 interface ReviewWorkspaceProps {
   projectId: string;
@@ -20,6 +22,9 @@ interface ReviewWorkspaceProps {
   readOnly: boolean;
   /** Right-rail tab visibility: fetch only while this tab is shown. */
   active?: boolean;
+  /** P2-4：从正文选区「引用给助手」带来的引用块，随本次生成一起发送（仍需勾选确认）。 */
+  quote?: QuoteBlock | null;
+  onClearQuote?: () => void;
 }
 
 /**
@@ -30,7 +35,7 @@ interface ReviewWorkspaceProps {
  *
  * B1: streams over SSE (progress mode — findings arrive as one structured result).
  */
-export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = true }: ReviewWorkspaceProps) {
+export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = true, quote = null, onClearQuote }: ReviewWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
   const [result, setResult] = useState<ReviewResult | null>(null);
@@ -70,7 +75,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
     try {
       const next = await api.generateReview(projectId, {
         chapterId: chapter.id,
-        focus: focus.trim(),
+        focus: appendQuoteToInstruction(focus, quote),
         ...(template.templateContent.trim()
           ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
           : {}),
@@ -124,6 +129,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
 
       <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
         hint="提示词模板库：选择审查模板作为核心指令，也可不选直接填写审查侧重。" />
+      <QuoteDraftBlock quote={quote} onClear={onClearQuote} />
       <label>审查侧重（可选）
         <input value={focus} onChange={(e) => setFocus(e.target.value)}
           placeholder="例如：时间线、人物动机、前后衔接" aria-label="审查侧重" maxLength={300} />

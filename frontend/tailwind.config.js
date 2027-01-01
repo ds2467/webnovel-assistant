@@ -3,14 +3,16 @@ export default {
   content: ["./workbench.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // P2-3：纸墨语义色改为 CSS 变量（三通道 RGB，支持 /10 等透明度修饰），
+      // 由 styles.css 的 :root 与 html[data-theme] 块共同定义；默认仍是纸张主题。
       colors: {
-        canvas: "#efede7",
-        paper: "#fbfaf6",
-        sidebar: "#f5f3ed",
-        ink: "#292b28",
-        muted: "#858278",
-        line: "#dedbd2",
-        accent: "#a24d38",
+        canvas: "rgb(var(--c-canvas) / <alpha-value>)",
+        paper: "rgb(var(--c-paper) / <alpha-value>)",
+        sidebar: "rgb(var(--c-sidebar) / <alpha-value>)",
+        ink: "rgb(var(--c-ink) / <alpha-value>)",
+        muted: "rgb(var(--c-muted) / <alpha-value>)",
+        line: "rgb(var(--c-line) / <alpha-value>)",
+        accent: "rgb(var(--c-accent) / <alpha-value>)",
       },
       fontFamily: {
         ui: ["Noto Sans SC", "Microsoft YaHei", "sans-serif"],

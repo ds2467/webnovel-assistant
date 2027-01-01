@@ -12,6 +12,8 @@ interface PlanningDockShellProps {
   hidden?: boolean;
   /** 放大为弹窗：切回 ModalWindow 承载长编辑。 */
   onExpand: () => void;
+  /** P2-1：回到资料对象树（由资料树进入的对象面板提供）。 */
+  onBack?: () => void;
   /** 退出资料模式 / 关闭面板。 */
   onClose: () => void;
   children: ReactNode;
@@ -23,7 +25,7 @@ interface PlanningDockShellProps {
  * 供长编辑，以及关闭（回到章节模式）。
  */
 export function PlanningDockShell({
-  label, title, panelClassName = "", hidden = false, onExpand, onClose, children,
+  label, title, panelClassName = "", hidden = false, onExpand, onBack, onClose, children,
 }: PlanningDockShellProps) {
   const bodyRef = useRef<HTMLDivElement>(null);
 
@@ -36,6 +38,10 @@ export function PlanningDockShell({
   return (
     <section className={`planning-dock ${hidden ? "is-hidden" : ""}`} role="region" aria-label={label}>
       <header className="planning-dock-head">
+        {onBack && (
+          <button type="button" className="planning-dock-action planning-dock-back"
+            title="返回资料树" aria-label="返回资料树" onClick={onBack}>←</button>
+        )}
         <h3 className="planning-dock-title">{title}</h3>
         <div className="planning-dock-actions">
           <button type="button" className="planning-dock-action" title="放大为弹窗"

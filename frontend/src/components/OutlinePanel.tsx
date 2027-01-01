@@ -26,6 +26,8 @@ interface OutlinePanelProps {
   dockHidden?: boolean;
   /** 放大为弹窗。 */
   onExpand?: () => void;
+  /** P2-1：返回资料对象树。 */
+  onBackToTree?: () => void;
 }
 
 /** Split comma/whitespace separated ref text into clean bible entry ids. */
@@ -36,7 +38,7 @@ export function parseRefs(text: string): string[] {
 /** 只承载已生成的大纲与章卡编辑；大纲/细纲的 AI 生成统一放在创意模块。 */
 export function OutlinePanel({
   open, onClose, project, api, chapters, readOnly = false,
-  docked = false, dockHidden = false, onExpand,
+  docked = false, dockHidden = false, onExpand, onBackToTree,
 }: OutlinePanelProps) {
   const [tab, setTab] = useState<"outline" | "cards">("outline");
   const [outline, setOutline] = useState<OutlineDocument>({ volumes: [] });
@@ -105,7 +107,7 @@ export function OutlinePanel({
   if (docked && onExpand) {
     return (
       <PlanningDockShell label="大纲与章卡" title="大纲与章卡" panelClassName="outline-panel"
-        hidden={dockHidden} onExpand={onExpand} onClose={onClose}>
+        hidden={dockHidden} onExpand={onExpand} onBack={onBackToTree} onClose={onClose}>
         {outlineBody}
       </PlanningDockShell>
     );

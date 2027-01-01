@@ -12,6 +12,8 @@ import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
 import { useAiStream } from "../lib/useAiStream";
+import { appendQuoteToInstruction, type QuoteBlock } from "../lib/annotation";
+import { QuoteDraftBlock } from "./QuoteDraftBlock";
 
 interface DeflavorWorkspaceProps {
   projectId: string;
@@ -20,6 +22,9 @@ interface DeflavorWorkspaceProps {
   readOnly: boolean;
   /** Right-rail tab visibility: fetch only while this tab is shown. */
   active?: boolean;
+  /** P2-4：从正文选区「引用给助手」带来的引用块，随本次生成一起发送（仍需勾选确认）。 */
+  quote?: QuoteBlock | null;
+  onClearQuote?: () => void;
 }
 
 /**
@@ -30,7 +35,7 @@ interface DeflavorWorkspaceProps {
  *
  * B1: streams over SSE with live prose, cancel and retry.
  */
-export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = true }: DeflavorWorkspaceProps) {
+export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = true, quote = null, onClearQuote }: DeflavorWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
   const [showConfig, setShowConfig] = useState(false);
@@ -64,7 +69,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
     await run(
       ({ onDelta, signal }) => api.generateDeflavor(projectId, {
         chapterId: chapter.id,
-        instruction: instruction.trim(),
+        instruction: appendQuoteToInstruction(instruction, quote),
         ...(template.templateContent.trim()
           ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
           : {}),
@@ -113,6 +118,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
 
       <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
         hint="提示词模板库：选择去味模板作为核心指令，也可不选直接填写附加要求。" />
+      <QuoteDraftBlock quote={quote} onClear={onClearQuote} />
       <label>去味附加要求（可选）
         <input value={instruction} onChange={(e) => setInstruction(e.target.value)}
           placeholder="例如：保留对白语气、少用成语" aria-label="去味附加要求" maxLength={300} />

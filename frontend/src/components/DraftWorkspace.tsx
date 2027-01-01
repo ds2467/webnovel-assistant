@@ -12,6 +12,8 @@ import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
 import { useAiStream } from "../lib/useAiStream";
+import { appendQuoteToInstruction, type QuoteBlock } from "../lib/annotation";
+import { QuoteDraftBlock } from "./QuoteDraftBlock";
 
 interface DraftWorkspaceProps {
   projectId: string;
@@ -20,6 +22,9 @@ interface DraftWorkspaceProps {
   readOnly: boolean;
   /** Right-rail tab visibility: fetch only while this tab is shown. */
   active?: boolean;
+  /** P2-4：从正文选区「引用给助手」带来的引用块，随本次生成一起发送（仍需勾选确认）。 */
+  quote?: QuoteBlock | null;
+  onClearQuote?: () => void;
 }
 
 const READINESS_LABEL: Record<string, string> = {
@@ -36,7 +41,7 @@ const READINESS_LABEL: Record<string, string> = {
  * B1: generation streams over SSE — prose renders as it arrives, and the
  * author can cancel at any time (a cancelled call leaves no candidate).
  */
-export function DraftWorkspace({ projectId, chapter, api, readOnly, active = true }: DraftWorkspaceProps) {
+export function DraftWorkspace({ projectId, chapter, api, readOnly, active = true, quote = null, onClearQuote }: DraftWorkspaceProps) {
   const [config, setConfig] = useState<ModelConfigView | null>(null);
   const [preview, setPreview] = useState<ContextPreview | null>(null);
   const [showConfig, setShowConfig] = useState(false);
@@ -71,7 +76,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
     await run(
       ({ onDelta, signal }) => api.generateDraft(projectId, {
         chapterId: chapter.id,
-        instruction: instruction.trim(),
+        instruction: appendQuoteToInstruction(instruction, quote),
         ...(template.templateContent.trim()
           ? { templateTitle: template.templateTitle.trim(), templateContent: template.templateContent.trim() }
           : {}),
@@ -113,6 +118,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
 
       <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
         hint="提示词模板库：选择草稿模板作为核心指令，也可不选直接填写附加要求。" />
+      <QuoteDraftBlock quote={quote} onClear={onClearQuote} />
       <label>附加要求（可选）
         <input value={instruction} onChange={(e) => setInstruction(e.target.value)}
           placeholder="例如：冷静克制、对话多一点" aria-label="附加要求" maxLength={500} />

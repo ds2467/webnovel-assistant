@@ -3,6 +3,7 @@ import type { WorkbenchApi } from "../api/client";
 import type { SaveStatus } from "../editor/useChapterEditor";
 import { RAIL_TOOLS, toolLabel } from "../scope";
 import type { RailTab } from "../useAssistantRail";
+import type { QuoteBlock } from "../lib/annotation";
 import type { ChapterMetadata, Project, SearchResult, VolumeInfo } from "../types";
 import { ContinueWorkspace } from "./ContinueWorkspace";
 import { DeflavorWorkspace } from "./DeflavorWorkspace";
@@ -42,6 +43,11 @@ interface StatusSidebarProps {
     memoryPending: number;
     onOpenMemory?: () => void;
   };
+  /** P2-4：从正文选区「引用给助手」带来的引用块，只传给目标工作面。 */
+  quote?: QuoteBlock | null;
+  onClearQuote?: () => void;
+  /** P2-2：把 AI 任务（待确认事项）拆到独立窗口（只读快照）。 */
+  onOpenAssistantDetached?: () => void;
 }
 
 /**
@@ -64,8 +70,15 @@ export const StatusSidebar = memo(function StatusSidebar(props: StatusSidebarPro
       )}
       <div className="status-inner">
         <div className="sidebar-heading"><span>{showAssistant ? `助手 · ${toolLabel(active)}` : "助手"}</span>
-          <button type="button" className="icon-button" onClick={props.onClose} aria-label="收起状态栏">
-            <Icon name="close" className="h-4 w-4" /></button></div>
+          <div className="sidebar-heading-actions">
+            {props.onOpenAssistantDetached && (
+              <button type="button" className="icon-button" onClick={props.onOpenAssistantDetached}
+                aria-label="在新窗口打开 AI 任务" title="在新窗口打开 AI 任务（只读快照）">
+                <Icon name="popout" className="h-4 w-4" /></button>
+            )}
+            <button type="button" className="icon-button" onClick={props.onClose} aria-label="收起状态栏">
+              <Icon name="close" className="h-4 w-4" /></button>
+          </div></div>
         {props.pendingTasks && (() => {
           const { candidates, recovery, conflicts, memoryPending, onOpenMemory } = props.pendingTasks;
           const items: Array<{ label: string; count: number; hint: string; onOpen?: () => void }> = [
@@ -97,19 +110,23 @@ export const StatusSidebar = memo(function StatusSidebar(props: StatusSidebarPro
             </div>
             <div className="rail-query" hidden={active !== "continue"}>
               <ContinueWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
-                api={props.api!} readOnly={!!props.readOnly} active={active === "continue"} />
+                api={props.api!} readOnly={!!props.readOnly} active={active === "continue"}
+                quote={props.quote?.tab === "continue" ? props.quote : null} onClearQuote={props.onClearQuote} />
             </div>
             <div className="rail-query" hidden={active !== "review"}>
               <ReviewWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
-                api={props.api!} readOnly={!!props.readOnly} active={active === "review"} />
+                api={props.api!} readOnly={!!props.readOnly} active={active === "review"}
+                quote={props.quote?.tab === "review" ? props.quote : null} onClearQuote={props.onClearQuote} />
             </div>
             <div className="rail-query" hidden={active !== "deflavor"}>
               <DeflavorWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
-                api={props.api!} readOnly={!!props.readOnly} active={active === "deflavor"} />
+                api={props.api!} readOnly={!!props.readOnly} active={active === "deflavor"}
+                quote={props.quote?.tab === "deflavor" ? props.quote : null} onClearQuote={props.onClearQuote} />
             </div>
             <div className="rail-pane" hidden={active !== "draft"}>
               <DraftWorkspace projectId={props.project!.projectId} chapter={props.chapter ?? null}
-                api={props.api!} readOnly={!!props.readOnly} active={active === "draft"} />
+                api={props.api!} readOnly={!!props.readOnly} active={active === "draft"}
+                quote={props.quote?.tab === "draft" ? props.quote : null} onClearQuote={props.onClearQuote} />
             </div>
           </section>
         )}

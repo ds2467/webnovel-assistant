@@ -73,6 +73,8 @@ interface BiblePanelProps {
   dockHidden?: boolean;
   /** 放大为弹窗。 */
   onExpand?: () => void;
+  /** P2-1：返回资料对象树。 */
+  onBackToTree?: () => void;
 }
 
 function fieldPairs(entry: SettingEntry): Array<[string, string]> {
@@ -84,7 +86,7 @@ function fieldPairs(entry: SettingEntry): Array<[string, string]> {
 /** Modal exposing the bible single-source setting domain (minimal editor for S1). */
 export function BiblePanel({
   open, onClose, project, api, readOnly = false, initialView = "all",
-  docked = false, dockHidden = false, onExpand,
+  docked = false, dockHidden = false, onExpand, onBackToTree,
 }: BiblePanelProps) {
   const [view, setView] = useState<BibleView>(initialView);
   const [bible, setBible] = useState<BibleDocumentResponse | null>(null);
@@ -728,7 +730,7 @@ export function BiblePanel({
   if (docked && onExpand) {
     return (
       <PlanningDockShell label={title} title={title} panelClassName="bible-panel"
-        hidden={dockHidden} onExpand={onExpand} onClose={onClose}>
+        hidden={dockHidden} onExpand={onExpand} onBack={onBackToTree} onClose={onClose}>
         {bibleBody}
       </PlanningDockShell>
     );

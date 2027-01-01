@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type WorkbenchApi } from "../api/client";
 import type { ChapterRecord, ChapterStatus, Project } from "../types";
 import { Workbench } from "./Workbench";
@@ -1316,5 +1316,373 @@ describe("Workbench", () => {
     await userEvent.click(within(bar).getByRole("button", { name: "关闭标签 雨夜" }));
     expect(screen.queryByRole("tablist", { name: "章节标签" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("章节正文")).toHaveValue("正文");
+  });
+});
+
+describe("Workbench P2-4 行内标注与引用给助手", () => {
+  const modelConfig = {
+    provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
+    keyConfigured: true, keyLabel: "已配置（末尾 3456）",
+    stats: { calls: 0, failedCalls: 0, totalTokens: 0, estimatedCostCny: 0, lastErrorCode: "" },
+  };
+  const noteDocument = (notes: unknown[]) => ({ schemaVersion: 1, notes, updatedAt: null });
+  const note = (overrides: Record<string, unknown> = {}) => ({
+    id: "n-1", chapterId: "c-1", author: "编辑", quote: "正文", body: "开头可以更有画面感。",
+    status: "open", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+    ...overrides,
+  });
+
+  async function selectBody(start: number, end: number): Promise<HTMLTextAreaElement> {
+    const textarea = await screen.findByLabelText("章节正文") as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea).toHaveValue("正文"));
+    textarea.setSelectionRange(start, end);
+    fireEvent.mouseUp(textarea);
+    return textarea;
+  }
+
+  it("test_选区引用给助手_引用块进入续写工作面并在生成时附带来源", async () => {
+    const generateContinue = vi.fn().mockResolvedValue({
+      candidateId: "cand-continue", chapterId: "c-1", text: "门吱呀一声开了。", filteredHits: [],
+      latencyMs: 10, model: "deepseek-chat", totalTokens: 12, estimatedCostCny: 0.0001,
+      contextPreview: { blocks: [], totalChars: 0, estimatedPromptTokens: 0, containsManuscript: false, styleSourceHash: "" },
+      note: "",
+    });
+    const api = fakeApi({ getModelConfig: vi.fn().mockResolvedValue(modelConfig), generateContinue });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await selectBody(0, 2);
+
+    const bar = screen.getByRole("toolbar", { name: "选区改写" });
+    expect(within(bar).getByText("已选中 2 字")).toBeInTheDocument();
+    await userEvent.click(within(bar).getByRole("button", { name: "引用给助手" }));
+
+    // 只传给目标工作面，不重复出现在其余页签里
+    const blocks = screen.getAllByRole("note", { name: "引用给助手的选段" });
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toHaveTextContent("引用 · 第 1 章 雨夜 · 第 1 段");
+    expect(blocks[0]).toHaveTextContent("正文");
+    expect(blocks[0]).toHaveTextContent("生成时会随本次要求一起发送，仍需勾选下方确认项。");
+
+    // 引用不绕过同意门禁
+    const generate = screen.getByRole("button", { name: "生成续写候选" });
+    expect(generate).toBeDisabled();
+    await userEvent.click(screen.getByLabelText("确认发送续写上下文"));
+    await userEvent.click(generate);
+    await waitFor(() => expect(generateContinue).toHaveBeenCalledWith("project-1", expect.objectContaining({
+      chapterId: "c-1",
+      instruction: "【引用 第 1 章 雨夜 · 第 1 段】正文",
+      consentSendContext: true,
+    }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
+
+    // 移除引用后引用块消失
+    await userEvent.click(screen.getByRole("button", { name: "移除引用" }));
+    expect(screen.queryByRole("note", { name: "引用给助手的选段" })).not.toBeInTheDocument();
+  });
+
+  it("test_添加批注_保存后进入本章批注列表并可筛选与两步删除", async () => {
+    const created = note({ id: "n-1" });
+    const createReviewNote = vi.fn().mockResolvedValue(noteDocument([created]));
+    const updateReviewNote = vi.fn().mockResolvedValue(noteDocument([{ ...created, status: "resolved" }]));
+    const deleteReviewNote = vi.fn().mockResolvedValue(noteDocument([]));
+    const api = fakeApi({
+      listReviewNotes: vi.fn().mockResolvedValue(noteDocument([])),
+      createReviewNote, updateReviewNote, deleteReviewNote,
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await selectBody(0, 2);
+    expect(screen.getByRole("button", { name: /本章批注/ })).toHaveTextContent("本章批注 0");
+
+    await userEvent.click(screen.getByRole("button", { name: "添加批注" }));
+    const form = screen.getByRole("form", { name: "添加批注" });
+    expect(within(form).getByText(/“正文”/)).toBeInTheDocument();
+    expect(within(form).getByText("第 1 段")).toBeInTheDocument();
+    const save = within(form).getByRole("button", { name: "保存批注" });
+    expect(save).toBeDisabled();
+    await userEvent.type(within(form).getByLabelText("批注内容"), "开头可以更有画面感。");
+    await userEvent.type(within(form).getByLabelText("批注审稿人"), "编辑");
+    await userEvent.click(save);
+
+    await waitFor(() => expect(createReviewNote).toHaveBeenCalledWith("project-1", {
+      chapterId: "c-1", author: "编辑", quote: "正文", body: "开头可以更有画面感。",
+    }));
+    expect(await screen.findByText("批注已保存（本章 1 条待处理）。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /本章批注/ })).toHaveTextContent("本章批注 1");
+
+    const panel = screen.getByRole("region", { name: "本章批注列表" });
+    expect(within(panel).getByText("开头可以更有画面感。")).toBeInTheDocument();
+    expect(within(panel).getByText("1 待处理 / 共 1 条")).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "标记已解决" }));
+    await waitFor(() => expect(updateReviewNote).toHaveBeenCalledWith("project-1", "n-1", { status: "resolved" }));
+    expect(within(panel).getByText("0 待处理 / 共 1 条")).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "待处理" }));
+    expect(within(panel).getByText("当前筛选下没有批注。")).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "已解决" }));
+    expect(within(panel).getByText("开头可以更有画面感。")).toBeInTheDocument();
+
+    await userEvent.click(within(panel).getByRole("button", { name: "删除" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "确认删除" }));
+    await waitFor(() => expect(deleteReviewNote).toHaveBeenCalledWith("project-1", "n-1"));
+    expect(within(panel).getByText(/本章还没有批注/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /本章批注/ })).toHaveTextContent("本章批注 0");
+  });
+
+  it("test_本章批注_只列当前章_定位到正文或提示摘录已改动", async () => {
+    const notes = [
+      note({ id: "n-1", quote: "正文", body: "开头可以更有画面感。" }),
+      note({ id: "n-2", quote: "已被改掉的句子", body: "这条摘录已不在正文里。" }),
+      note({ id: "n-3", chapterId: "c-2", quote: "别章", body: "不该出现在本章列表。" }),
+    ];
+    const api = fakeApi({ listReviewNotes: vi.fn().mockResolvedValue(noteDocument(notes)) });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    const textarea = await screen.findByLabelText("章节正文") as HTMLTextAreaElement;
+    await waitFor(() => expect(textarea).toHaveValue("正文"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /本章批注/ })).toHaveTextContent("本章批注 2"));
+
+    await userEvent.click(screen.getByRole("button", { name: /本章批注/ }));
+    const panel = screen.getByRole("region", { name: "本章批注列表" });
+    expect(within(panel).getByText("开头可以更有画面感。")).toBeInTheDocument();
+    expect(within(panel).getByText("这条摘录已不在正文里。")).toBeInTheDocument();
+    expect(within(panel).queryByText("不该出现在本章列表。")).not.toBeInTheDocument();
+
+    // 第一条能定位：选中对应摘录
+    await userEvent.click(within(panel).getAllByRole("button", { name: "定位" })[0]);
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(2);
+
+    // 第二条摘录已被改动：给出提示，不改正文
+    await userEvent.click(within(panel).getAllByRole("button", { name: "定位" })[1]);
+    expect(await screen.findByText("原文已改动，未能在本章正文中定位这条批注的摘录。")).toBeInTheDocument();
+    expect(textarea).toHaveValue("正文");
+  });
+});
+
+describe("Workbench P2-1 资料对象树与统一检索", () => {
+  async function enterLibraryMode(): Promise<HTMLElement> {
+    render(<Workbench api={fakeApi()} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    const modes = screen.getByRole("group", { name: "左栏模式" });
+    expect(within(modes).getByRole("button", { name: "章节" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(modes).getByRole("button", { name: "资料" }));
+    return await screen.findByRole("region", { name: "资料对象树" });
+  }
+
+  it("test_左栏模式切换_资料模式显示对象树与计数", async () => {
+    const tree = await enterLibraryMode();
+    expect(screen.queryByRole("navigation", { name: "章节列表" })).not.toBeInTheDocument();
+    expect(document.querySelector(".workbench-grid")).toHaveClass("left-planning");
+
+    const settings = await within(tree).findByRole("region", { name: "设定" });
+    expect(within(settings).getByText("雾都")).toBeInTheDocument();
+    expect(within(settings).getByText("世界观")).toBeInTheDocument();
+    expect(within(settings).queryByText("沈砚")).not.toBeInTheDocument();
+    const characters = within(tree).getByRole("region", { name: "角色" });
+    expect(within(characters).getByText("沈砚")).toBeInTheDocument();
+    expect(within(characters).getByText("1")).toBeInTheDocument();
+    const outline = within(tree).getByRole("region", { name: "大纲" });
+    expect(within(outline).getByText("卷一 · 出鞘")).toBeInTheDocument();
+    expect(within(outline).getByText("1 章")).toBeInTheDocument();
+    expect(within(tree).getByRole("region", { name: "备忘录" })).toHaveTextContent("默认备忘录");
+    for (const label of ["记录", "资料", "资产"]) {
+      expect(within(tree).getByRole("region", { name: label })).toBeInTheDocument();
+    }
+
+    // 切回章节模式：资料树隐藏，章节列表恢复
+    const modes = screen.getByRole("group", { name: "左栏模式" });
+    await userEvent.click(within(modes).getByRole("button", { name: "章节" }));
+    expect(screen.getByRole("navigation", { name: "章节列表" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "资料对象树" })).not.toBeInTheDocument();
+    expect(document.querySelector(".workbench-grid")).not.toHaveClass("left-planning");
+  });
+
+  it("test_资料树_条目跳转到对应对象并可返回资料树", async () => {
+    const tree = await enterLibraryMode();
+    const settings = await within(tree).findByRole("region", { name: "设定" });
+    await userEvent.click(within(settings).getByRole("button", { name: /雾都/ }));
+
+    // 设定条目打开「世界观」停靠面板，并可从面板返回资料树
+    // 面板外壳与面板内「世界观」分组同名，这里取可见的停靠面板外壳本身
+    const worldview = await waitFor(() => {
+      const dock = document.querySelector<HTMLElement>(".planning-dock[aria-label='世界观']:not(.is-hidden)");
+      expect(dock).not.toBeNull();
+      return dock as HTMLElement;
+    });
+    expect(await within(worldview).findAllByText("雾都")).not.toHaveLength(0);
+    expect(screen.queryByRole("region", { name: "资料对象树" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "作品功能模块" }))
+      .getByRole("button", { name: /作品设定/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(worldview).getByRole("button", { name: "返回资料树" }));
+
+    const backToTree = await screen.findByRole("region", { name: "资料对象树" });
+    await userEvent.click(within(within(backToTree).getByRole("region", { name: "大纲" }))
+      .getByRole("button", { name: /卷一 · 出鞘/ }));
+    const outlineDock = await screen.findByRole("region", { name: "大纲与章卡" });
+    expect(outlineDock).toBeInTheDocument();
+
+    // 关闭停靠面板仍然回到章节模式（保留 P1-4 行为）
+    await userEvent.click(within(outlineDock).getByRole("button", { name: "关闭大纲与章卡" }));
+    expect(screen.getByRole("navigation", { name: "章节列表" })).toBeInTheDocument();
+  });
+
+  it("test_资料树_快捷新建打开对应面板", async () => {
+    const tree = await enterLibraryMode();
+    const characters = await within(tree).findByRole("region", { name: "角色" });
+    await userEvent.click(within(characters).getByRole("button", { name: "新建角色" }));
+    const dock = await screen.findByRole("region", { name: "角色库" });
+    expect(await within(dock).findAllByText("沈砚")).not.toHaveLength(0);
+    await userEvent.click(within(dock).getByRole("button", { name: "返回资料树" }));
+    expect(await screen.findByRole("region", { name: "资料对象树" })).toBeInTheDocument();
+  });
+
+  it("test_资料树_统一检索标明来源类型并可跳转", async () => {
+    const search = vi.fn().mockResolvedValue([{
+      kind: "setting", resourceId: "s-2", title: "雾都", volume: "", snippet: "终年多雾",
+      score: 2, contentHash: "h",
+    }]);
+    const api = fakeApi({
+      search,
+      getMemos: vi.fn().mockResolvedValue({
+        items: [{ id: "m1", title: "灵感", content: "雾都的写法参考：先写冷再写静。", updatedAt: "" }],
+        sourceHash: "memo",
+      }),
+    });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await waitFor(() => expect(screen.getByLabelText("章节正文")).toHaveValue("正文"));
+    await userEvent.click(within(screen.getByRole("group", { name: "左栏模式" })).getByRole("button", { name: "资料" }));
+    const tree = await screen.findByRole("region", { name: "资料对象树" });
+    await within(tree).findByRole("region", { name: "设定" });
+
+    const searchForm = within(tree).getByRole("search", { name: "统一检索" });
+    await userEvent.type(within(searchForm).getByLabelText("统一检索关键词"), "雾都");
+    await userEvent.click(within(searchForm).getByRole("button", { name: "检索" }));
+    await waitFor(() => expect(search).toHaveBeenCalledWith("project-1", "雾都"));
+
+    const results = await screen.findByRole("region", { name: "统一检索结果" });
+    await waitFor(() => expect(within(results).getByRole("status")).toHaveTextContent(
+      "共 2 条：全文检索 1 条（章节/素材/设定/摘要/记忆）· 本地对象 1 条（大纲/备忘录/伏笔/拆书等）。",
+    ));
+    const settingHit = within(results).getByRole("button", { name: /设定.*雾都/ });
+    expect(within(settingHit).getByText("设定")).toBeInTheDocument();
+    expect(within(results).getByRole("button", { name: /备忘录.*灵感/ })).toBeInTheDocument();
+
+    // 设定命中 → 打开作品设定（all 视图）；返回资料树后检索结果仍在
+    await userEvent.click(settingHit);
+    const bible = await screen.findByRole("region", { name: "作品设定" });
+    expect(await within(bible).findAllByText("雾都")).not.toHaveLength(0);
+    await userEvent.click(within(bible).getByRole("button", { name: "返回资料树" }));
+    const resultsAgain = await screen.findByRole("region", { name: "统一检索结果" });
+    await userEvent.click(within(resultsAgain).getByRole("button", { name: /备忘录.*灵感/ }));
+    const memoDock = await screen.findByRole("region", { name: "备忘录" });
+    expect(await within(memoDock).findByDisplayValue("雾都的写法参考：先写冷再写静。")).toBeInTheDocument();
+  });
+});
+
+describe("Workbench P2-2 可拆离窗口（只读快照）", () => {
+  const noteDocument = (notes: unknown[]) => ({ schemaVersion: 1, notes, updatedAt: null });
+  const reviewNote = (overrides: Record<string, unknown> = {}) => ({
+    id: "n-1", chapterId: "c-1", author: "编辑", quote: "正文", body: "开头可以更有画面感。",
+    status: "open", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+    ...overrides,
+  });
+  const consistency = {
+    chapterId: "c-1", sourceHashes: {}, generatedAt: "2026-12-14T03:20:00Z", mode: "rules",
+    checkedChapterCount: 2, readiness: { ready: true, missing: [], inputs: [] },
+    issues: [{ severity: "warning", code: "SUMMARY_STALE", message: "章摘要与当前正文哈希不一致",
+      chapterId: "c-1", entityId: "s-1", quote: "正文" }],
+  };
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it("test_复盘与质检拆离_开窗并按请求回推含批注与一致性的只读快照", async () => {
+    const opened = { closed: false, focus: vi.fn(), postMessage: vi.fn() };
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(opened as unknown as Window);
+    const checkConsistency = vi.fn().mockResolvedValue(consistency);
+    const listReviewNotes = vi.fn().mockResolvedValue(noteDocument([reviewNote()]));
+    const api = fakeApi({ listReviewNotes, checkConsistency });
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await screen.findByLabelText("章节正文");
+    await waitFor(() => expect(screen.getByRole("button", { name: /本章批注/ })).toHaveTextContent("本章批注 1"));
+    await userEvent.click(screen.getByRole("button", { name: /本章批注/ }));
+    await userEvent.click(screen.getByRole("button", { name: "在新窗口打开复盘与质检" }));
+
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    const [url, name, features] = openSpy.mock.calls[0];
+    const parsed = new URL(String(url));
+    expect(parsed.pathname).toBe("/");
+    expect(parsed.searchParams.get("detached")).toBe("review");
+    expect(parsed.searchParams.get("projectId")).toBe("project-1");
+    expect(parsed.searchParams.get("chapterId")).toBe("c-1");
+    expect(name).toBe("shimo-detached-review");
+    expect(String(features)).toContain("popup=yes");
+    expect(String(features)).toContain("width=");
+    // 打开窗口时按需读取只读规则检查
+    await waitFor(() => expect(checkConsistency).toHaveBeenCalledWith("project-1", "c-1"));
+
+    // 子窗口 hello：主窗口把当前快照回推（postMessage 到同源）
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin, source: opened as unknown as Window,
+        data: { channel: "shimo-detached", from: "view", type: "hello", kind: "review" },
+      }));
+    });
+    const snapshots = () => opened.postMessage.mock.calls
+      .map((call) => call[0] as { channel: string; from: string; kind: string; snapshot: {
+        title: string; sections: Array<{ id: string; items: Array<{ title: string; badge?: string }> }> } })
+      .filter((message) => message.from === "host" && message.kind === "review");
+    await waitFor(() => {
+      const last = snapshots().at(-1);
+      expect(last?.snapshot.sections[0].items[0]).toMatchObject({ badge: "待处理", title: "开头可以更有画面感。" });
+      expect(last?.snapshot.sections[1].items[0]).toMatchObject({ title: "章摘要与当前正文哈希不一致" });
+    });
+    expect(opened.postMessage.mock.calls[0][1]).toBe(window.location.origin);
+
+    // 非本窗口来源的消息不回推
+    const before = opened.postMessage.mock.calls.length;
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin, source: window,
+        data: { channel: "shimo-detached", from: "view", type: "refresh", kind: "review" },
+      }));
+    });
+    expect(opened.postMessage.mock.calls.length).toBe(before);
+  });
+
+  it("test_AI任务拆离_被拦截如实提示_再次成功并推送待确认事项", async () => {
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+    const api = fakeApi();
+    render(<Workbench api={api} project={project} onSelectDirectory={selectDirectory} />);
+    await screen.findByLabelText("章节正文");
+
+    await userEvent.click(screen.getByRole("button", { name: "在新窗口打开 AI 任务" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("新窗口被浏览器拦截");
+    expect(openSpy).toHaveBeenCalledTimes(1);
+
+    const opened = { closed: false, focus: vi.fn(), postMessage: vi.fn() };
+    openSpy.mockReturnValue(opened as unknown as Window);
+    await userEvent.click(screen.getByRole("button", { name: "关闭窗口提示" }));
+    await userEvent.click(screen.getByRole("button", { name: "在新窗口打开 AI 任务" }));
+    expect(openSpy).toHaveBeenCalledTimes(2);
+    expect(String(openSpy.mock.calls[1][0])).toContain("detached=assistant");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin, source: opened as unknown as Window,
+        data: { channel: "shimo-detached", from: "view", type: "hello", kind: "assistant" },
+      }));
+    });
+    await waitFor(() => expect(opened.postMessage).toHaveBeenCalled());
+    const message = opened.postMessage.mock.calls.at(-1)?.[0] as {
+      kind: string; snapshot: { title: string; sections: Array<{ id: string; items: Array<{ title: string }> }> };
+    };
+    expect(message.kind).toBe("assistant");
+    expect(message.snapshot.title).toBe("AI 任务 · 待确认事项");
+    expect(message.snapshot.sections[0].id).toBe("pending");
+
+    // 再次点击：复用已打开窗口（聚焦 + 回推），不新开窗
+    await userEvent.click(screen.getByRole("button", { name: "在新窗口打开 AI 任务" }));
+    expect(openSpy).toHaveBeenCalledTimes(2);
+    expect(opened.focus).toHaveBeenCalledTimes(1);
   });
 });

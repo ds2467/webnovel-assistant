@@ -33,6 +33,9 @@ interface ChapterSidebarProps {
   dock?: ReactNode;
   /** P1-4：进入资料模式时隐藏章节列表与新建表单。 */
   chaptersHidden?: boolean;
+  /** P2-1：左栏「章节 | 资料」模式切换（未提供时不渲染切换条）。 */
+  mode?: "chapters" | "planning";
+  onModeChange?: (mode: "chapters" | "planning") => void;
 }
 
 type RowAction = { kind: "rename"; id: string } | { kind: "delete"; id: string };
@@ -205,6 +208,14 @@ export function ChapterSidebar(props: ChapterSidebarProps) {
           </button>
         )}
       </div>
+      {props.mode && props.onModeChange && (
+        <div className="left-mode-switch" role="group" aria-label="左栏模式">
+          <button type="button" className="left-mode-option" aria-pressed={props.mode === "chapters"}
+            onClick={() => props.onModeChange?.("chapters")}>章节</button>
+          <button type="button" className="left-mode-option" aria-pressed={props.mode === "planning"}
+            onClick={() => props.onModeChange?.("planning")}>资料</button>
+        </div>
+      )}
       {props.topActions}
       {props.dock}
       {!props.chaptersHidden && (<>

@@ -593,3 +593,125 @@
   .editor-stage.is-markdown-split { flex-direction: column; }
   .markdown-pane { padding-top: 8px; padding-left: 0; border-top: 1px dashed var(--line); border-left: 0; }
 }
+
+/* ===== P2-4 行内标注与「引用给助手」 ===== */
+.annotation-toggle { @apply ml-1 inline-flex h-7 items-center gap-1 rounded-full border border-line bg-paper px-2.5 text-[12px] text-muted transition hover:border-accent/50 hover:text-accent; }
+.annotation-toggle strong { @apply font-mono text-[12px] font-medium text-ink; }
+.annotation-toggle[aria-expanded="true"] { @apply border-accent/60 text-accent; }
+.annotation-notice { @apply mx-6 mt-2 flex items-center justify-between gap-2 rounded-lg border border-line bg-paper px-3 py-1.5 text-[13px] text-ink; }
+.annotation-panel { @apply mx-6 mt-2 rounded-lg border border-line bg-paper/90 px-3 py-2 text-[13px] text-ink shadow-sm; }
+.annotation-panel-head { @apply flex flex-wrap items-center gap-2 border-b border-line pb-2; }
+.annotation-panel-head strong { @apply font-manuscript text-[14px] font-medium text-ink; }
+.annotation-panel-count { @apply text-[12px] text-muted; }
+.annotation-filter { @apply ml-auto inline-flex items-center gap-1; }
+.annotation-filter-chip { @apply rounded-full border border-line px-2 py-0.5 text-[12px] text-muted transition hover:text-ink; }
+.annotation-filter-chip[aria-pressed="true"] { @apply border-accent/60 bg-accent/10 text-accent; }
+.annotation-error { @apply my-1 rounded px-2 py-1 text-[12px] text-accent; background: rgb(var(--c-accent) / .08); }
+.annotation-empty { @apply py-2 text-[12px] text-muted; margin: 0; }
+.annotation-list { @apply mt-1.5 max-h-56 space-y-1.5 overflow-y-auto; list-style: none; padding: 0; margin-bottom: 0; }
+.annotation-item { @apply rounded-md border border-line/80 px-2 py-1.5; }
+.annotation-item.is-active { @apply border-accent/60 bg-accent/[0.05]; }
+.annotation-item.is-resolved { @apply opacity-60; }
+.annotation-item blockquote { @apply mb-1 border-l-2 border-accent/40 pl-2 text-[12px] leading-5 text-muted; }
+.annotation-item p { @apply my-0.5 whitespace-pre-wrap break-words leading-5; }
+.annotation-item footer { @apply mt-1 flex flex-wrap items-center justify-between gap-1 text-[12px] text-muted; }
+.annotation-item-actions { @apply inline-flex items-center gap-1.5; }
+.annotation-composer { @apply mx-6 mt-2 space-y-1.5 rounded-lg border border-accent/30 bg-paper px-3 py-2 text-[13px] text-ink; }
+.annotation-composer-quote { @apply text-[12px] leading-5 text-muted; margin: 0; }
+.annotation-composer-quote span { @apply ml-1 text-accent; }
+.annotation-composer textarea { @apply min-h-[64px] w-full resize-y rounded-md border border-line bg-paper px-2 py-1.5 text-[13px] leading-5 text-ink; }
+.annotation-composer input { @apply block w-full rounded-md border border-line bg-paper px-2 py-1.5 text-[12px] text-ink; }
+.annotation-composer-actions { @apply flex items-center gap-1.5; }
+.annotation-dots { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+.annotation-dot { position: absolute; width: 10px; height: 10px; margin-top: 10px; border-radius: 999px; border: 1px solid rgb(var(--c-accent)); background: rgb(var(--c-accent) / .85); pointer-events: auto; transition: transform .15s ease, box-shadow .15s ease; }
+.annotation-dot:hover, .annotation-dot.is-active { transform: scale(1.35); box-shadow: 0 0 0 3px rgb(var(--c-accent) / .18); }
+.quote-draft { @apply mt-1.5 rounded-md border border-accent/30 bg-accent/[0.05] px-2.5 py-2 text-[13px] text-ink; }
+.quote-draft-head { @apply flex items-center justify-between gap-2 text-[12px] text-accent; }
+.quote-draft-source { @apply min-w-0 truncate font-medium; }
+.quote-draft-clear { @apply shrink-0 rounded px-1 text-[13px] text-muted transition hover:text-accent; }
+.quote-draft-text { @apply my-1 max-h-28 overflow-y-auto whitespace-pre-wrap break-words border-l-2 border-accent/50 pl-2 text-[12px] leading-5 text-ink; margin-left: 0; }
+.quote-draft-hint { @apply text-[11px] leading-4 text-muted; margin: 0; }
+
+/* ===== P2-1 左栏「章节 | 资料」切换与资料对象树 ===== */
+.left-mode-switch { @apply mx-3 mb-2 mt-1 grid grid-cols-2 gap-0.5 rounded-lg border border-line bg-canvas/70 p-0.5; }
+.left-mode-option { @apply rounded-md px-2 py-1 text-[12px] font-medium text-muted transition hover:text-ink; }
+.left-mode-option[aria-pressed="true"] { @apply bg-paper text-ink shadow-sm; }
+.library-tree { @apply flex min-h-0 flex-1 flex-col; }
+.library-tree[hidden] { display: none; }
+.library-tree-head { @apply flex h-10 shrink-0 items-center justify-between gap-2 border-b border-line px-4; }
+.library-tree-title { @apply flex items-center gap-1.5 font-manuscript text-[15px] font-medium tracking-wide text-ink; }
+.library-tree-actions { @apply flex items-center gap-0.5; }
+.library-icon-button { @apply inline-flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-black/[0.05] hover:text-ink; }
+.library-search { @apply mx-3 mt-2 flex shrink-0 items-center gap-1.5; }
+.library-search-input { @apply h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink focus:border-accent/50 focus:outline-none; }
+.library-search-input::placeholder { color: rgb(var(--c-muted) / .75); }
+.library-search-submit { @apply h-8 shrink-0 rounded-md border border-accent/40 bg-accent/10 px-2.5 text-[12px] text-accent transition hover:bg-accent/15; }
+.library-tree-error { @apply mx-3 mt-2 rounded-md px-2 py-1 text-[12px] text-accent; background: rgb(var(--c-accent) / .08); }
+.library-groups { @apply min-h-0 flex-1 overflow-y-auto px-2 pb-6 pt-2; }
+.library-group { @apply mb-1 rounded-md; }
+.library-group-head { @apply flex items-center gap-1 px-1; }
+.library-group-toggle { @apply flex min-w-0 flex-1 items-center gap-1.5 rounded px-1 py-1.5 text-left transition hover:bg-black/[0.04]; }
+.library-group-caret { @apply inline-block text-[10px] text-muted transition-transform; }
+.library-group-caret.is-open { transform: rotate(90deg); }
+.library-group-name { @apply text-[13px] font-medium text-ink; }
+.library-group-count { @apply ml-auto rounded-full bg-black/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-muted; }
+.library-group-add { @apply inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted transition hover:bg-accent/10 hover:text-accent disabled:opacity-40; }
+.library-group-desc { @apply ml-6 mt-0 px-1 text-[11px] leading-4 text-muted; margin-bottom: 2px; }
+.library-group-empty { @apply ml-6 px-1 py-1 text-[11px] text-muted; margin: 0; }
+.library-items { @apply ml-5 mt-0.5 space-y-0.5 border-l border-line pl-2; list-style: none; margin-bottom: 0; }
+.library-item { @apply flex w-full items-baseline gap-2 rounded px-1.5 py-1 text-left text-[12px] text-ink transition hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-50; }
+.library-item-label { @apply min-w-0 flex-1 truncate; }
+.library-item-detail { @apply max-w-[45%] shrink-0 truncate text-[11px] text-muted; }
+.library-search-results { @apply min-h-0 flex-1 overflow-y-auto px-3 pb-6 pt-2; }
+.library-search-summary { @apply mb-2 text-[11px] leading-4 text-muted; }
+.library-hits { @apply space-y-1; list-style: none; margin: 0; padding: 0; }
+.library-hit { @apply flex w-full items-start gap-2 rounded-md border border-line/70 bg-paper px-2 py-1.5 text-left transition hover:border-accent/40 disabled:opacity-50; }
+.library-kind { @apply mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium leading-3 text-accent; background: rgb(var(--c-accent) / .12); }
+.library-hit-body { @apply flex min-w-0 flex-1 flex-col gap-0.5; }
+.library-hit-title { @apply truncate text-[12px] font-medium text-ink; }
+.library-hit-detail { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; @apply text-[11px] leading-4 text-muted; }
+.library-search-clear { @apply mt-3 w-full rounded-md border border-line bg-paper px-2 py-1.5 text-[12px] text-muted transition hover:text-ink; }
+.planning-dock-back { @apply mr-1; }
+.library-order-note { @apply mb-1 flex items-center justify-between gap-2 rounded-md px-1 py-1 text-[11px] leading-4 text-muted; }
+.library-order-reset { @apply shrink-0 rounded border border-line px-1.5 py-0.5 text-[11px] text-accent transition hover:bg-accent/10; }
+.library-group-handle { @apply -mr-1 inline-flex h-6 w-4 shrink-0 cursor-grab items-center justify-center rounded text-[10px] leading-none text-muted opacity-45 transition hover:opacity-100 focus-visible:opacity-100; cursor: grab; }
+.library-group-handle:active { cursor: grabbing; }
+.library-group-head { @apply relative; }
+.library-group.is-dragging { opacity: 0.45; }
+
+/* ===== P2-2 多窗口 / 可拆离工作区（只读快照） ===== */
+.sidebar-heading-actions { @apply flex items-center gap-0.5; }
+.annotation-detach, .analysis-detach { @apply ml-auto inline-flex items-center gap-1 rounded-md border border-line bg-paper px-2 py-1 text-[12px] text-muted transition hover:border-accent/40 hover:text-accent; }
+.annotation-detach svg, .analysis-detach svg { @apply h-3.5 w-3.5; }
+.annotation-panel-head .annotation-detach { @apply ml-0; }
+.analysis-report-head .analysis-detach { @apply ml-auto shrink-0; }
+.detached-notice { @apply flex items-center justify-between gap-2; }
+
+body.is-detached { min-width: 0; background: rgb(var(--c-canvas)); }
+.detached-window {
+  @apply mx-auto flex min-h-screen w-full max-w-[880px] flex-col gap-4 px-7 py-6 text-ink;
+  background: rgb(var(--c-paper));
+}
+.detached-head { @apply flex items-start justify-between gap-4 border-b border-line pb-4; }
+.detached-head-text { @apply min-w-0; }
+.detached-head-text h1 { @apply mt-1 font-manuscript text-[24px] leading-8 text-ink; }
+.detached-subtitle { @apply mt-1 text-[13px] leading-5 text-muted; }
+.detached-head-actions { @apply flex shrink-0 flex-col items-end gap-2; }
+.detached-updated { @apply font-mono text-[11px] text-muted; }
+.detached-focus { @apply rounded-md border border-line bg-paper px-3 py-1.5 text-[12px] text-ink transition hover:border-accent/40 hover:text-accent disabled:opacity-40; }
+.detached-status { @apply rounded-md px-3 py-2 text-[13px] text-muted; background: rgb(var(--c-line) / .35); }
+.detached-status.is-lost { @apply text-accent; background: rgb(var(--c-accent) / .08); }
+.detached-sync { @apply -mt-2 text-[11px] text-muted; }
+.detached-sections { @apply flex flex-col gap-5; }
+.detached-section h2 { @apply mb-2 border-b border-line pb-1 font-manuscript text-[16px] text-ink; }
+.detached-empty { @apply rounded-md px-3 py-2 text-[12px] leading-5 text-muted; background: rgb(var(--c-line) / .28); }
+.detached-items { @apply flex flex-col gap-1.5; list-style: none; margin: 0; padding: 0; }
+.detached-item { @apply flex items-start gap-2.5 rounded-md px-2.5 py-2; background: rgb(var(--c-canvas) / .55); }
+.detached-badge { @apply mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-accent; background: rgb(var(--c-accent) / .12); }
+.detached-item.is-ok .detached-badge { color: var(--success); background: var(--success-soft); }
+.detached-item.is-warn .detached-badge { color: var(--warning); background: var(--warning-soft); }
+.detached-item.is-danger .detached-badge { color: var(--danger); background: var(--danger-soft); }
+.detached-item-body { @apply flex min-w-0 flex-1 flex-col gap-0.5; }
+.detached-item-body strong { @apply text-[13px] font-medium leading-5 text-ink; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detached-item-body p { @apply m-0 text-[12px] leading-5 text-muted; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detached-note { @apply mt-1 border-t border-line pt-3 text-[12px] leading-5 text-muted; }

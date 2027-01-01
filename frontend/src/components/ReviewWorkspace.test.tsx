@@ -107,3 +107,18 @@ it("test_审查无章节_提示先打开正文", () => {
   render(<ReviewWorkspace projectId="p1" chapter={null} api={fakeApi()} readOnly={false} />);
   expect(screen.getByText(/请先打开一章正文，再开始 AI 审查/)).toBeInTheDocument();
 });
+
+it("test_引用给助手_引用块随审查侧重发送", async () => {
+  const api = fakeApi();
+  render(<ReviewWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false}
+    quote={{ token: 2, tab: "review", text: "林岚推门而入。", source: "第 1 章 雨夜 · 第 3 段" }} />);
+  await screen.findByText(/本章任务/);
+  expect(screen.getByRole("note", { name: "引用给助手的选段" })).toHaveTextContent("林岚推门而入。");
+  await userEvent.click(screen.getByLabelText("确认发送审查上下文"));
+  await userEvent.click(screen.getByRole("button", { name: "开始 AI 审查" }));
+  await waitFor(() => expect(api.generateReview).toHaveBeenCalledWith("p1", expect.objectContaining({
+    chapterId: "c-1",
+    focus: "【引用 第 1 章 雨夜 · 第 3 段】林岚推门而入。",
+    consentSendContext: true,
+  }), expect.objectContaining({ onDelta: expect.any(Function), signal: expect.anything() })));
+});

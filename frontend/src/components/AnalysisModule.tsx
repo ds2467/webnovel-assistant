@@ -6,6 +6,8 @@ import type {
 import { Icon } from "./Icon";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { ModuleHeader } from "./ModuleHeader";
+import { buildAnalysisSnapshot } from "../lib/detached";
+import { createDetachedHost } from "../lib/detachedHost";
 import { messageOf } from "../lib/errors";
 import { readTextFile } from "../lib/files";
 import { streamFailureMessage, useStreamCancel } from "../lib/useAiStream";
@@ -119,6 +121,28 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
     () => items.find((item) => item.id === selectedId) ?? null,
     [items, selectedId],
   );
+
+  // P2-2：拆书报告拆离窗口（只读快照）。子窗口不访问本地 API，由本窗口推送并在报告变化时同步。
+  const [detachedHost] = useState(() => createDetachedHost());
+  const [detachNotice, setDetachNotice] = useState("");
+  const analysisSnapshot = useMemo(
+    () => buildAnalysisSnapshot(current, { subtitle: project?.name ? `${project.name} · 拆书` : "拆书" }),
+    [current, project],
+  );
+  useEffect(() => { detachedHost.publish(analysisSnapshot); }, [detachedHost, analysisSnapshot]);
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => { detachedHost.handleMessage(event); };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [detachedHost]);
+  const openDetachedAnalysis = useCallback(() => {
+    if (!current) return;
+    const result = detachedHost.open({
+      kind: "analysis", projectId: project?.projectId ?? "", projectName: project?.name ?? "",
+      analysisId: current.id, title: `拆书报告 · ${current.title}`,
+    }, analysisSnapshot);
+    setDetachNotice(result.ok ? "" : "新窗口被浏览器拦截，请允许本站弹出窗口后重试。");
+  }, [detachedHost, current, project, analysisSnapshot]);
 
   useEffect(() => {
     setPreview(null);
@@ -377,6 +401,13 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
 
           {error && <p className="s1-error mt-4" role="alert">{error}</p>}
           {notice && <p className="library-status mt-4" role="status">{notice}</p>}
+          {detachNotice && (
+            <p className="s1-error mt-4 detached-notice" role="alert">
+              {detachNotice}
+              <button type="button" className="selection-bar-close" aria-label="关闭窗口提示"
+                onClick={() => setDetachNotice("")}>×</button>
+            </p>
+          )}
 
           {loading && <p className="s1-hint mt-6">正在读取拆书参考…</p>}
           {!loading && items.length === 0 && (
@@ -434,6 +465,11 @@ export function AnalysisModule({ api, project, projectReadOnly = false, onContin
                         <span className="s1-hint">
                           {current.model || "模型"} · {current.totalTokens} token · 约 ¥{current.estimatedCostCny.toFixed(4)}
                         </span>
+                        <button type="button" className="analysis-detach" aria-label="在新窗口打开拆书报告"
+                          title="把拆书报告拆到独立窗口（只读快照），适合放到副屏边写边对照"
+                          onClick={openDetachedAnalysis}>
+                          <Icon name="popout" className="h-3.5 w-3.5" />在新窗口打开
+                        </button>
                       </div>
                       {report.summary && <div className="analysis-summary"><strong>总评</strong><p>{report.summary}</p></div>}
                       <div className="analysis-report-grid">

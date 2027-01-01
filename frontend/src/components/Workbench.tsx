@@ -12,17 +12,28 @@ import {
 import { computeTypewriterScrollTop, measureCaretTop } from "../editor/typewriter";
 import { countWords } from "../editor/wordCount";
 import { aiScopeLine, AI_SCOPE_NOTE, CHAPTER_STATUS_HINTS } from "../lib/aiScope";
+import {
+  NOTE_BODY_MAX_CHARS, clipQuote, computeAnnotationDots, locateQuote, paragraphRangeText, quotePreview,
+  quoteSourceLabel, type QuoteBlock, type QuoteTarget,
+} from "../lib/annotation";
+import { buildAssistantSnapshot, buildReviewSnapshot } from "../lib/detached";
+import { createDetachedHost } from "../lib/detachedHost";
+import { messageOf } from "../lib/errors";
+import { APP_THEMES, DENSITIES, UI_SCALES, getAppearance, setAppearance } from "../lib/appearance";
+import { matchShortcut, shortcutHint } from "../lib/shortcuts";
 import { useEditorEnhancements } from "../editor/useEditorEnhancements";
 import type {
-  BackupStatus, BibleDocumentResponse, ChapterStatus, Project, ProjectSummary, RewriteAction, SearchResult, SettingEntry,
+  BackupStatus, BibleDocumentResponse, ChapterStatus, ConsistencyReport, Project, ProjectSummary,
+  ReviewNote, RewriteAction, SearchResult, SettingEntry,
 } from "../types";
 import { CHAPTER_STATUSES } from "../types";
-import { RELEASE_SCOPE, type ToolKey } from "../scope";
+import { DIALOG_TOOLS, RAIL_TOOLS, RELEASE_SCOPE, toolDetail, toolLabel, type ToolKey } from "../scope";
 import { useAssistantRail, type RailTab } from "../useAssistantRail";
 import { useCandidates } from "../workbench/useCandidates";
 import { useChapterCatalog } from "../workbench/useChapterCatalog";
 import { useSnapshots } from "../workbench/useSnapshots";
 import { useWorkbenchDialogs } from "../workbench/useWorkbenchDialogs";
+import { AppearanceDialog } from "./AppearanceDialog";
 import { ArchivePanel } from "./ArchivePanel";
 import { AssistantActionBar } from "./AssistantActionBar";
 import { BackupDialog } from "./BackupDialog";
@@ -46,6 +57,7 @@ import {
   FocusModeControls, focusThemeColors, loadFocusSettings, saveFocusSettings, type FocusSettings,
 } from "./FocusModeControls";
 import { Icon } from "./Icon";
+import { LibraryTreePanel } from "./LibraryTreePanel";
 import { OutlinePanel } from "./OutlinePanel";
 import { ProjectSwitcher } from "./ProjectSwitcher";
 import { S1ToolsPanel } from "./S1ToolsPanel";
@@ -69,6 +81,27 @@ const SELECTION_ACTIONS: readonly { key: RewriteAction; label: string }[] = [
   { key: "style", label: "文风转换" },
 ];
 
+const NOTE_FILTERS: readonly { value: "all" | "open" | "resolved"; label: string }[] = [
+  { value: "all", label: "全部" },
+  { value: "open", label: "待处理" },
+  { value: "resolved", label: "已解决" },
+];
+
+/** P2-4：编辑器内的批注输入表单状态（打开时把选区固定下来）。 */
+interface NoteComposerState {
+  selection: SelectionTarget;
+  body: string;
+  author: string;
+  error: string;
+  busy: boolean;
+}
+
+interface AnnotationDotLayout {
+  noteId: string;
+  top: number;
+  left: number;
+}
+
 interface WorkbenchProps {
   api: WorkbenchApi;
   project: Project;
@@ -90,13 +123,15 @@ interface WorkbenchProps {
   onSwitchProject?: (projectId: string) => Promise<{ ok: boolean; message?: string }>;
   /** 只改当前作品显示名。 */
   onRenameProject?: (name: string) => Promise<{ ok: boolean; message?: string }>;
+  /** P2-1：资料树里的「拆书 / 提示词 / 知识卡」跳转到对应模块（由 App 的模块导航提供）。 */
+  onOpenModule?: (module: "analysis" | "prompts" | "cards") => void;
 }
 
 /** Connect project navigation and the chapter editor as one durable workflow. */
 export function Workbench({
   api, project, readOnly = false, readOnlyReasons = EMPTY_READ_ONLY_REASONS, onRefreshSession,
   onSelectDirectory, onOpenProject, beforeLeaveRef, onExitLibrary, accountMenu, active = true,
-  projects, onSwitchProject, onRenameProject,
+  projects, onSwitchProject, onRenameProject, onOpenModule,
 }: WorkbenchProps) {
   const projectId = project.projectId;
   const [findSignal, setFindSignal] = useState(0);
@@ -111,7 +146,8 @@ export function Workbench({
   // 记住上次的选择，重进作品时保持。
   const [leftMode, setLeftMode] = useState<"chapters" | "planning">(() =>
     readPreference("shimo.left.mode") === "planning" ? "planning" : "chapters");
-  const [planningTool, setPlanningTool] = useState<"memo" | "bible" | "outline">("memo");
+  // P2-1：资料模式默认落在对象树（「tree」）；点具体对象或快捷入口再切换到对应面板。
+  const [planningTool, setPlanningTool] = useState<"tree" | "memo" | "bible" | "outline">("tree");
   useEffect(() => { writePreference("shimo.left.mode", leftMode); }, [leftMode]);
 
   // P1-1：今日页。空项目/空书库默认打开；「收工」完成后也落到这里。
@@ -133,6 +169,7 @@ export function Workbench({
   const [focusMode, setFocusMode] = useState(false);
   const [focusSettings, setFocusSettings] = useState<FocusSettings>(() => loadFocusSettings());
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [backupStatus, setBackupStatus] = useState<BackupStatus | null>(null);
   const [cloudSyncOpen, setCloudSyncOpen] = useState(false);
@@ -146,6 +183,23 @@ export function Workbench({
   const mirrorInnerRef = useRef<HTMLDivElement>(null);
   const [caretOffset, setCaretOffset] = useState(0);
   const [focusBox, setFocusBox] = useState<{ top: number; bottom: number } | null>(null);
+
+  // P2-4 行内标注与「引用给助手」：选段引用块进助手工作面；批注复用 review-notes 文档。
+  const [quote, setQuote] = useState<QuoteBlock | null>(null);
+  const quoteTokenRef = useRef(0);
+  const [chapterNotes, setChapterNotes] = useState<ReviewNote[]>([]);
+  const [notesError, setNotesError] = useState("");
+  const [notesPanelOpen, setNotesPanelOpen] = useState(false);
+  const [noteFilter, setNoteFilter] = useState<"all" | "open" | "resolved">("all");
+  const [noteComposer, setNoteComposer] = useState<NoteComposerState | null>(null);
+  const [noteNotice, setNoteNotice] = useState("");
+  const [detachedNotice, setDetachedNotice] = useState("");
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  const [confirmingNoteId, setConfirmingNoteId] = useState<string | null>(null);
+  const [notesBusy, setNotesBusy] = useState(false);
+  const [annotationDots, setAnnotationDots] = useState<AnnotationDotLayout[]>([]);
+  const annotationDotsRef = useRef<HTMLDivElement>(null);
+  const clearQuote = useCallback(() => setQuote(null), []);
 
   const clearToolError = useCallback(() => setToolError(""), []);
   const dialogs = useWorkbenchDialogs(clearToolError);
@@ -170,6 +224,20 @@ export function Workbench({
     setPlanningTool(tool);
     if (tool === "bible" && view) setBibleView(view);
   }, [setBibleView]);
+
+  // P2-1：左栏「章节 | 资料」切换；切到资料先看对象树，已在资料模式时不打断当前对象。
+  const changeLeftMode = useCallback((mode: "chapters" | "planning") => {
+    if (mode === "chapters") { setLeftMode("chapters"); return; }
+    if (leftMode === "planning") return;
+    setLeftMode("planning");
+    setPlanningTool("tree");
+  }, [leftMode]);
+
+  const openLibraryTree = useCallback(() => {
+    setLeftCollapsed(false);
+    setLeftMode("planning");
+    setPlanningTool("tree");
+  }, []);
 
   const openToolsAt = useCallback((key: ToolKey) => {
     setToolsLeftSnapshot(null);
@@ -225,6 +293,66 @@ export function Workbench({
     [],
   );
   const rail = useAssistantRail(railAvailable);
+
+  // P2-4：本章批注读取（复用 review-notes 文档）；后端/预览环境没有该接口时保持空列表。
+  const reloadChapterNotes = useCallback(async () => {
+    const loader = (api as unknown as { listReviewNotes?: WorkbenchApi["listReviewNotes"] }).listReviewNotes;
+    if (typeof loader !== "function") { setChapterNotes([]); setNotesError(""); return; }
+    try {
+      const document = await loader.call(api, project.projectId);
+      setChapterNotes(Array.isArray(document?.notes) ? document.notes : []);
+      setNotesError("");
+    } catch (err) {
+      setNotesError(messageOf(err, "批注读取失败。"));
+    }
+  }, [api, project.projectId]);
+
+  useEffect(() => { void reloadChapterNotes(); }, [reloadChapterNotes, selectedId]);
+
+  // 引用块和批注输入都绑定到某一章：换章即清空，避免把上一章的摘录带进新章。
+  useEffect(() => {
+    setQuote(null);
+    setNoteComposer(null);
+    setActiveNoteId(null);
+    setConfirmingNoteId(null);
+    setNoteNotice("");
+    setDetachedNotice("");
+  }, [selectedId]);
+
+  const chapterNotesForChapter = useMemo(
+    () => (selectedId ? chapterNotes.filter((note) => note.chapterId === selectedId) : []),
+    [chapterNotes, selectedId],
+  );
+  const openChapterNotes = useMemo(
+    () => chapterNotesForChapter.filter((note) => note.status === "open"),
+    [chapterNotesForChapter],
+  );
+  const visibleChapterNotes = useMemo(
+    () => (noteFilter === "all"
+      ? chapterNotesForChapter
+      : chapterNotesForChapter.filter((note) => note.status === noteFilter)),
+    [chapterNotesForChapter, noteFilter],
+  );
+
+  // 段落边缘批注小点：按摘录在正文中的真实像素位置测量；布局不可用（如无布局单测）时不显示。
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || !selected || openChapterNotes.length === 0) {
+      setAnnotationDots((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    const left = textarea.offsetLeft + textarea.clientWidth - 28;
+    const dots = computeAnnotationDots(editor.body, openChapterNotes, (offset) => measureCaretTop(textarea, offset));
+    setAnnotationDots(dots.map((dot) => ({ noteId: dot.noteId, top: dot.top, left })));
+  }, [selected, openChapterNotes, editor.body, focusMode, focusSettings.fontSize, focusSettings.lineHeight,
+    enhance.markdown, rightOpen, leftCollapsed, selectedId]);
+
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    const layer = annotationDotsRef.current;
+    if (!textarea || !layer) return;
+    layer.style.transform = `translateY(${-textarea.scrollTop}px)`;
+  }, [annotationDots, selectedId]);
   const rollbackDisabled = editor.readOnly
     || !["clean", "saved"].includes(editor.status)
     || !editor.fileHash;
@@ -302,6 +430,94 @@ export function Workbench({
     setReloadNonce, refreshSnapshots,
   });
 
+  // P2-2：可拆离窗口（复盘与质检 / AI 任务）。子窗口不直接访问本地 API（避免吊销本窗口页面令牌），
+  // 而是由本窗口通过 postMessage 推送只读快照；子窗口发 hello / refresh 时本窗口回推最新快照。
+  const [detachedHost] = useState(() => createDetachedHost());
+  const [consistencyPreview, setConsistencyPreview] = useState<ConsistencyReport | null>(null);
+  const consistencyLoadRef = useRef<{ chapterId: string | null; at: number } | null>(null);
+
+  const pendingCounts = useMemo(() => ({
+    candidates: candidates.filter((item) => item.candidate.status === "pending").length,
+    recovery: editor.recoveryCount,
+    conflicts: editor.status === "conflict" ? 1 : 0,
+    memoryPending,
+  }), [candidates, editor.recoveryCount, editor.status, memoryPending]);
+
+  const reviewSnapshot = useMemo(() => buildReviewSnapshot({
+    projectName: project.name,
+    chapterOrder: selected?.order,
+    chapterTitle: selected?.title,
+    notes: chapterNotesForChapter,
+    pending: pendingCounts,
+    consistency: consistencyPreview,
+  }), [project.name, selected, chapterNotesForChapter, pendingCounts, consistencyPreview]);
+
+  const assistantSnapshot = useMemo(() => buildAssistantSnapshot({
+    projectName: project.name,
+    chapterOrder: selected?.order,
+    chapterTitle: selected?.title,
+    activeWorkspace: rightOpen ? toolLabel(rail.active) : undefined,
+    pending: pendingCounts,
+  }), [project.name, selected, rightOpen, rail.active, pendingCounts]);
+
+  useEffect(() => { detachedHost.publish(reviewSnapshot); }, [detachedHost, reviewSnapshot]);
+  useEffect(() => { detachedHost.publish(assistantSnapshot); }, [detachedHost, assistantSnapshot]);
+
+  // 一致性检查是只读规则检查；仅在拆离复盘窗口打开/刷新时按需读取，失败按「未读取到」显示。
+  // 换章即清掉上一章的一致性检查快照（子窗口打开时随之显示「尚未读取」再按需重取）。
+  useEffect(() => {
+    consistencyLoadRef.current = null;
+    setConsistencyPreview(null);
+  }, [selectedId]);
+
+  const loadConsistencyPreview = useCallback(async (force = false) => {
+    const checker = (api as unknown as { checkConsistency?: WorkbenchApi["checkConsistency"] }).checkConsistency;
+    if (typeof checker !== "function") { setConsistencyPreview(null); return; }
+    const last = consistencyLoadRef.current;
+    if (!force && last && last.chapterId === selectedId && Date.now() - last.at < 5000) return;
+    consistencyLoadRef.current = { chapterId: selectedId, at: Date.now() };
+    try {
+      setConsistencyPreview((await checker.call(api, project.projectId, selectedId || undefined)) ?? null);
+    } catch {
+      setConsistencyPreview(null);
+    }
+  }, [api, project.projectId, selectedId]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const request = detachedHost.handleMessage(event);
+      if (!request) return;
+      if (request.kind === "review") void loadConsistencyPreview(request.type === "refresh");
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [detachedHost, loadConsistencyPreview]);
+
+  const openDetachedReview = useCallback(() => {
+    const result = detachedHost.open({
+      kind: "review", projectId: project.projectId, projectName: project.name,
+      chapterId: selected?.id, chapterTitle: selected?.title, title: "复盘与质检",
+    }, reviewSnapshot);
+    if (!result.ok) {
+      setDetachedNotice("新窗口被浏览器拦截，请允许本站弹出窗口后重试。");
+      return;
+    }
+    setDetachedNotice("");
+    void loadConsistencyPreview(true);
+  }, [detachedHost, project.projectId, project.name, selected, reviewSnapshot, loadConsistencyPreview]);
+
+  const openDetachedAssistant = useCallback(() => {
+    const result = detachedHost.open({
+      kind: "assistant", projectId: project.projectId, projectName: project.name,
+      chapterId: selected?.id, chapterTitle: selected?.title, title: "AI 任务",
+    }, assistantSnapshot);
+    if (!result.ok) {
+      setDetachedNotice("新窗口被浏览器拦截，请允许本站弹出窗口后重试。");
+      return;
+    }
+    setDetachedNotice("");
+  }, [detachedHost, project.projectId, project.name, selected, assistantSnapshot]);
+
   const commandShortcutRef = useRef<{
     chapters: typeof chapters;
     selectedId: string | null;
@@ -331,6 +547,17 @@ export function Workbench({
     rail.select(tab);
     setRightOpen(true);
   }, [rail.select]);
+
+  // P2-1：资料树统一检索的服务端命中按来源类型分发到对应入口。
+  const openLibrarySearchResult = useCallback((result: SearchResult, keyword: string) => {
+    if (result.kind === "chapter" || result.kind === "setting") {
+      void locateSearchResultRef.current(result, keyword);
+      return;
+    }
+    if (result.kind === "material") { selectRailTab("materials"); return; }
+    if (result.kind === "summary") { openToolsAt("summaries"); return; }
+    if (result.kind === "memory") openToolsAt("memory");
+  }, [selectRailTab, openToolsAt]);
 
   // 右栏宽度拖拽：向左拖增宽（起始宽 + 起始X - 当前X），夹紧由 hook 负责。
   const onRailResizeStart = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
@@ -467,45 +694,45 @@ export function Workbench({
 
   useEffect(() => {
     if (!active) return;
+    // P2-3：所有全局快捷键走 lib/shortcuts 注册表，默认绑定与旧版一致，可被用户在「外观与快捷键」里自定义。
     const onShortcut = (event: KeyboardEvent) => {
-      const modifier = event.ctrlKey || event.metaKey;
-      const key = event.key.toLowerCase();
-      if (modifier && !event.altKey && key === "k") {
-        event.preventDefault();
-        setPaletteOpen((value) => !value);
-        return;
-      }
-      if (modifier && !event.altKey && !event.shiftKey && key === "j") {
-        event.preventDefault();
-        setTodayOpen((value) => !value);
-        return;
-      }
-      if (modifier && event.shiftKey && key === "f") {
-        event.preventDefault();
-        setFocusMode((value) => !value);
-        return;
-      }
-      if (modifier && event.altKey && key === "s") {
-        event.preventDefault();
-        commandShortcutRef.current.snapshot?.();
-        return;
-      }
-      if (modifier && event.shiftKey && !event.altKey) {
-        const toggle = commandShortcutRef.current.enhance[key];
-        if (toggle) {
+      const action = matchShortcut(event);
+      if (!action) return;
+      const snapshot = commandShortcutRef.current;
+      switch (action) {
+        case "palette":
           event.preventDefault();
-          toggle();
+          setPaletteOpen((value) => !value);
+          return;
+        case "today":
+          event.preventDefault();
+          setTodayOpen((value) => !value);
+          return;
+        case "focus":
+          event.preventDefault();
+          setFocusMode((value) => !value);
+          return;
+        case "snapshot":
+          event.preventDefault();
+          snapshot.snapshot?.();
+          return;
+        case "prevChapter":
+        case "nextChapter": {
+          const index = snapshot.chapters.findIndex((item) => item.id === snapshot.selectedId);
+          if (index < 0) return;
+          const target = snapshot.chapters[index + (action === "nextChapter" ? 1 : -1)];
+          if (!target) return;
+          event.preventDefault();
+          void snapshot.select?.(target.id);
           return;
         }
-      }
-      if (event.altKey && !modifier && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-        const current = commandShortcutRef.current;
-        const index = current.chapters.findIndex((item) => item.id === current.selectedId);
-        if (index < 0) return;
-        const target = current.chapters[index + (event.key === "ArrowDown" ? 1 : -1)];
-        if (!target) return;
-        event.preventDefault();
-        void current.select?.(target.id);
+        default: {
+          const toggle = snapshot.enhance[action];
+          if (toggle) {
+            event.preventDefault();
+            toggle();
+          }
+        }
       }
     };
     window.addEventListener("keydown", onShortcut);
@@ -532,12 +759,13 @@ export function Workbench({
     wordHud: enhance.wordHud,
     onToggleWordHud: () => updateEnhance({ wordHud: !enhance.wordHud }),
   };
+  // 键名与 lib/shortcuts 的动作 id 对齐（highlight / typewriter / markdown / paragraph / hud）。
   const enhanceToggles: Record<string, () => void> = {
-    h: enhanceControls.onToggleHighlight,
-    t: toggleTypewriter,
-    m: enhanceControls.onToggleMarkdown,
-    p: enhanceControls.onToggleParagraphFocus,
-    u: enhanceControls.onToggleWordHud,
+    highlight: enhanceControls.onToggleHighlight,
+    typewriter: toggleTypewriter,
+    markdown: enhanceControls.onToggleMarkdown,
+    paragraph: enhanceControls.onToggleParagraphFocus,
+    hud: enhanceControls.onToggleWordHud,
   };
 
   commandShortcutRef.current = {
@@ -624,12 +852,13 @@ export function Workbench({
     if (!enhance.highlight) setTermCard(null);
   }, [enhance.highlight]);
 
-  /** Keep the highlight mirror aligned with the textarea's scroll offset. */
+  /** Keep the highlight mirror and annotation dots aligned with the textarea's scroll offset. */
   const syncMirrorScroll = () => {
     const textarea = textareaRef.current;
-    const inner = mirrorInnerRef.current;
-    if (!textarea || !inner) return;
-    inner.style.transform = `translateY(${-textarea.scrollTop}px)`;
+    if (!textarea) return;
+    const shift = `translateY(${-textarea.scrollTop}px)`;
+    if (mirrorInnerRef.current) mirrorInnerRef.current.style.transform = shift;
+    if (annotationDotsRef.current) annotationDotsRef.current.style.transform = shift;
   };
 
   useEffect(() => {
@@ -766,6 +995,134 @@ export function Workbench({
     setRewriteDialog({ action, selection });
   };
 
+  /** P2-4：把当前选区作为带来源的引用块送进助手工作面（仍需在生成前勾选确认）。 */
+  const quoteSelection = () => {
+    if (!selection || !selected || editor.readOnly) return;
+    if (editor.body.slice(selection.start, selection.end) !== selection.text) {
+      setSelection(null);
+      setToolError("选中的文字已经变化，请重新选中后再试。");
+      return;
+    }
+    const activeTab = rail.active;
+    const target: QuoteTarget = activeTab === "review" || activeTab === "deflavor" || activeTab === "draft"
+      ? activeTab
+      : "continue";
+    quoteTokenRef.current += 1;
+    setQuote({
+      token: quoteTokenRef.current,
+      tab: target,
+      text: clipQuote(selection.text),
+      source: quoteSourceLabel(selected.order, selected.title, editor.body, selection.start, selection.end),
+    });
+    setToolError("");
+    setSelection(null);
+    setNoteComposer(null);
+    setNoteNotice("");
+    selectRailTab(target);
+  };
+
+  /** P2-4：在当前选区上打开批注输入表单。 */
+  const openNoteComposer = () => {
+    if (!selection || !selected || editor.readOnly) return;
+    if (editor.body.slice(selection.start, selection.end) !== selection.text) {
+      setSelection(null);
+      setToolError("选中的文字已经变化，请重新选中后再试。");
+      return;
+    }
+    setToolError("");
+    setNoteNotice("");
+    setNoteComposer({ selection, body: "", author: "", error: "", busy: false });
+  };
+
+  const submitNote = async () => {
+    if (!noteComposer || !selected || editor.readOnly || noteComposer.busy) return;
+    const body = noteComposer.body.trim();
+    if (!body) {
+      setNoteComposer({ ...noteComposer, error: "请填写批注内容。" });
+      return;
+    }
+    const creator = (api as unknown as { createReviewNote?: WorkbenchApi["createReviewNote"] }).createReviewNote;
+    if (typeof creator !== "function") {
+      setNoteComposer({ ...noteComposer, error: "当前环境不支持保存批注。" });
+      return;
+    }
+    setNoteComposer({ ...noteComposer, busy: true, error: "" });
+    try {
+      const document = await creator.call(api, project.projectId, {
+        chapterId: selected.id,
+        author: noteComposer.author.trim(),
+        quote: clipQuote(noteComposer.selection.text),
+        body,
+      });
+      const notes: ReviewNote[] = Array.isArray(document?.notes) ? document.notes : [];
+      setChapterNotes(notes);
+      setNoteComposer(null);
+      setSelection(null);
+      setNotesError("");
+      setActiveNoteId(null);
+      setNotesPanelOpen(true);
+      setNoteFilter("all");
+      setNoteNotice(`批注已保存（本章 ${notes.filter((note) => note.chapterId === selected.id && note.status === "open").length} 条待处理）。`);
+    } catch (err) {
+      setNoteComposer({ ...noteComposer, busy: false, error: messageOf(err, "批注保存失败。") });
+    }
+  };
+
+  const toggleNoteStatus = async (note: ReviewNote) => {
+    if (editor.readOnly || notesBusy) return;
+    const updater = (api as unknown as { updateReviewNote?: WorkbenchApi["updateReviewNote"] }).updateReviewNote;
+    if (typeof updater !== "function") { setNotesError("当前环境不支持更新批注。"); return; }
+    setNotesBusy(true); setNotesError("");
+    try {
+      const document = await updater.call(api, project.projectId, note.id, {
+        status: note.status === "open" ? "resolved" : "open",
+      });
+      setChapterNotes(Array.isArray(document?.notes) ? document.notes : []);
+    } catch (err) {
+      setNotesError(messageOf(err, "批注状态更新失败。"));
+    } finally {
+      setNotesBusy(false);
+    }
+  };
+
+  const removeNote = async (noteId: string) => {
+    if (editor.readOnly || notesBusy) return;
+    const deleter = (api as unknown as { deleteReviewNote?: WorkbenchApi["deleteReviewNote"] }).deleteReviewNote;
+    if (typeof deleter !== "function") { setNotesError("当前环境不支持删除批注。"); return; }
+    setNotesBusy(true); setNotesError("");
+    try {
+      const document = await deleter.call(api, project.projectId, noteId);
+      setChapterNotes(Array.isArray(document?.notes) ? document.notes : []);
+      setConfirmingNoteId(null);
+      setActiveNoteId((current) => (current === noteId ? null : current));
+    } catch (err) {
+      setNotesError(messageOf(err, "批注删除失败。"));
+    } finally {
+      setNotesBusy(false);
+    }
+  };
+
+  /** P2-4：在正文里定位批注摘录（摘录已改动时给出提示，不擅自改动正文）。 */
+  const locateNote = (note: ReviewNote) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const needle = note.quote.trim();
+    const offset = locateQuote(editor.body, needle);
+    if (offset < 0) {
+      setNoteNotice("原文已改动，未能在本章正文中定位这条批注的摘录。");
+      return;
+    }
+    setNoteNotice("");
+    textarea.focus();
+    textarea.setSelectionRange(offset, offset + needle.length);
+    setCaretOffset(offset);
+    setSelection({ start: offset, end: offset + needle.length, text: needle });
+    const top = measureCaretTop(textarea, offset);
+    if (top !== null) textarea.scrollTop = Math.max(0, top - textarea.clientHeight * 0.35);
+    syncMirrorScroll();
+    setActiveNoteId(note.id);
+  };
+
   /**
    * Apply a text replacement locally: save current text → snapshot → splice
    * through replaceRange → save. Returns true only when the new text is on disk.
@@ -828,47 +1185,47 @@ export function Workbench({
         disabled: !selected || editor.readOnly, run: () => { void editor.save(); },
       },
       {
-        id: "snapshot", label: "创建版本快照", detail: "先保存正文，再记录一个版本节点", shortcut: "Ctrl Alt S",
+        id: "snapshot", label: "创建版本快照", detail: "先保存正文，再记录一个版本节点", shortcut: shortcutHint("snapshot"),
         disabled: !selected || editor.readOnly || snapshotLoading,
         run: () => { void createSnapshot("手动快照"); },
       },
       {
         id: "focus", label: focusMode ? "退出专注写作" : "进入专注写作",
-        detail: "隐藏侧栏与工具栏，可调字号、主题与番茄钟", shortcut: "Ctrl Shift F",
+        detail: "隐藏侧栏与工具栏，可调字号、主题与番茄钟", shortcut: shortcutHint("focus"),
         run: () => setFocusMode((value) => !value),
       },
       {
         id: "toggle-highlight", label: enhance.highlight ? "关闭行内高亮浮卡" : "开启行内高亮浮卡",
-        detail: "标出正文中的人物与词条，悬停查看设定浮卡", shortcut: "Ctrl Shift H",
+        detail: "标出正文中的人物与词条，悬停查看设定浮卡", shortcut: shortcutHint("highlight"),
         run: enhanceControls.onToggleHighlight,
       },
       {
         id: "toggle-typewriter", label: focusSettings.typewriter ? "关闭打字机滚动" : "开启打字机滚动",
-        detail: "让光标所在行保持编辑区中部", shortcut: "Ctrl Shift T",
+        detail: "让光标所在行保持编辑区中部", shortcut: shortcutHint("typewriter"),
         run: toggleTypewriter,
       },
       {
         id: "toggle-markdown", label: enhance.markdown ? "关闭 Markdown 即时预览" : "开启 Markdown 即时预览",
-        detail: "分屏渲染 Markdown，存储仍是纯文本", shortcut: "Ctrl Shift M",
+        detail: "分屏渲染 Markdown，存储仍是纯文本", shortcut: shortcutHint("markdown"),
         run: enhanceControls.onToggleMarkdown,
       },
       {
         id: "toggle-paragraph", label: enhance.paragraphFocus ? "关闭段落聚焦" : "开启段落聚焦",
-        detail: "只突出光标所在段落，淡化其他段落", shortcut: "Ctrl Shift P",
+        detail: "只突出光标所在段落，淡化其他段落", shortcut: shortcutHint("paragraph"),
         run: enhanceControls.onToggleParagraphFocus,
       },
       {
         id: "toggle-hud", label: enhance.wordHud ? "隐藏字数 HUD" : "显示字数 HUD",
-        detail: "显示本章实时字数与日更目标进度", shortcut: "Ctrl Shift U",
+        detail: "显示本章实时字数与日更目标进度", shortcut: shortcutHint("hud"),
         run: enhanceControls.onToggleWordHud,
       },
       {
         id: "prev", label: "上一章", detail: previous ? previous.title : "已经是第一章",
-        shortcut: "Alt ↑", disabled: !previous, run: () => { if (previous) void selectChapter(previous.id); },
+        shortcut: shortcutHint("prevChapter"), disabled: !previous, run: () => { if (previous) void selectChapter(previous.id); },
       },
       {
         id: "next", label: "下一章", detail: next ? next.title : "已经是最后一章",
-        shortcut: "Alt ↓", disabled: !next, run: () => { if (next) void selectChapter(next.id); },
+        shortcut: shortcutHint("nextChapter"), disabled: !next, run: () => { if (next) void selectChapter(next.id); },
       },
       {
         id: "find", label: "查找替换本章", detail: "打开本章查找替换栏", shortcut: "Ctrl F",
@@ -898,7 +1255,7 @@ export function Workbench({
       },
       {
         id: "today", label: todayOpen ? "回到正文" : "打开今日页",
-        detail: todayOpen ? "继续写当前章节" : "今日进度、下一步建议与待处理", shortcut: "Ctrl J",
+        detail: todayOpen ? "继续写当前章节" : "今日进度、下一步建议与待处理", shortcut: shortcutHint("today"),
         run: () => setTodayOpen((value) => !value),
       },
       { id: "stats", label: "写作统计", detail: "查看字数与写作节奏", run: () => setStatsOpen(true) },
@@ -907,6 +1264,50 @@ export function Workbench({
         id: "tools", label: "复盘与质检", detail: "摘要、伏笔、记忆、一致性、对比、审稿、章节体检与风格档案",
         run: () => { setToolsInitialTool(undefined); setToolsLeftSnapshot(null); setToolsOpen(true); },
       },
+      // P2-3：命令面板覆盖全部工具与面板动作（A 组助手工作面 / B 组复盘与质检 / 外观）。
+      ...RAIL_TOOLS.map((key) => ({
+        id: `rail-${key}`, label: `助手 · ${toolLabel(key)}`, detail: toolDetail(key),
+        run: () => selectRailTab(key as RailTab),
+      })),
+      ...DIALOG_TOOLS.map((key) => ({
+        id: `tool-${key}`, label: `复盘与质检 · ${toolLabel(key)}`, detail: toolDetail(key),
+        run: () => openToolsAt(key),
+      })),
+      {
+        id: "window-review", label: "窗口 · 在新窗口打开复盘与质检",
+        detail: "把本章批注、一致性检查与待确认任务拆到独立窗口（只读快照）",
+        run: () => openDetachedReview(),
+      },
+      {
+        id: "window-assistant", label: "窗口 · 在新窗口打开 AI 任务",
+        detail: "把待确认的候选、恢复版本、冲突与记忆拆到独立窗口（只读快照）",
+        run: () => openDetachedAssistant(),
+      },
+      {
+        id: "library-tree", label: "资料 · 打开资料对象树",
+        detail: "设定 / 角色 / 词条 / 大纲 / 备忘录 / 记录 / 资料 / 资产 与统一检索",
+        run: () => openLibraryTree(),
+      },
+      {
+        id: "appearance", label: "外观与快捷键", detail: "主题 · 密度 · 字号 · 快捷键自定义",
+        run: () => setAppearanceOpen(true),
+      },
+      ...APP_THEMES.map((theme) => ({
+        id: `theme-${theme.key}`, label: `主题 · ${theme.label}`,
+        detail: theme.key === "paper" ? "恢复默认纸张主题" : `切换到${theme.label}主题（${theme.detail}）`,
+        hint: getAppearance().theme === theme.key ? "当前" : "",
+        run: () => setAppearance({ theme: theme.key }),
+      })),
+      ...DENSITIES.map((item) => ({
+        id: `density-${item.key}`, label: `界面密度 · ${item.label}`, detail: item.detail,
+        hint: getAppearance().density === item.key ? "当前" : "",
+        run: () => setAppearance({ density: item.key }),
+      })),
+      ...UI_SCALES.map((item) => ({
+        id: `ui-scale-${item.key}`, label: `界面字号 · ${item.label}`, detail: item.detail,
+        hint: getAppearance().uiScale === item.key ? "当前" : "",
+        run: () => setAppearance({ uiScale: item.key }),
+      })),
       {
         id: "exit-library", label: "返回作品库", detail: "回到一级页面选择其他作品",
         disabled: !onExitLibrary, run: () => onExitLibrary?.(),
@@ -953,7 +1354,8 @@ export function Workbench({
           onOpenExport={() => setExportOpen(true)}
           onOpenTool={openToolsAt}
           enhancements={enhanceControls} focusSettings={focusSettings}
-          onFocusSettingsChange={updateFocusSettings} />
+          onFocusSettingsChange={updateFocusSettings}
+          onOpenAppearanceSettings={() => setAppearanceOpen(true)} />
         {accountMenu}
         <button type="button" className="save-button header-save-body" disabled={!selected || editor.readOnly}
           onClick={() => void editor.save()}><Icon name="save" />{editor.status === "saving" ? "保存中" : "保存正文"}
@@ -981,6 +1383,7 @@ export function Workbench({
         ) : (
           <ChapterSidebar projectName={project.name} chapters={chapters} volumes={volumes} selectedId={selectedId}
             busy={navigationBusy} readOnly={readOnly} error={actionError}
+            mode={leftMode} onModeChange={changeLeftMode}
             onSelect={selectChapter} onCreate={createChapter}
             onRename={renameChapter} onDelete={deleteChapter}
             onToggleStatus={toggleChapterStatus}
@@ -993,13 +1396,25 @@ export function Workbench({
               onOpenBible={(view) => enterPlanning("bible", view ?? "all")}
               onOpenOutline={() => enterPlanning("outline")}
               onOpenEmergence={() => setEmergenceOpen(true)}
-              activeTool={leftMode === "planning" ? planningTool : null}
+              activeTool={leftMode === "planning" && planningTool !== "tree" ? planningTool : null}
               memoPreview={memoPreview} />}
             chaptersHidden={leftMode === "planning"}
             dock={<>
+              <LibraryTreePanel
+                active={leftMode === "planning" && planningTool === "tree"}
+                projectId={project.projectId} api={api}
+                onOpenBible={(view) => enterPlanning("bible", view)}
+                onOpenOutline={() => enterPlanning("outline")}
+                onOpenMemo={() => enterPlanning("memo")}
+                onOpenTool={openToolsAt}
+                onOpenRail={() => selectRailTab("materials")}
+                onOpenSearchResult={openLibrarySearchResult}
+                onOpenModule={onOpenModule}
+                onClose={() => setLeftMode("chapters")} />
               <MemoPanel open={leftMode === "planning" || memoOpen}
                 docked={leftMode === "planning" && !memoOpen}
                 dockHidden={leftMode === "planning" && planningTool !== "memo"}
+                onBackToTree={() => setPlanningTool("tree")}
                 onExpand={() => setMemoOpen(true)}
                 onClose={() => { if (memoOpen) setMemoOpen(false); else setLeftMode("chapters"); }}
                 project={project} api={api} readOnly={readOnly}
@@ -1008,6 +1423,7 @@ export function Workbench({
                 <BiblePanel open={leftMode === "planning" || bibleOpen}
                   docked={leftMode === "planning" && !bibleOpen}
                   dockHidden={leftMode === "planning" && planningTool !== "bible"}
+                  onBackToTree={() => setPlanningTool("tree")}
                   onExpand={() => openBible(bibleView)}
                   onClose={() => { if (bibleOpen) setBibleOpen(false); else setLeftMode("chapters"); }}
                   project={project} api={api} readOnly={readOnly} initialView={bibleView} />
@@ -1016,6 +1432,7 @@ export function Workbench({
                 <OutlinePanel open={leftMode === "planning" || outlineOpen}
                   docked={leftMode === "planning" && !outlineOpen}
                   dockHidden={leftMode === "planning" && planningTool !== "outline"}
+                  onBackToTree={() => setPlanningTool("tree")}
                   onExpand={() => setOutlineOpen(true)}
                   onClose={() => { if (outlineOpen) setOutlineOpen(false); else setLeftMode("chapters"); }}
                   project={project} api={api} chapters={chapters} readOnly={readOnly} />
@@ -1112,6 +1529,12 @@ export function Workbench({
                   {CHAPTER_STATUSES.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </span>
+              <button type="button" className="annotation-toggle" aria-expanded={notesPanelOpen}
+                onClick={() => setNotesPanelOpen((value) => !value)}>
+                本章批注 <strong>{openChapterNotes.length}</strong>
+                {chapterNotesForChapter.length > openChapterNotes.length
+                  ? <span> / {chapterNotesForChapter.length}</span> : null}
+              </button>
               <span className="ai-scope-note" title={AI_SCOPE_NOTE}>{aiScopeLine()}</span>
             </div>
           </div>
@@ -1121,16 +1544,120 @@ export function Workbench({
             onDisposeRecovery={editor.status === "recovery-invalid" ? () => void disposeInvalidRecovery() : undefined}
             onResolveConflict={(choice) => void resolveConflict(choice)}
             onOpenArchive={() => setArchiveOpen(true)} />
-          {selection && !editor.readOnly && (
+          {noteNotice && (
+            <p className="annotation-notice" role="status">
+              {noteNotice}
+              <button type="button" className="selection-bar-close" aria-label="关闭批注提示"
+                onClick={() => setNoteNotice("")}>×</button>
+            </p>
+          )}
+          {detachedNotice && (
+            <p className="annotation-notice detached-notice" role="alert">
+              {detachedNotice}
+              <button type="button" className="selection-bar-close" aria-label="关闭窗口提示"
+                onClick={() => setDetachedNotice("")}>×</button>
+            </p>
+          )}
+          {notesPanelOpen && (
+            <section className="annotation-panel" aria-label="本章批注列表">
+              <header className="annotation-panel-head">
+                <strong>本章批注</strong>
+                <span className="annotation-panel-count">
+                  {openChapterNotes.length} 待处理 / 共 {chapterNotesForChapter.length} 条
+                </span>
+                <button type="button" className="annotation-detach" aria-label="在新窗口打开复盘与质检"
+                  title="把本章批注、一致性检查与待确认任务拆到独立窗口（只读快照）"
+                  onClick={openDetachedReview}>
+                  <Icon name="popout" className="h-3.5 w-3.5" />在新窗口打开
+                </button>
+                <div className="annotation-filter" role="group" aria-label="批注筛选">
+                  {NOTE_FILTERS.map((item) => (
+                    <button key={item.value} type="button" className="annotation-filter-chip"
+                      aria-pressed={noteFilter === item.value}
+                      onClick={() => setNoteFilter(item.value)}>{item.label}</button>
+                  ))}
+                </div>
+                <button type="button" className="selection-bar-close" aria-label="关闭批注列表"
+                  onClick={() => setNotesPanelOpen(false)}>×</button>
+              </header>
+              {notesError && <p className="annotation-error" role="alert">{notesError}</p>}
+              {visibleChapterNotes.length === 0 ? (
+                <p className="annotation-empty">
+                  {chapterNotesForChapter.length === 0
+                    ? "本章还没有批注。选中正文后点「添加批注」，即可在段落边缘留下标记。"
+                    : "当前筛选下没有批注。"}
+                </p>
+              ) : (
+                <ul className="annotation-list">
+                  {visibleChapterNotes.map((note) => (
+                    <li key={note.id}
+                      className={`annotation-item${note.status === "resolved" ? " is-resolved" : ""}${activeNoteId === note.id ? " is-active" : ""}`}>
+                      {note.quote && <blockquote>“{quotePreview(note.quote, 60)}”</blockquote>}
+                      <p>{note.body}</p>
+                      <footer>
+                        <span>{note.author || "未署名"} · {note.status === "open" ? "待处理" : "已解决"}</span>
+                        <div className="annotation-item-actions">
+                          {note.quote && (
+                            <button type="button" className="link-button" onClick={() => locateNote(note)}>定位</button>
+                          )}
+                          <button type="button" className="link-button" disabled={editor.readOnly || notesBusy}
+                            onClick={() => void toggleNoteStatus(note)}>
+                            {note.status === "open" ? "标记已解决" : "重新打开"}
+                          </button>
+                          {confirmingNoteId === note.id ? (
+                            <>
+                              <button type="button" className="danger-button" disabled={editor.readOnly || notesBusy}
+                                onClick={() => void removeNote(note.id)}>确认删除</button>
+                              <button type="button" className="link-button" onClick={() => setConfirmingNoteId(null)}>取消</button>
+                            </>
+                          ) : (
+                            <button type="button" className="link-button" disabled={editor.readOnly || notesBusy}
+                              onClick={() => setConfirmingNoteId(note.id)}>删除</button>
+                          )}
+                        </div>
+                      </footer>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+          {selection && !editor.readOnly && !noteComposer && (
             <div className="selection-bar" role="toolbar" aria-label="选区改写">
               <span className="selection-bar-count">已选中 {selection.text.length} 字</span>
               {SELECTION_ACTIONS.map((item) => (
                 <button key={item.key} type="button" className="selection-bar-action"
                   onClick={() => openRewrite(item.key)}>{item.label}</button>
               ))}
+              <button type="button" className="selection-bar-action" onClick={quoteSelection}>引用给助手</button>
+              <button type="button" className="selection-bar-action" onClick={openNoteComposer}>添加批注</button>
               <button type="button" className="selection-bar-close" aria-label="取消选区"
                 onClick={() => setSelection(null)}>×</button>
             </div>
+          )}
+          {noteComposer && !editor.readOnly && (
+            <form className="annotation-composer" aria-label="添加批注"
+              onSubmit={(event) => { event.preventDefault(); void submitNote(); }}>
+              <p className="annotation-composer-quote">
+                “{quotePreview(noteComposer.selection.text, 120)}”
+                <span>{paragraphRangeText(editor.body, noteComposer.selection.start, noteComposer.selection.end)}</span>
+              </p>
+              <textarea aria-label="批注内容" placeholder="写下对这一段的批注…" value={noteComposer.body}
+                maxLength={NOTE_BODY_MAX_CHARS} disabled={noteComposer.busy}
+                onChange={(event) => setNoteComposer({ ...noteComposer, body: event.target.value, error: "" })} />
+              <input aria-label="批注审稿人" placeholder="审稿人（可选），如：编辑 / 书友甲" value={noteComposer.author}
+                maxLength={80} disabled={noteComposer.busy}
+                onChange={(event) => setNoteComposer({ ...noteComposer, author: event.target.value })} />
+              {noteComposer.error && <p className="annotation-error" role="alert">{noteComposer.error}</p>}
+              <div className="annotation-composer-actions">
+                <button type="submit" className="primary-button"
+                  disabled={noteComposer.busy || !noteComposer.body.trim()}>
+                  {noteComposer.busy ? "保存中…" : "保存批注"}
+                </button>
+                <button type="button" className="secondary-button" disabled={noteComposer.busy}
+                  onClick={() => setNoteComposer(null)}>取消</button>
+              </div>
+            </form>
           )}
           {toolError && (
             <p className="editor-tool-error" role="alert">
@@ -1209,6 +1736,21 @@ export function Workbench({
                     </div>
                   </div>
                 )}
+                {annotationDots.length > 0 && (
+                  <div ref={annotationDotsRef} className="annotation-dots" aria-label="正文批注标记">
+                    {annotationDots.map((dot) => {
+                      const note = chapterNotesForChapter.find((item) => item.id === dot.noteId);
+                      return (
+                        <button key={dot.noteId} type="button"
+                          className={`annotation-dot${activeNoteId === dot.noteId ? " is-active" : ""}`}
+                          style={{ top: dot.top, left: dot.left }}
+                          aria-label={`批注：${quotePreview(note?.quote ?? "", 20)}`}
+                          title={note ? `${note.author || "未署名"}：${quotePreview(note.body, 60)}` : "批注"}
+                          onClick={() => { setActiveNoteId(dot.noteId); setNotesPanelOpen(true); }} />
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               {enhance.markdown && (
                 <MarkdownPreviewPane source={editor.body}
@@ -1279,6 +1821,8 @@ export function Workbench({
         readOnly={editor.readOnly}
         project={project} api={api} chapter={selected ?? null}
         railTabs={rail.tabs} railTab={rail.active}
+        quote={quote} onClearQuote={clearQuote}
+        onOpenAssistantDetached={openDetachedAssistant}
         railDragging={railDragging} onRailResizeStart={onRailResizeStart}
         volumes={volumes}
         onLocateSearch={handleLocateSearch}
@@ -1354,6 +1898,7 @@ export function Workbench({
         )} />
     )}
     {!focusMode && <ShortcutHelp />}
+    <AppearanceDialog open={appearanceOpen} onClose={() => setAppearanceOpen(false)} />
     <CommandPalette open={paletteOpen} commands={paletteCommands}
       onClose={() => setPaletteOpen(false)} />
   </div>;

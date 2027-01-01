@@ -20,6 +20,8 @@ interface WorkbenchViewMenuProps {
   enhancements: EditorEnhanceControls;
   focusSettings: FocusSettings;
   onFocusSettingsChange: (settings: FocusSettings) => void;
+  /** P2-3：打开「外观与快捷键」完整设置（主题 / 密度 / 界面字号 / 快捷键自定义）。 */
+  onOpenAppearanceSettings?: () => void;
 }
 
 type ViewMenuView = "menu" | "appearance";
@@ -173,6 +175,13 @@ export function WorkbenchViewMenu(props: WorkbenchViewMenuProps) {
                 aria-label="字数 HUD 浮层" onClick={enhancements.onToggleWordHud} />
             </label>
           </div>
+          {props.onOpenAppearanceSettings && (
+            <button type="button" role="menuitem" aria-label="打开外观与快捷键设置"
+              className="view-menu-item view-menu-more" onClick={() => run(props.onOpenAppearanceSettings!)}>
+              <span className="view-menu-item-main">主题 · 密度 · 界面字号 · 快捷键</span>
+              <small>完整外观与快捷键设置…</small>
+            </button>
+          )}
           <p className="view-menu-note">
             字号、行距与主题作用于专注写作；增强开关立即生效，字数与进度已并入底部状态栏。
           </p>

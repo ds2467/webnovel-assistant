@@ -4,9 +4,14 @@
  */
 import ReactDOM from "react-dom/client";
 import type { WorkbenchApi } from "./api/client";
+import { DetachedWindow } from "./components/DetachedWindow";
 import { Workbench } from "./components/Workbench";
-import type { ChapterMetadata, ChapterRecord, Project, Snapshot } from "./types";
+import { initAppearance } from "./lib/appearance";
+import { parseDetachedSpec } from "./lib/detached";
+import type { ChapterMetadata, ChapterRecord, Project, ReviewNote, ReviewNoteDocument, Snapshot } from "./types";
 import "./styles.css";
+
+initAppearance();
 
 const project: Project = { projectId: "preview", name: "霜落长河" };
 
@@ -100,8 +105,38 @@ const previewOnlinePack = {
   mine: false, official: true, publishedAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z",
 };
 
+let previewNotes: ReviewNote[] = [
+  { id: "note-1", chapterId: "c-1", author: "编辑", quote: "李寒山没有再回头。",
+    body: "这里可以补一个动作细节，让决绝更有落点。", status: "open",
+    createdAt: "2026-12-14T02:10:00Z", updatedAt: "2026-12-14T02:10:00Z" },
+  { id: "note-2", chapterId: "c-1", author: "书友甲", quote: "「你走。」他说。",
+    body: "对白节奏很好，建议保留。", status: "resolved",
+    createdAt: "2026-12-14T02:20:00Z", updatedAt: "2026-12-14T02:30:00Z" },
+];
+const notesDocument = (): ReviewNoteDocument => ({
+  schemaVersion: 1, notes: previewNotes, updatedAt: null,
+});
+
 const api = {
   listChapters: async () => chapters,
+  listReviewNotes: async () => notesDocument(),
+  createReviewNote: async (_p: string, payload: { chapterId: string; author?: string; quote?: string; body: string }) => {
+    previewNotes = [...previewNotes, {
+      id: `note-${previewNotes.length + 1}`, chapterId: payload.chapterId,
+      author: payload.author ?? "", quote: payload.quote ?? "", body: payload.body,
+      status: "open" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    }];
+    return notesDocument();
+  },
+  updateReviewNote: async (_p: string, noteId: string, payload: { status?: "open" | "resolved" }) => {
+    previewNotes = previewNotes.map((note) => note.id === noteId
+      ? { ...note, status: payload.status ?? note.status, updatedAt: new Date().toISOString() } : note);
+    return notesDocument();
+  },
+  deleteReviewNote: async (_p: string, noteId: string) => {
+    previewNotes = previewNotes.filter((note) => note.id !== noteId);
+    return notesDocument();
+  },
   getChapter: async (_p: string, id: string): Promise<ChapterRecord> => {
     const metadata = chapters.find((item) => item.id === id) ?? chapters[0];
     return { id: metadata.id, title: metadata.title, volume: metadata.volume, body,
@@ -563,6 +598,11 @@ const api = {
   }),
 } as unknown as WorkbenchApi;
 
+// P2-2：预览里同样支持拆离窗口（/?detached=review …），子窗口渲染只读快照。
+const detachedSpec = typeof window === "undefined" ? null : parseDetachedSpec(window.location.search);
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <Workbench api={api} project={project} onSelectDirectory={async () => null} />,
+  detachedSpec
+    ? <DetachedWindow spec={detachedSpec} />
+    : <Workbench api={api} project={project} onSelectDirectory={async () => null} />,
 );

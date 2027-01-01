@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
@@ -254,4 +254,53 @@ describe("AnalysisModule", () => {
     await waitFor(() => expect(api.deleteBookAnalysis).toHaveBeenCalledWith("ba-1234567890ab"));
     expect(await screen.findByText("还没有拆书参考")).toBeInTheDocument();
   });
+
+  it("P2-2 拆书报告拆离：回推只读报告快照，弹窗被拦截时如实提示", async () => {
+    const opened = { closed: false, focus: vi.fn(), postMessage: vi.fn() };
+    const openSpy = vi.spyOn(window, "open").mockReturnValue(opened as unknown as Window);
+    const api = fakeApi({
+      listBookAnalyses: vi.fn().mockResolvedValue([
+        record({ report, model: "deepseek-chat", totalTokens: 580, estimatedCostCny: 0.012 }),
+      ]),
+    });
+    render(<AnalysisModule api={api} project={{ projectId: "p-1", name: "雾都余烬" }} />);
+    await userEvent.click(await screen.findByRole("button", { name: /雾都参考/ }));
+    const reportRegion = await screen.findByRole("region", { name: "拆书报告" });
+    await userEvent.click(within(reportRegion).getByRole("button", { name: "在新窗口打开拆书报告" }));
+
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    const [url, name, features] = openSpy.mock.calls[0];
+    const parsed = new URL(String(url));
+    expect(parsed.searchParams.get("detached")).toBe("analysis");
+    expect(parsed.searchParams.get("analysisId")).toBe("ba-1234567890ab");
+    expect(parsed.searchParams.get("projectName")).toBe("雾都余烬");
+    expect(name).toBe("shimo-detached-analysis");
+    expect(String(features)).toContain("popup=yes");
+
+    act(() => {
+      window.dispatchEvent(new MessageEvent("message", {
+        origin: window.location.origin, source: opened as unknown as Window,
+        data: { channel: "shimo-detached", from: "view", type: "hello", kind: "analysis" },
+      }));
+    });
+    await waitFor(() => expect(opened.postMessage).toHaveBeenCalled());
+    const message = opened.postMessage.mock.calls.at(-1)?.[0] as {
+      kind: string; snapshot: { title: string; sections: Array<{ id: string; items: Array<{ title: string }> }> };
+    };
+    expect(message.kind).toBe("analysis");
+    expect(message.snapshot.title).toBe("拆书报告 · 雾都参考");
+    expect(JSON.stringify(message.snapshot.sections)).toContain("码头悬疑开局");
+    expect(message.snapshot.sections.map((section) => section.id)).toContain("characters");
+    expect(opened.postMessage.mock.calls[0][1]).toBe(window.location.origin);
+
+    // 子窗口关闭后再次拆离，弹窗被拦截：如实提示，不假装已打开
+    opened.closed = true;
+    openSpy.mockReturnValueOnce(null);
+    await userEvent.click(within(reportRegion).getByRole("button", { name: "在新窗口打开拆书报告" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("新窗口被浏览器拦截");
+    await userEvent.click(screen.getByRole("button", { name: "关闭窗口提示" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
 });
