@@ -6,6 +6,8 @@ export interface UserModelChannelView {
   provider: string;
   model: string;
   description?: string;
+  priceIn?: number | null;
+  priceOut?: number | null;
   channelActive: boolean;
   status: ModelGrantStatus | null;
   monthlyQuota: number | null;

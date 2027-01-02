@@ -57,6 +57,9 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
 it("test_去味面板_预览含整章正文并声明字数为是", async () => {
   const api = fakeApi();
   render(<DeflavorWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false} />);
+  const fold = screen.getByText("查看发送内容").closest("details");
+  expect(fold).not.toBeNull();
+  expect(fold).not.toHaveAttribute("open");
   expect(await screen.findByText(/本章正文（待去味）/)).toBeInTheDocument();
   expect(screen.getByText(/包含本章正文：是（19 字）/)).toBeInTheDocument();
   expect(screen.getByText(/风格参数（参考）/)).toBeInTheDocument();

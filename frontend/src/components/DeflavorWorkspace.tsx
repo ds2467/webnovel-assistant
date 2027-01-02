@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { HintTip } from "./HintTip";
+import { QuickModelPicker } from "./QuickModelPicker";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
@@ -87,9 +88,11 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
     <section className="s1-section" aria-label="AI 去味">
       <div className="s1-section-heading">
         <h4>去味 · {chapter.title}</h4>
+        <QuickModelPicker api={api} config={config} onChange={setConfig} readOnly={readOnly} />
       </div>
 
-      <div>
+      <details className="s1-context-fold">
+        <summary>查看发送内容</summary>
         <p className="s1-hint"><HintTip>去味会携带本章整章正文与风格参数（可逐块核对）；改写只进候选，采纳前正文不变。单次上限 6000 字。</HintTip></p>
         <div className="s1-context-list" aria-label="去味上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
@@ -105,7 +108,7 @@ export function DeflavorWorkspace({ projectId, chapter, api, readOnly, active = 
             {preview.containsManuscript ? `是（${bodyBlock?.chars ?? 0} 字）` : "否"}。
           </p>
         )}
-      </div>
+      </details>
 
       <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
         hint="提示词模板库：选择去味模板作为核心指令，也可不选直接填写附加要求。" />

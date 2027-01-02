@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { WorkbenchApi } from "../api/client";
@@ -42,13 +42,13 @@ const centralConfig: ModelConfigView = {
     channels: [
       {
         channelId: "c1", channelName: "DeepSeek 共享通道", provider: "deepseek", model: "deepseek-chat",
-        description: "通用均衡模型，适合日常写作", channelActive: true, status: "active",
+        description: "通用均衡模型，适合日常写作", priceIn: 0.8, priceOut: 2, channelActive: true, status: "active",
         monthlyQuota: 10, balance: null, monthCalls: 2, monthPromptTokens: 60, monthCompletionTokens: 40,
         monthTokens: 100, monthCost: 0.5, remainingQuota: 9.5, updatedAt: null,
       },
       {
         channelId: "c2", channelName: "豆包通用通道（均衡）", provider: "volcengine", model: "doubao-seed",
-        description: "长文稳定，适合铺陈", channelActive: true, status: "active",
+        description: "长文稳定，适合铺陈", priceIn: null, priceOut: 3, channelActive: true, status: "active",
         monthlyQuota: 20, balance: null, monthCalls: 0, monthPromptTokens: 0, monthCompletionTokens: 0,
         monthTokens: 0, monthCost: 0, remainingQuota: 20, updatedAt: null,
       },
@@ -70,19 +70,32 @@ it("test_模型设置页_本机模式加载配置并可连通性检查", async (
   expect(await screen.findByText(/连接正常/)).toBeInTheDocument();
 });
 
-it("test_模型设置页_客户端模式只保留模型通道下拉框", async () => {
+it("test_模型设置页_客户端模式展示全部模型介绍与token单价", async () => {
   const api = {
     getModelConfig: vi.fn().mockResolvedValue(centralConfig),
-    setAiServiceChannel: vi.fn().mockResolvedValue(centralConfig),
   } as unknown as WorkbenchApi;
   render(<ModelSettingsModule api={api} project={null} />);
-  const select = await screen.findByRole("combobox", { name: "模型通道" });
-  expect(Array.from((select as HTMLSelectElement).options).map((option) => option.textContent))
-    .toEqual(["DeepSeek 共享通道", "豆包通用通道"]);
+  expect(await screen.findByRole("heading", { name: "token 花费怎么算" })).toBeInTheDocument();
+  expect(screen.getByText(/输入（提示词、上下文与引用）和输出（模型生成内容）分开计价/)).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "全部模型" })).toBeInTheDocument();
+
+  const deepseek = screen.getByRole("article", { name: "DeepSeek 共享通道" });
+  expect(within(deepseek).getByText("通用均衡模型，适合日常写作")).toBeInTheDocument();
+  expect(within(deepseek).getByText("当前使用")).toBeInTheDocument();
+  expect(within(deepseek).getByText("已开通")).toBeInTheDocument();
+  expect(within(deepseek).getByText("¥0.80")).toBeInTheDocument();
+  expect(within(deepseek).getByText("¥2.00")).toBeInTheDocument();
+
+  // 留空的通道单价按默认估算单价展示：输入 1 元 / 百万 token，输出按渠道配置。
+  const doubao = screen.getByRole("article", { name: "豆包通用通道（均衡）" });
+  expect(within(doubao).getByText("长文稳定，适合铺陈")).toBeInTheDocument();
+  expect(within(doubao).queryByText("当前使用")).not.toBeInTheDocument();
+  expect(within(doubao).getByText("¥1.00")).toBeInTheDocument();
+  expect(within(doubao).getByText("¥3.00")).toBeInTheDocument();
+
+  expect(screen.queryByRole("combobox", { name: "模型通道" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "保存配置" })).not.toBeInTheDocument();
-  await userEvent.selectOptions(select, "c2");
-  await waitFor(() => expect(api.setAiServiceChannel).toHaveBeenCalledWith("c2"));
 });
 
 it("test_模型设置页_读取失败时可重试", async () => {

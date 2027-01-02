@@ -7,6 +7,7 @@ import type {
   ReviewResult,
 } from "../types";
 import { HintTip } from "./HintTip";
+import { QuickModelPicker } from "./QuickModelPicker";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
@@ -98,9 +99,11 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
     <section className="s1-section" aria-label="AI 审查">
       <div className="s1-section-heading">
         <h4>AI 审查 · {chapter.title}</h4>
+        <QuickModelPicker api={api} config={config} onChange={setConfig} readOnly={readOnly} />
       </div>
 
-      <div>
+      <details className="s1-context-fold">
+        <summary>查看发送内容</summary>
         <p className="s1-hint"><HintTip>审查会携带本章正文与设定、章卡、前文摘要；只列出可疑点，不判错误，不改写正文。</HintTip></p>
         <div className="s1-context-list" aria-label="审查上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
@@ -116,7 +119,7 @@ export function ReviewWorkspace({ projectId, chapter, api, readOnly, active = tr
             {preview.containsManuscript ? "是" : "否"}。
           </p>
         )}
-      </div>
+      </details>
 
       <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
         hint="提示词模板库：选择审查模板作为核心指令，也可不选直接填写审查侧重。" />

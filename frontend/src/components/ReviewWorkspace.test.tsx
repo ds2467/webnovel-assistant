@@ -50,6 +50,9 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
 it("test_审查面板_预览声明包含本章正文", async () => {
   const api = fakeApi();
   render(<ReviewWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false} />);
+  const fold = screen.getByText("查看发送内容").closest("details");
+  expect(fold).not.toBeNull();
+  expect(fold).not.toHaveAttribute("open");
   expect(await screen.findByText(/本章正文（待审查）/)).toBeInTheDocument();
   expect(screen.getByText(/包含本章正文：是/)).toBeInTheDocument();
   expect(api.getReviewContextPreview).toHaveBeenCalledWith("p1", "c-1");

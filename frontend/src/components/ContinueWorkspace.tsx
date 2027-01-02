@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { HintTip } from "./HintTip";
+import { QuickModelPicker } from "./QuickModelPicker";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
@@ -95,9 +96,11 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
     <section className="s1-section" aria-label="AI 续写">
       <div className="s1-section-heading">
         <h4>续写候选 · {chapter.title}</h4>
+        <QuickModelPicker api={api} config={config} onChange={setConfig} readOnly={readOnly} />
       </div>
 
-      <div>
+      <details className="s1-context-fold">
+        <summary>查看发送内容</summary>
         <p className="s1-hint"><HintTip>续写会携带正文结尾节选与上下文（可逐块核对）；生成结果只进候选，采纳前正文不变。{chapter.wordCount === 0 ? "本章尚无正文，将按章卡与设定续写。" : ""}</HintTip></p>
         <div className="s1-context-list" aria-label="续写上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
@@ -113,12 +116,12 @@ export function ContinueWorkspace({ projectId, chapter, api, readOnly, active = 
             {preview.containsManuscript ? `是（末尾 ${tailBlock?.chars ?? 0} 字）` : "否"}。
           </p>
         )}
-      </div>
+        <label>正文结尾节选（字）
+          <input type="number" value={tailChars} onChange={(e) => setTailChars(Number(e.target.value) || 0)}
+            min={0} max={3000} step={100} aria-label="正文结尾节选" />
+        </label>
+      </details>
 
-      <label>正文结尾节选（字）
-        <input type="number" value={tailChars} onChange={(e) => setTailChars(Number(e.target.value) || 0)}
-          min={0} max={3000} step={100} aria-label="正文结尾节选" />
-      </label>
       <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
         hint="提示词模板库：选择续写模板作为核心指令，也可不选直接填写附加要求。" />
       <QuoteDraftBlock quote={quote} onClear={onClearQuote} />

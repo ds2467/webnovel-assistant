@@ -194,6 +194,10 @@ def test_request_approve_generate_quota_and_usage_report(tmp_path: Path) -> None
         assert len(mine["channels"]) == 1
         assert mine["channels"][0]["status"] is None
         assert mine["channels"][0]["channelId"] == channel["id"]
+        # 模型介绍页需要向普通用户展示各通道的 token 单价与说明（不含 Key/接口地址）。
+        assert mine["channels"][0]["description"] == ""
+        assert mine["channels"][0]["priceIn"] == 500000
+        assert mine["channels"][0]["priceOut"] == 500000
 
         requested = client.post(
             "/api/central/models/requests",

@@ -9512,6 +9512,14 @@
           "annotation": "float | None",
           "required": false
         },
+        "priceIn": {
+          "annotation": "float | None",
+          "required": false
+        },
+        "priceOut": {
+          "annotation": "float | None",
+          "required": false
+        },
         "provider": {
           "annotation": "Literal",
           "required": true

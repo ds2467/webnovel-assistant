@@ -49,8 +49,41 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
 
 it("test_草稿面板_展示上下文预览且声明不含正文", async () => {
   render(<DraftWorkspace projectId="p1" chapter={chapter} api={fakeApi()} readOnly={false} />);
+  const fold = screen.getByText("查看发送内容").closest("details");
+  expect(fold).not.toBeNull();
+  expect(fold).not.toHaveAttribute("open");
   expect(await screen.findByText(/本章任务/)).toBeInTheDocument();
   expect(screen.getByText(/包含正文原稿：否/)).toBeInTheDocument();
+});
+
+it("test_右栏顶部_模型下拉框无说明文字且可切换当前模型", async () => {
+  const channel = {
+    channelId: "c1", channelName: "DeepSeek 共享通道", provider: "deepseek", model: "deepseek-chat",
+    description: "", channelActive: true, status: "active" as const,
+    monthlyQuota: null, balance: null, monthCalls: 0, monthPromptTokens: 0, monthCompletionTokens: 0,
+    monthTokens: 0, monthCost: 0, remainingQuota: null, updatedAt: null,
+  };
+  const channel2 = { ...channel, channelId: "c2", channelName: "豆包通用通道（均衡）", model: "doubao-seed" };
+  const centralConfig = {
+    ...config, provider: "central", keyLabel: "已开通 2 个模型", activeProfileId: "c1", profiles: [],
+    model: "deepseek-chat",
+    central: { activeCount: 2, pendingCount: 0, totalMonthCalls: 0, totalMonthTokens: 0, totalMonthCost: 0, channels: [channel, channel2] },
+  };
+  const api = fakeApi({
+    getModelConfig: vi.fn().mockResolvedValueOnce(centralConfig)
+      .mockResolvedValueOnce({ ...centralConfig, activeProfileId: "c2", model: "doubao-seed" }),
+    setAiServiceChannel: vi.fn().mockResolvedValue({ channelId: "c2" }),
+  });
+  render(<DraftWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false} />);
+  const select = await screen.findByRole("combobox", { name: "选择模型" });
+  const heading = select.closest(".s1-section-heading") as HTMLElement;
+  expect(Array.from((select as HTMLSelectElement).options).map((option) => option.textContent))
+    .toEqual(["DeepSeek 共享通道", "豆包通用通道（均衡）"]);
+  // 标题栏里只有标题和下拉框，没有额外的模型说明文字。
+  expect(heading.textContent).toBe("候选草稿 · 雨夜DeepSeek 共享通道豆包通用通道（均衡）");
+  await userEvent.selectOptions(select, "c2");
+  await waitFor(() => expect(api.setAiServiceChannel).toHaveBeenCalledWith("c2"));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "选择模型" })).toHaveValue("c2"));
 });
 
 it("test_生成草稿_未勾选确认时按钮禁用且提示", async () => {

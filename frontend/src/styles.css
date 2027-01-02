@@ -645,7 +645,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .hint-tip-bubble { @apply pointer-events-none invisible absolute left-0 top-full z-50 mt-1 w-64 max-w-[min(18rem,80vw)] whitespace-normal rounded-md border border-line bg-paper px-3 py-2 text-left text-xs font-normal leading-5 text-ink opacity-0 shadow-lg transition; }
   .hint-tip:hover .hint-tip-bubble,
   .hint-tip:focus-within .hint-tip-bubble { @apply visible opacity-100; }
-  .s1-config-box label, .s1-section > label { @apply block space-y-1 text-[13px] text-muted; }
+  .s1-config-box label, .s1-section > label, .s1-context-fold label { @apply block space-y-1 text-[13px] text-muted; }
+  /* 右栏功能的上下文预览默认折叠，需要核对发送内容时再展开 */
+  .s1-context-fold { @apply rounded border border-line/60 bg-white/30 px-3 py-2; }
+  .s1-context-fold > summary { @apply cursor-pointer select-none text-xs text-muted transition hover:text-ink; }
+  .s1-context-fold[open] > summary { @apply mb-2.5; }
+  .s1-context-fold > p, .s1-context-fold > label { @apply mt-2; }
+  /* 右栏功能顶部的模型选择下拉框：只提供选择，不附带说明文字 */
+  .s1-section select.model-quick-select { @apply h-8 max-w-[176px] cursor-pointer text-xs text-muted; }
   .s1-context-list { @apply max-h-56 space-y-2 overflow-y-auto rounded border border-line/70 bg-white/40 p-3; }
   .s1-context-block { @apply rounded border border-line/60 px-3 py-2; }
   .s1-context-block summary { @apply cursor-pointer text-[13px] font-medium text-ink; }
@@ -776,7 +783,28 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   .module-actions .primary-button svg, .module-actions .secondary-button svg { @apply h-4 w-4; }
   .module-footnote { @apply mt-6 text-[13px] leading-5 text-muted/80; }
   .module-back { @apply text-xs text-muted transition hover:text-accent; }
-  .model-settings-page { @apply mt-5 max-w-[600px]; }
+  .model-settings-page { @apply mt-5 max-w-[980px]; }
+  .model-settings-page .s1-config-box { @apply max-w-[600px]; }
+  /* 模型设置页（左侧导航）：全部模型介绍与 token 花费说明 */
+  .model-pricing-note { @apply rounded-md border border-line/70 bg-white/40 px-4 py-3; }
+  .model-pricing-note h2 { @apply text-[13px] font-medium text-ink; }
+  .model-pricing-note p { @apply mt-1 text-xs leading-5 text-muted; }
+  .model-section-title { @apply mt-6 font-manuscript text-base font-medium text-ink; }
+  .model-catalog { @apply mt-3 grid gap-4 md:grid-cols-2; }
+  .model-card { @apply flex flex-col gap-3 rounded-md border border-line bg-white/50 p-4; }
+  .model-card.is-current { @apply border-accent/50 bg-accent/[0.04]; }
+  .model-card-head { @apply flex items-start justify-between gap-2; }
+  .model-card-head h3 { @apply font-manuscript text-base font-medium text-ink; }
+  .model-card-id { @apply mt-0.5 text-xs text-muted; }
+  .model-card-badges { @apply flex shrink-0 flex-wrap items-center justify-end gap-1.5; }
+  .model-badge { @apply rounded-full border border-line px-2 py-0.5 text-[11px] leading-4 text-muted; }
+  .model-badge.is-current { @apply border-accent/40 bg-accent/10 text-accent; }
+  .model-card-desc { @apply text-[13px] leading-6 text-ink/80; }
+  .model-card-pricing { @apply mt-auto grid grid-cols-2 gap-2 border-t border-line/70 pt-3; }
+  .model-card-pricing div { @apply flex items-baseline gap-1 rounded bg-white/60 px-2.5 py-2; }
+  .model-card-pricing span { @apply text-[12px] text-muted; }
+  .model-card-pricing strong { @apply text-sm font-medium text-ink; }
+  .model-card-pricing small { @apply text-[11px] text-muted; }
 
   /* 作品：作品卡片网格、新建作品卡与空态 */
   .works-grid { @apply mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3; }

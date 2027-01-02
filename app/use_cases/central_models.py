@@ -375,6 +375,8 @@ class CentralModelService:
                 provider=row["provider"],
                 model=row["model"],
                 description=row["description"] or "",
+                price_in=float(row["price_in"]) if row["price_in"] is not None else None,
+                price_out=float(row["price_out"]) if row["price_out"] is not None else None,
                 channel_active=bool(row["active"]),
                 status=status,
                 monthly_quota=quota,

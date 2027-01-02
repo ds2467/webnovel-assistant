@@ -7,6 +7,7 @@ import type {
   ModelConfigView,
 } from "../types";
 import { HintTip } from "./HintTip";
+import { QuickModelPicker } from "./QuickModelPicker";
 import { PromptTemplatePicker } from "./PromptTemplatePicker";
 import { AiStreamStatus } from "./AiStreamStatus";
 import { messageOf } from "../lib/errors";
@@ -92,9 +93,11 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
     <section className="s1-section" aria-label="候选草稿">
       <div className="s1-section-heading">
         <h4>候选草稿 · {chapter.title}</h4>
+        <QuickModelPicker api={api} config={config} onChange={setConfig} readOnly={readOnly} />
       </div>
 
-      <div>
+      <details className="s1-context-fold">
+        <summary>查看发送内容</summary>
         <p className="s1-hint"><HintTip>以下内容会发送给模型；正文原稿不会外发。你也可以在「风格」页签补充风格样本与禁用词。</HintTip></p>
         <div className="s1-context-list" aria-label="上下文预览">
           {preview && preview.blocks.length > 0 ? preview.blocks.map((block) => (
@@ -105,7 +108,7 @@ export function DraftWorkspace({ projectId, chapter, api, readOnly, active = tru
           )) : <p className="s1-hint">暂无可用上下文，请先补充本章大纲或设定。</p>}
         </div>
         {preview && <p className="s1-hint">合计约 {preview.totalChars} 字 / {preview.estimatedPromptTokens} token；包含正文原稿：{preview.containsManuscript ? "是" : "否"}。</p>}
-      </div>
+      </details>
 
       <PromptTemplatePicker api={api} value={template} onChange={setTemplate} disabled={readOnly || busy}
         hint="提示词模板库：选择草稿模板作为核心指令，也可不选直接填写附加要求。" />

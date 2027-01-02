@@ -49,6 +49,10 @@ function fakeApi(overrides: Record<string, unknown> = {}): WorkbenchApi {
 it("test_续写面板_预览正文结尾节选并声明包含", async () => {
   const api = fakeApi();
   render(<ContinueWorkspace projectId="p1" chapter={chapter} api={api} readOnly={false} />);
+  // 上下文预览与结尾节选参数默认折叠在半隐藏的「查看发送内容」里。
+  const fold = screen.getByText("查看发送内容").closest("details");
+  expect(fold).not.toBeNull();
+  expect(fold).not.toHaveAttribute("open");
   expect(await screen.findByText(/本章已写（结尾节选）/)).toBeInTheDocument();
   expect(screen.getByText(/包含正文节选：是/)).toBeInTheDocument();
   expect(api.getContinueContextPreview).toHaveBeenCalledWith("p1", "c-1", 1200);

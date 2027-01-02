@@ -77,6 +77,9 @@ class UserModelChannelView(ContractModel):
     provider: ModelProvider
     model: str
     description: str = ""
+    # 渠道单价（元 / 百万 token）；为空表示使用默认估算单价（输入 1 / 输出 2）。
+    price_in: float | None = None
+    price_out: float | None = None
     channel_active: bool = True
     status: ModelGrantStatus | None = None
     monthly_quota: float | None = None
